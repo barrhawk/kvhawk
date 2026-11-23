@@ -43,6 +43,28 @@ def create_server(
             self.wfile.write(raw)
 
         def _read_json(self) -> dict:
+            te = (self.headers.get("Transfer-Encoding") or "").lower()
+            if "chunked" in te:
+                chunks = bytearray()
+                while True:
+                    size_line = self.rfile.readline()
+                    if not size_line:
+                        break
+                    size_str = size_line.split(b";", 1)[0].strip()
+                    if not size_str:
+                        continue
+                    size = int(size_str, 16)
+                    if size == 0:
+                        while True:
+                            trailer = self.rfile.readline()
+                            if not trailer or trailer in (b"\r\n", b"\n"):
+                                break
+                        break
+                    chunks.extend(self.rfile.read(size))
+                    self.rfile.read(2)  # trailing CRLF after chunk payload
+                if not chunks:
+                    return {}
+                return json.loads(chunks.decode("utf-8"))
             cl = int(self.headers.get("Content-Length", "0") or 0)
             if cl <= 0:
                 return {}
@@ -53,49 +75,62 @@ def create_server(
             if not _check_auth(self.headers, api_token):
                 self._send_json(401, {"error": "Unauthorized"})
                 return
-            if self.path == "/health":
+            path = self.path.split("?", 1)[0]
+            if path == "/health":
                 self._send_json(200, {"ok": True, **workspace.stats()})
-            elif self.path == "/v1/layers":
+            elif path == "/v1/layers":
                 self._send_json(200, {"layers": workspace.list_layers()})
             else:
-                self._send_json(404, {"error": f"Unknown route: {self.path}"})
+                self._send_json(404, {"error": f"Unknown route: {path}"})
 
         def do_POST(self):
             if not _check_auth(self.headers, api_token):
                 self._send_json(401, {"error": "Unauthorized"})
                 return
+            path = self.path.split("?", 1)[0]
             try:
                 req = self._read_json()
-                if self.path == "/v1/index":
-                    out = workspace.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
-                elif self.path == "/v1/locate":
+                if path == "/v1/index":
+                    if "files" in req:
+                        out = workspace.index_files(
+                            req["files"],
+                            repo_label=req.get("repo_label", req.get("repo_path", "<remote>")),
+                            max_blocks=int(req.get("max_blocks", 50000)),
+                        )
+                    else:
+                        out = workspace.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
+                elif path == "/v1/locate":
                     out = workspace.locate(req["query"], top_k=int(req.get("top_k", 8)))
-                elif self.path == "/v1/brief":
+                elif path == "/v1/brief":
                     out = workspace.brief(
                         req["query"],
                         page_blocks=int(req.get("page_blocks", 8)),
                         max_new_tokens=int(req.get("max_new_tokens", 128)),
                     )
-                elif self.path == "/v1/patch":
-                    out = workspace.patch_file(req["path"])
-                elif self.path == "/v1/mount":
+                elif path == "/v1/patch":
+                    if "content" in req:
+                        out = workspace.patch_content(req["path"], req["content"])
+                    else:
+                        out = workspace.patch_file(req["path"])
+                elif path == "/v1/mount":
                     out = workspace.mount_cartridge(req["name"], req["path"])
-                elif self.path == "/v1/unmount":
+                elif path == "/v1/unmount":
                     out = workspace.unmount_cartridge(req["name"])
-                elif self.path == "/v1/layers/commit":
+                elif path == "/v1/layers/commit":
                     out = workspace.commit_layer(
                         req["name"],
                         source_dir=req.get("source_dir"),
                         whiteout_paths=req.get("whiteout_paths"),
                         layer_dir=req.get("layer_dir"),
                         max_blocks=int(req.get("max_blocks", 20000)),
+                        files=req.get("files"),
                     )
-                elif self.path == "/v1/layers/load":
+                elif path == "/v1/layers/load":
                     out = workspace.load_layer(req["layer_dir"], verify=bool(req.get("verify", True)))
-                elif self.path == "/v1/layers/pop":
+                elif path == "/v1/layers/pop":
                     out = workspace.pop_layer(name=req.get("name"))
                 else:
-                    self._send_json(404, {"error": f"Unknown route: {self.path}"})
+                    self._send_json(404, {"error": f"Unknown route: {path}"})
                     return
                 self._send_json(200, out)
             except FileNotFoundError as exc:
@@ -120,6 +155,7 @@ def main():
     ap.add_argument("--router", default=None, help="Path to router checkpoint (.pt)")
     ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional Bearer token")
+    ap.add_argument("--prewarm", action="store_true", help="Preload GPU model/router before binding HTTP port")
     args = ap.parse_args()
 
     ws = KVHawkWorkspace(
@@ -129,6 +165,8 @@ def main():
         router_ckpt=args.router,
         shard_dir=args.shard_dir,
     )
+    if args.prewarm:
+        ws.warmup()
     srv = create_server(ws, host=args.host, port=args.port, api_token=args.token)
     sys.stderr.write(f"[kvhawkd] Listening on http://{args.host}:{args.port} | stats={json.dumps(ws.stats())}\n")
     try:

@@ -288,13 +288,19 @@ Drop into `mcpServers` config (`claude_desktop_config.json`, `.mcp.json`, or Ant
 }
 ```
 
-For remote GPU offload, swap `args` to `["-m", "kvhawk.mcp_server", "--remote-url", "http://<gpu-host>:8420", "--token", "<token>"]`.
+For remote GPU offload (including scale-to-zero Modal `kvhawkd` with `modal deploy benchmarks/serve_kvhawkd_modal.py`), swap `args` to `["-m", "kvhawk.mcp_server", "--remote-url", "https://<kvhawkd-host>", "--token", "<token>"]`. Local `kvhawk_index` and `kvhawk_layer_commit` calls automatically stream inline UTF-8 project trees over HTTPS when targeting `_RemoteKVHawkClient`.
+
+To benchmark real Pass@1, token reduction, and latency across `arm0_vanilla`, `arm1_lexical`, and `arm2_3bit_kv` on headless `claude` or `gemini` agents:
+
+```bash
+PYTHONPATH=src python benchmarks/eval_frontier_ab.py --frontier claude --remote-url https://<kvhawkd-host> --token "$KVHAWK_API_TOKEN"
+```
 
 ---
 
 ## Quickstart & Verification
 
-Run the self-contained CPU quickstart (`TRITON_INTERPRET=1`, no GPU or model download required), verify all SHA-256 digests, and run all `26` CPU unit tests:
+Run the self-contained CPU quickstart (`TRITON_INTERPRET=1`, no GPU or model download required), verify all SHA-256 digests, and run all `29` CPU unit tests:
 
 ```bash
 TRITON_INTERPRET=1 PYTHONPATH=src python examples/quickstart_kvrepo.py
@@ -307,8 +313,8 @@ TRITON_INTERPRET=1 pytest -v
 
 - [`src/kvhawk/`](src/kvhawk/): Core library, Triton kernels (`gemma4_1m_yarn_delta_pt.py`, `gemma4_turboquant_paging_pt.py`, `triton_turboquant_attn.py`, `hawk1b_engine.py`, `stage2_nope_kv_router.py`, `stage25_flat_nvme_kv.py`), plus System-1 MCP/daemon/layer modules (`workspace.py`, `layers.py`, `server.py`, `mcp_server.py`). Original engine filenames are kept intentionally frozen so all published SHA-256 digests remain verifiable byte-for-byte.
 - [`examples/`](examples/): Runnable end-to-end CPU quickstart ([`quickstart_kvrepo.py`](examples/quickstart_kvrepo.py)).
-- [`benchmarks/`](benchmarks/): Stage-1 (`1M`), Stage-2/2.5 (`10M`/`100M`/`200M`/Linux `v6.12`), and v0.2 code-contrastive Router v4 + NVMe `2K–64K` TTFT crossover workers.
-- [`tests/`](tests/): CPU parity, 3-bit packing, IVF router, flat `os.pread`, Linux blind holdout, `DynamicKVRepoOverlay`, v0.2 disjoint split, `kvhawkd`/`kvhawk-mcp`, and stacked `.kvlayer` tests (`TRITON_INTERPRET=1`).
+- [`benchmarks/`](benchmarks/): Stage-1 (`1M`), Stage-2/2.5 (`10M`/`100M`/`200M`/Linux `v6.12`), v0.2 code-contrastive Router v4 + NVMe `2K–64K` TTFT crossover workers, scale-to-zero Modal daemon (`serve_kvhawkd_modal.py`), and 3-arm frontier A/B evaluator (`eval_frontier_ab.py`).
+- [`tests/`](tests/): CPU parity, 3-bit packing, IVF router, flat `os.pread`, Linux blind holdout, `DynamicKVRepoOverlay`, v0.2 disjoint split, `kvhawkd`/`kvhawk-mcp`, stacked `.kvlayer`, and frontier A/B harness tests (`TRITON_INTERPRET=1`).
 - [`results/`](results/): All raw Stage-1, Stage-2.5, and v0.2 JSON/JSONL/txt traces + ablations + `SHA256SUMS.txt` & `SHA256SUMS_v02.txt`.
 - [`checkpoints/`](checkpoints/): Frozen Router v3 prose/general checkpoint (`stage2_v3_router_e2b.pt`) and Router v4 Linux C/code checkpoint (`stage2_v4_code_router_e2b.pt`).
 

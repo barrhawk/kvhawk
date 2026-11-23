@@ -7,7 +7,10 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
+
+from .workspace import collect_text_files
 
 PROTOCOL_VERSION = "2024-11-05"
 
@@ -169,6 +172,13 @@ class _RemoteKVHawkClient:
     def index_repo(self, repo_path: str, max_blocks: int = 50000) -> dict:
         return self._req("POST", "/v1/index", {"repo_path": repo_path, "max_blocks": int(max_blocks)})
 
+    def index_files(self, files: dict[str, str], repo_label: str = "<remote>", max_blocks: int = 50000) -> dict:
+        return self._req(
+            "POST",
+            "/v1/index",
+            {"files": files, "repo_label": repo_label, "max_blocks": int(max_blocks)},
+        )
+
     def locate(self, query: str, top_k: int = 8) -> dict:
         return self._req("POST", "/v1/locate", {"query": query, "top_k": int(top_k)})
 
@@ -181,6 +191,9 @@ class _RemoteKVHawkClient:
 
     def patch_file(self, path: str) -> dict:
         return self._req("POST", "/v1/patch", {"path": path})
+
+    def patch_content(self, path: str, content: str | None) -> dict:
+        return self._req("POST", "/v1/patch", {"path": path, "content": content})
 
     def mount_cartridge(self, name: str, path: str) -> dict:
         return self._req("POST", "/v1/mount", {"name": name, "path": path})
@@ -198,6 +211,7 @@ class _RemoteKVHawkClient:
         whiteout_paths: list[str] | None = None,
         layer_dir: str | None = None,
         max_blocks: int = 20000,
+        files: dict[str, str] | None = None,
     ) -> dict:
         return self._req(
             "POST",
@@ -208,6 +222,7 @@ class _RemoteKVHawkClient:
                 "whiteout_paths": whiteout_paths,
                 "layer_dir": layer_dir,
                 "max_blocks": int(max_blocks),
+                "files": files,
             },
         )
 
@@ -228,7 +243,19 @@ class MCPServer:
         if name == "kvhawk_stats":
             return self.backend.stats()
         if name == "kvhawk_index":
-            return self.backend.index_repo(args["repo_path"], max_blocks=int(args.get("max_blocks", 50000)))
+            max_b = int(args.get("max_blocks", 50000))
+            if isinstance(self.backend, _RemoteKVHawkClient):
+                if isinstance(args.get("files"), dict):
+                    return self.backend.index_files(
+                        args["files"],
+                        repo_label=args.get("repo_path", "<remote>"),
+                        max_blocks=max_b,
+                    )
+                local_root = Path(args["repo_path"])
+                if local_root.is_dir():
+                    files = collect_text_files(local_root)
+                    return self.backend.index_files(files, repo_label=str(local_root), max_blocks=max_b)
+            return self.backend.index_repo(args["repo_path"], max_blocks=max_b)
         if name == "kvhawk_locate":
             return self.backend.locate(args["query"], top_k=int(args.get("top_k", 8)))
         if name == "kvhawk_brief":
@@ -246,12 +273,28 @@ class MCPServer:
         if name == "kvhawk_layers":
             return {"layers": self.backend.list_layers()}
         if name == "kvhawk_layer_commit":
+            max_b = int(args.get("max_blocks", 20000))
+            if isinstance(self.backend, _RemoteKVHawkClient):
+                inline_files = args.get("files")
+                src_dir = args.get("source_dir")
+                if inline_files is None and src_dir and Path(src_dir).is_dir():
+                    inline_files = collect_text_files(src_dir)
+                    src_dir = None
+                return self.backend.commit_layer(
+                    args["name"],
+                    source_dir=src_dir,
+                    whiteout_paths=args.get("whiteout_paths"),
+                    layer_dir=args.get("layer_dir"),
+                    max_blocks=max_b,
+                    files=inline_files,
+                )
             return self.backend.commit_layer(
                 args["name"],
                 source_dir=args.get("source_dir"),
                 whiteout_paths=args.get("whiteout_paths"),
                 layer_dir=args.get("layer_dir"),
-                max_blocks=int(args.get("max_blocks", 20000)),
+                max_blocks=max_b,
+                files=args.get("files"),
             )
         if name == "kvhawk_layer_load":
             return self.backend.load_layer(args["layer_dir"], verify=bool(args.get("verify", True)))

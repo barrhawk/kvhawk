@@ -98,6 +98,53 @@ def _iter_repo_files(root: Path, max_file_bytes: int = 2 * 1024 * 1024) -> list[
     return out
 
 
+def _sanitize_rel_path(rel_path: str) -> str:
+    raw = str(rel_path).replace("\\", "/").strip()
+    if not raw or raw.startswith("/"):
+        raise ValueError(f"Unsafe relative path: {rel_path!r}")
+    parts = [p for p in raw.split("/") if p and p != "."]
+    if not parts or ":" in parts[0] or any(p == ".." for p in parts):
+        raise ValueError(f"Unsafe path traversal: {rel_path!r}")
+    return "/".join(parts)
+
+
+def collect_text_files(
+    root: str | Path,
+    max_files: int = 2000,
+    max_total_bytes: int = 20 * 1024 * 1024,
+) -> dict[str, str]:
+    """Collect normalized relative-path UTF-8 text files under `root` within size bounds."""
+    root_p = Path(root).resolve()
+    if not root_p.exists():
+        raise FileNotFoundError(f"Directory not found: {root_p}")
+    out: dict[str, str] = {}
+    total_b = 0
+    for fp, rel in _iter_repo_files(root_p):
+        if len(out) >= max_files:
+            break
+        try:
+            txt = fp.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        b_len = len(txt.encode("utf-8", errors="replace"))
+        if out and total_b + b_len > max_total_bytes:
+            break
+        out[rel] = txt
+        total_b += b_len
+    return out
+
+
+def _materialize_inline_files(dest_dir: Path, files: dict[str, str]) -> Path:
+    shutil.rmtree(dest_dir, ignore_errors=True)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for rel_raw, content in files.items():
+        rel = _sanitize_rel_path(rel_raw)
+        dst = dest_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(str(content), encoding="utf-8")
+    return dest_dir
+
+
 @dataclass
 class BlockMeta:
     block_id: int
@@ -205,6 +252,7 @@ class KVHawkWorkspace:
         self.router_ckpt = str(router_ckpt) if router_ckpt else None
         self._owns_shard_dir = shard_dir is None
         self._shard_root = Path(shard_dir) if shard_dir else Path(tempfile.mkdtemp(prefix="kvhawk_ws_"))
+        self._temp_dirs: list[Path] = []
 
         self.repo_path: Path | None = None
         self.device_str = "cpu"
@@ -332,6 +380,9 @@ class KVHawkWorkspace:
         if self._shard_root.exists():
             shutil.rmtree(self._shard_root, ignore_errors=True)
         self._shard_root.mkdir(parents=True, exist_ok=True)
+        for td in self._temp_dirs:
+            shutil.rmtree(td, ignore_errors=True)
+        self._temp_dirs.clear()
         self.blocks.clear()
         self.file_to_bids.clear()
         self.tombstones.clear()
@@ -342,6 +393,27 @@ class KVHawkWorkspace:
         self._overlay = None
         self.n_base_blocks = 0
         self.next_bid = 0
+
+    def warmup(self) -> dict:
+        with self._lock:
+            if self.mode in ("gpu", "mock_triton"):
+                self._ensure_kv_runtime()
+            return self.stats()
+
+    def index_files(self, files: dict[str, str], repo_label: str = "<remote>", max_blocks: int = 50000) -> dict:
+        if not isinstance(files, dict):
+            raise ValueError("index_files requires a mapping of relative paths to text content.")
+        stage_dir = Path(tempfile.mkdtemp(prefix="kvhawk_remote_repo_"))
+        try:
+            _materialize_inline_files(stage_dir, files)
+            with self._lock:
+                st = self.index_repo(stage_dir, max_blocks=max_blocks)
+                self._temp_dirs.append(stage_dir)
+                st["repo_label"] = str(repo_label)
+                return st
+        except Exception:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            raise
 
     def index_repo(self, repo_path: str | Path, max_blocks: int = 50000) -> dict:
         with self._lock:
@@ -412,14 +484,34 @@ class KVHawkWorkspace:
         self._store = S25.FlatNVMeKVShardStore(self._shard_root, self._cache.codecs, k_archive_bits=3)
 
         # Archive prompt header slot -1
-        hdr_txt = "Answer concisely using the code archive below.\n--- ARCHIVE ---\n"
-        hdr_ids = [self._bos_id] + self.tok.encode(hdr_txt, add_special_tokens=False)[: max(4, self.block_size - 4)]
+        hdr_body = "Answer concisely using the code archive below.\n--- ARCHIVE ---\n"
+        if hasattr(self.tok, "apply_chat_template"):
+            try:
+                close_txt = self.tok.apply_chat_template(
+                    [{"role": "user", "content": "Q_HERE"}],
+                    tokenize=False,
+                    add_generation_prompt=True,
+                    enable_thinking=False,
+                )
+            except TypeError:
+                close_txt = self.tok.apply_chat_template(
+                    [{"role": "user", "content": "Q_HERE"}],
+                    tokenize=False,
+                    add_generation_prompt=True,
+                )
+            c_pre, self._c_post = close_txt.split("Q_HERE", 1)
+            hdr_txt = f"{c_pre}{hdr_body}"
+        else:
+            hdr_txt = hdr_body
+            self._c_post = "\nAnswer:\n"
+        hdr_ids = self.tok.encode(hdr_txt, add_special_tokens=False)[: max(4, self.block_size - 4)]
+        if not hdr_ids or hdr_ids[0] != self._bos_id:
+            hdr_ids = [self._bos_id] + hdr_ids
         self._hdr_ids = hdr_ids
         h_tens = torch.tensor([hdr_ids], dtype=torch.long, device=dev)
         with torch.no_grad():
             hf = S2.extract_batched_l14_features(model, h_tens, torch.ones_like(h_tens), self._nope_mask, return_kv=True)
         self._store.archive_single(-1, hf["kv_global_pre"], row_idx=0, valid_len=len(hdr_ids), start_idx=0)
-        self._c_post = "\nAnswer:\n"
 
         N = len(raw_blocks)
         pad_id = int(getattr(self.tok, "pad_token_id", 0) or 0)
@@ -672,6 +764,20 @@ class KVHawkWorkspace:
         }
         return kv_global_pre, d_vecs, lens, start_indices, encode_ms
 
+    def patch_content(self, rel_path: str, content: str | None) -> dict:
+        with self._lock:
+            if self.repo_path is None:
+                raise RuntimeError("No repository indexed; call index_repo() first.")
+            rel = _sanitize_rel_path(rel_path)
+            target = self.repo_path / rel
+            if content is None:
+                if target.exists():
+                    target.unlink()
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(str(content), encoding="utf-8")
+            return self.patch_file(rel)
+
     def patch_file(self, path: str | Path) -> dict:
         with self._lock:
             if self.repo_path is None:
@@ -825,8 +931,38 @@ class KVHawkWorkspace:
         whiteout_paths: list[str] | None = None,
         layer_dir: str | Path | None = None,
         max_blocks: int = 20000,
+        files: dict[str, str] | None = None,
     ) -> dict:
         """Build, mount, and optionally persist a stacked delta `.kvlayer` with file overrides and whiteouts."""
+        if files is not None and source_dir is not None:
+            raise ValueError("Pass either source_dir or files, not both.")
+        tmp_stage: Path | None = None
+        if files is not None:
+            if not isinstance(files, dict):
+                raise ValueError("files must be a mapping of relative paths to UTF-8 text.")
+            tmp_stage = Path(tempfile.mkdtemp(prefix="kvhawk_layer_src_"))
+            _materialize_inline_files(tmp_stage, files)
+            source_dir = tmp_stage
+        try:
+            return self._commit_layer_impl(
+                name=name,
+                source_dir=source_dir,
+                whiteout_paths=whiteout_paths,
+                layer_dir=layer_dir,
+                max_blocks=max_blocks,
+            )
+        finally:
+            if tmp_stage is not None:
+                shutil.rmtree(tmp_stage, ignore_errors=True)
+
+    def _commit_layer_impl(
+        self,
+        name: str,
+        source_dir: str | Path | None = None,
+        whiteout_paths: list[str] | None = None,
+        layer_dir: str | Path | None = None,
+        max_blocks: int = 20000,
+    ) -> dict:
         with self._lock:
             t0 = time.perf_counter()
             clean_name = str(name).strip()
@@ -1135,5 +1271,8 @@ class KVHawkWorkspace:
             if self._store is not None:
                 self._store.close()
                 self._store = None
+            for td in self._temp_dirs:
+                shutil.rmtree(td, ignore_errors=True)
+            self._temp_dirs.clear()
             if self._owns_shard_dir:
                 shutil.rmtree(self._shard_root, ignore_errors=True)
