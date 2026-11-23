@@ -1,0 +1,17 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Virtual environments & build outputs
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Large KV shards & ephemeral cartridges
+*.bin
+*.kvrepo/
+/tmp/

@@ -1,0 +1,48 @@
+{
+  "linux_version": "v6.12",
+  "linux_commit_sha": "adc218676eef25575469234709c2d87185ca223a",
+  "kernel_tarball_url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz",
+  "shard_root": "/persistent-storage/stage25_linux_shards",
+  "n_shards": 59,
+  "total_archive_bytes": 697214765773,
+  "total_archive_gib": 649.3319,
+  "total_files": 943,
+  "raw_3bit_kv_shards": {
+    "bytes": 693798773184,
+    "gib": 646.1505,
+    "file_count": 350
+  },
+  "l14_router_index": {
+    "bytes": 979833928,
+    "gib": 0.9125,
+    "file_count": 236,
+    "by_array_bytes": {
+      "d_u8": 74659264,
+      "d_means_rot_f16": 298614400,
+      "d_i8": 597221248,
+      "d_sc": 9339016
+    },
+    "ivf_gpu_vram_mib": 76.64,
+    "host_int8_rerank_mib": 578.447,
+    "host_bm25_tlb_mib": 228.77
+  },
+  "metadata_and_staging": {
+    "bytes": 2436158661,
+    "gib": 2.2688,
+    "file_count": 357,
+    "prep_staging_bytes": 2386560684,
+    "shard_metadata_bytes": 49597977
+  },
+  "eval_gpu_sku": "NVIDIA A10G",
+  "eval_gpu_total_vram_gib": 22.058,
+  "shard_gpu_sku_counts": {
+    "NVIDIA L4": 51,
+    "NVIDIA A10G": 8
+  },
+  "peak_vram_allocated_bytes": 10261175296,
+  "peak_vram_allocated_mib": 9785.82,
+  "peak_vram_allocated_gib": 9.5565,
+  "peak_vram_reserved_bytes": 10359930880,
+  "peak_vram_reserved_mib": 9880.0,
+  "peak_vram_reserved_gib": 9.6484
+}

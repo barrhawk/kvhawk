@@ -1,0 +1,524 @@
+{
+  "arms": {
+    "dense_131k_256k": {
+      "arm": "dense_131k_256k",
+      "yarn_info": {
+        "factor": 8.0,
+        "target_max_pos": 1048576,
+        "total_pairs": 256,
+        "nz_rotary_pairs": 64,
+        "nope_zero_pairs": 192,
+        "mscale": 1.2079,
+        "sliding_rope_diff": 0.0
+      },
+      "lengths": {
+        "L_131072": {
+          "target_len": 131072,
+          "prefill_tokens": 130912,
+          "prefill_s": 31.799,
+          "prefill_tok_s": 4116.9,
+          "kv_cache_mib": 152.07,
+          "peak_vram_gb": 9.8,
+          "single_needles": [
+            {
+              "id": "needle_obsidian",
+              "depth": 0.1,
+              "kind": "code",
+              "gt": "241168",
+              "pred": "241168",
+              "ok": true,
+              "first_tok_upper_ms": 4770.75
+            },
+            {
+              "id": "needle_kestrel",
+              "depth": 0.35,
+              "kind": "passkey",
+              "gt": "145602",
+              "pred": "145602",
+              "ok": true,
+              "first_tok_upper_ms": 32.79
+            },
+            {
+              "id": "needle_solstice",
+              "depth": 0.65,
+              "kind": "code",
+              "gt": "695269",
+              "pred": "695269",
+              "ok": true,
+              "first_tok_upper_ms": 33.04
+            },
+            {
+              "id": "needle_halcyon",
+              "depth": 0.9,
+              "kind": "passkey",
+              "gt": "824623",
+              "pred": "824623",
+              "ok": true,
+              "first_tok_upper_ms": 32.92
+            }
+          ],
+          "multi_needle": {
+            "gts": [
+              "241168",
+              "145602",
+              "695269",
+              "824623"
+            ],
+            "found": [
+              "241168",
+              "145602",
+              "695269",
+              "824623"
+            ],
+            "hits_of_4": 4,
+            "all_4_ok": true,
+            "pred": "241168 145602 695269 824623"
+          },
+          "ruler_4hop": {
+            "gt": "710096",
+            "pred": "824623",
+            "ok": false,
+            "chain": [
+              "VAR_R183_ROOT",
+              "VAR_R183_HOP1",
+              "VAR_R183_HOP2",
+              "VAR_R183_FINAL"
+            ],
+            "depths": [
+              0.15,
+              0.42,
+              0.68,
+              0.85
+            ]
+          },
+          "decode_probe": {
+            "decode_steps": 31,
+            "decode_s": 2.2719,
+            "decode_tok_s": 13.65,
+            "first_tok_upper_ms": 33.91,
+            "total_tokens_seen": 130984,
+            "pred_preview": "The logs reveal continuous distributed telemetry from geophysical arrays, oceanographic buoys, and m"
+          },
+          "single_needle_recall_pct": 100.0
+        },
+        "L_262144": {
+          "target_len": 262144,
+          "prefill_tokens": 261984,
+          "prefill_s": 81.276,
+          "prefill_tok_s": 3223.4,
+          "kv_cache_mib": 298.32,
+          "peak_vram_gb": 9.94,
+          "single_needles": [
+            {
+              "id": "needle_obsidian",
+              "depth": 0.1,
+              "kind": "code",
+              "gt": "699180",
+              "pred": "699180",
+              "ok": true,
+              "first_tok_upper_ms": 35.04
+            },
+            {
+              "id": "needle_kestrel",
+              "depth": 0.35,
+              "kind": "passkey",
+              "gt": "378708",
+              "pred": "378708",
+              "ok": true,
+              "first_tok_upper_ms": 33.66
+            },
+            {
+              "id": "needle_solstice",
+              "depth": 0.65,
+              "kind": "code",
+              "gt": "473125",
+              "pred": "473125",
+              "ok": true,
+              "first_tok_upper_ms": 33.57
+            },
+            {
+              "id": "needle_halcyon",
+              "depth": 0.9,
+              "kind": "passkey",
+              "gt": "262810",
+              "pred": "378708",
+              "ok": false,
+              "first_tok_upper_ms": 34.7
+            }
+          ],
+          "multi_needle": {
+            "gts": [
+              "699180",
+              "378708",
+              "473125",
+              "262810"
+            ],
+            "found": [
+              "699180",
+              "378708",
+              "473125",
+              "262810"
+            ],
+            "hits_of_4": 4,
+            "all_4_ok": true,
+            "pred": "699180 378708 473125 262810"
+          },
+          "ruler_4hop": {
+            "gt": "532153",
+            "pred": "91796",
+            "ok": false,
+            "chain": [
+              "VAR_R997_ROOT",
+              "VAR_R997_HOP1",
+              "VAR_R997_HOP2",
+              "VAR_R997_FINAL"
+            ],
+            "depths": [
+              0.15,
+              0.42,
+              0.68,
+              0.85
+            ]
+          },
+          "decode_probe": {
+            "decode_steps": 31,
+            "decode_s": 2.4153,
+            "decode_tok_s": 12.83,
+            "first_tok_upper_ms": 36.55,
+            "total_tokens_seen": 262056,
+            "pred_preview": "The log archive reveals continuous distributed telemetry from geophysical arrays, oceanographic buoy"
+          },
+          "single_needle_recall_pct": 75.0
+        }
+      },
+      "wall_s": 154.2
+    },
+    "dense_524k_ruler": {
+      "arm": "dense_524k_ruler",
+      "yarn_info": {
+        "factor": 8.0,
+        "target_max_pos": 1048576,
+        "total_pairs": 256,
+        "nz_rotary_pairs": 64,
+        "nope_zero_pairs": 192,
+        "mscale": 1.2079,
+        "sliding_rope_diff": 0.0
+      },
+      "lengths": {
+        "L_524288": {
+          "target_len": 524288,
+          "prefill_tokens": 524128,
+          "prefill_s": 267.9,
+          "prefill_tok_s": 1956.4,
+          "kv_cache_mib": 590.82,
+          "peak_vram_gb": 10.23,
+          "single_needles": [
+            {
+              "id": "needle_obsidian",
+              "depth": 0.1,
+              "kind": "code",
+              "gt": "660546",
+              "pred": "660546",
+              "ok": true,
+              "first_tok_upper_ms": 4893.56
+            },
+            {
+              "id": "needle_kestrel",
+              "depth": 0.35,
+              "kind": "passkey",
+              "gt": "195765",
+              "pred": "195765",
+              "ok": true,
+              "first_tok_upper_ms": 45.5
+            },
+            {
+              "id": "needle_solstice",
+              "depth": 0.65,
+              "kind": "code",
+              "gt": "389249",
+              "pred": "389249",
+              "ok": true,
+              "first_tok_upper_ms": 45.49
+            },
+            {
+              "id": "needle_halcyon",
+              "depth": 0.9,
+              "kind": "passkey",
+              "gt": "692046",
+              "pred": "692046",
+              "ok": true,
+              "first_tok_upper_ms": 45.75
+            }
+          ],
+          "multi_needle": {
+            "gts": [
+              "660546",
+              "195765",
+              "389249",
+              "692046"
+            ],
+            "found": [
+              "660546",
+              "195765",
+              "389249",
+              "692046"
+            ],
+            "hits_of_4": 4,
+            "all_4_ok": true,
+            "pred": "660546 195765 389249 692046"
+          },
+          "ruler_4hop": {
+            "gt": "152459",
+            "pred": "152459",
+            "ok": true,
+            "chain": [
+              "VAR_R723_ROOT",
+              "VAR_R723_HOP1",
+              "VAR_R723_HOP2",
+              "VAR_R723_FINAL"
+            ],
+            "depths": [
+              0.15,
+              0.42,
+              0.68,
+              0.85
+            ]
+          },
+          "decode_probe": {
+            "decode_steps": 31,
+            "decode_s": 2.4882,
+            "decode_tok_s": 12.46,
+            "first_tok_upper_ms": 45.89,
+            "total_tokens_seen": 524200,
+            "pred_preview": "The logs reveal continuous monitoring across diverse systems: geophysical arrays, municipal transit,"
+          },
+          "single_needle_recall_pct": 100.0
+        }
+      },
+      "wall_s": 302.8
+    },
+    "dense_1m_multi": {
+      "arm": "dense_1m_multi",
+      "yarn_info": {
+        "factor": 8.0,
+        "target_max_pos": 1048576,
+        "total_pairs": 256,
+        "nz_rotary_pairs": 64,
+        "nope_zero_pairs": 192,
+        "mscale": 1.2079,
+        "sliding_rope_diff": 0.0
+      },
+      "lengths": {
+        "L_1048576": {
+          "target_len": 1048576,
+          "prefill_tokens": 1048416,
+          "prefill_s": 1036.079,
+          "prefill_tok_s": 1011.9,
+          "kv_cache_mib": 1175.82,
+          "peak_vram_gb": 10.8,
+          "single_needles": [
+            {
+              "id": "needle_obsidian",
+              "depth": 0.1,
+              "kind": "code",
+              "gt": "450624",
+              "pred": "450624",
+              "ok": true,
+              "first_tok_upper_ms": 5711.3
+            },
+            {
+              "id": "needle_kestrel",
+              "depth": 0.35,
+              "kind": "passkey",
+              "gt": "199551",
+              "pred": "199551",
+              "ok": true,
+              "first_tok_upper_ms": 77.77
+            },
+            {
+              "id": "needle_solstice",
+              "depth": 0.65,
+              "kind": "code",
+              "gt": "928633",
+              "pred": "928633",
+              "ok": true,
+              "first_tok_upper_ms": 78.1
+            },
+            {
+              "id": "needle_halcyon",
+              "depth": 0.9,
+              "kind": "passkey",
+              "gt": "614832",
+              "pred": "614832",
+              "ok": true,
+              "first_tok_upper_ms": 78.11
+            }
+          ],
+          "multi_needle": {
+            "gts": [
+              "450624",
+              "199551",
+              "928633",
+              "614832"
+            ],
+            "found": [
+              "450624",
+              "199551",
+              "928633",
+              "614832"
+            ],
+            "hits_of_4": 4,
+            "all_4_ok": true,
+            "pred": "450624 199551 928633 614832"
+          },
+          "ruler_4hop": {
+            "gt": "947369",
+            "pred": "199551",
+            "ok": false,
+            "chain": [
+              "VAR_R968_ROOT",
+              "VAR_R968_HOP1",
+              "VAR_R968_HOP2",
+              "VAR_R968_FINAL"
+            ],
+            "depths": [
+              0.15,
+              0.42,
+              0.68,
+              0.85
+            ]
+          },
+          "decode_probe": {
+            "decode_steps": 31,
+            "decode_s": 4.2256,
+            "decode_tok_s": 7.34,
+            "first_tok_upper_ms": 77.57,
+            "total_tokens_seen": 1048488,
+            "pred_preview": "The system logs reveal continuous distributed telemetry from geophysical arrays, oceanographic buoys"
+          },
+          "single_needle_recall_pct": 100.0
+        }
+      },
+      "wall_s": 1079.8
+    }
+  },
+  "gate": {
+    "arm": "parity_and_micro_only",
+    "cuda_parity": [
+      {
+        "k_len": 4096,
+        "c_len": 1,
+        "causal": false,
+        "max_abs_diff_vs_fp32": 0.001697,
+        "max_abs_diff_vs_bf16": 0.00177,
+        "cos_vs_fp32": 0.9999831,
+        "cos_vs_bf16": 0.9999709
+      },
+      {
+        "k_len": 4096,
+        "c_len": 512,
+        "causal": true,
+        "max_abs_diff_vs_fp32": 0.01896,
+        "max_abs_diff_vs_bf16": 0.03125,
+        "cos_vs_fp32": 0.9999458,
+        "cos_vs_bf16": 0.9999167
+      },
+      {
+        "k_len": 4096,
+        "c_len": 512,
+        "causal": false,
+        "max_abs_diff_vs_fp32": 0.02202,
+        "max_abs_diff_vs_bf16": 0.027344,
+        "cos_vs_fp32": 0.9999415,
+        "cos_vs_bf16": 0.9999117
+      },
+      {
+        "k_len": 32768,
+        "c_len": 1,
+        "causal": false,
+        "max_abs_diff_vs_fp32": 0.000941,
+        "max_abs_diff_vs_bf16": 0.001038,
+        "cos_vs_fp32": 0.9999799,
+        "cos_vs_bf16": 0.999958
+      },
+      {
+        "k_len": 32768,
+        "c_len": 512,
+        "causal": true,
+        "max_abs_diff_vs_fp32": 0.018881,
+        "max_abs_diff_vs_bf16": 0.021484,
+        "cos_vs_fp32": 0.9998902,
+        "cos_vs_bf16": 0.9998562
+      },
+      {
+        "k_len": 32768,
+        "c_len": 512,
+        "causal": false,
+        "max_abs_diff_vs_fp32": 0.010135,
+        "max_abs_diff_vs_bf16": 0.015625,
+        "cos_vs_fp32": 0.9999375,
+        "cos_vs_bf16": 0.9999004
+      }
+    ],
+    "wall_s": 64.7,
+    "microbench": [
+      {
+        "k_len": 131072,
+        "decode_c1": {
+          "triton_ms": 2.975,
+          "pytorch_ms": 32.957,
+          "speedup_x": 11.08,
+          "implied_7layer_attn_tok_s": 48.0
+        },
+        "prefill_c4096": {
+          "triton_ms": 297.72,
+          "pytorch_ms": 996.0,
+          "speedup_x": 3.35
+        }
+      },
+      {
+        "k_len": 262144,
+        "decode_c1": {
+          "triton_ms": 4.11,
+          "pytorch_ms": 64.124,
+          "speedup_x": 15.6,
+          "implied_7layer_attn_tok_s": 34.8
+        },
+        "prefill_c4096": {
+          "triton_ms": 552.22,
+          "pytorch_ms": 1913.61,
+          "speedup_x": 3.47
+        }
+      },
+      {
+        "k_len": 524288,
+        "decode_c1": {
+          "triton_ms": 5.824,
+          "pytorch_ms": 125.969,
+          "speedup_x": 21.63,
+          "implied_7layer_attn_tok_s": 24.5
+        },
+        "prefill_c4096": {
+          "triton_ms": 1059.15,
+          "pytorch_ms": 3760.09,
+          "speedup_x": 3.55
+        }
+      },
+      {
+        "k_len": 1048576,
+        "decode_c1": {
+          "triton_ms": 9.448,
+          "pytorch_ms": 250.071,
+          "speedup_x": 26.47,
+          "implied_7layer_attn_tok_s": 15.1
+        },
+        "prefill_c4096": {
+          "triton_ms": 2086.46,
+          "pytorch_ms": 7465.42,
+          "speedup_x": 3.58
+        }
+      }
+    ]
+  },
+  "wall_s": 1092.1
+}

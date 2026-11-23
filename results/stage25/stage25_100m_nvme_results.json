@@ -1,0 +1,184 @@
+{
+  "stage": "stage25_100m_real_unique_ivf_flat_nvme",
+  "k_archive_bits": 3,
+  "rrf_mode": "zero_and_idf_gated_1_1_k15",
+  "ivf_stage_a": {
+    "n_lists": 512,
+    "n_probe": 48,
+    "k_coarse": 512,
+    "build_s": 0.68,
+    "vram_mib": 12.96
+  },
+  "tlb_bm25": {
+    "index_mib": 48.83,
+    "build_s": 40.18
+  },
+  "needle_placement": "uniform_10_shards_0_to_195999",
+  "gpu": "NVIDIA L4",
+  "router_ckpt": "/persistent-storage/stage25_out/stage2_v3_router_e2b.pt",
+  "n_shards": 10,
+  "actual_blocks": 196000,
+  "actual_unique_tokens": 100124099,
+  "total_gpu_ingest_s_sum": 6176.4,
+  "merge_and_index_s": 48.89,
+  "flat_nvme_store": {
+    "n_blocks": 196000,
+    "n_shards": 110,
+    "total_tokens_archived": 100124099,
+    "total_bytes_written": 116544451236,
+    "total_gib_written": 108.5405,
+    "bytes_per_token": 1164.0
+  },
+  "shard_gpus": [
+    "NVIDIA L4",
+    "NVIDIA L4",
+    "NVIDIA A10G",
+    "NVIDIA L4",
+    "NVIDIA L4",
+    "NVIDIA L4",
+    "NVIDIA L4",
+    "NVIDIA A10G",
+    "NVIDIA L4",
+    "NVIDIA L4"
+  ],
+  "suite_a_squad_in_100m": {
+    "n_blocks": 196000,
+    "n_queries": 40,
+    "vram_1bit_mib": 12.96,
+    "ram_int8_mib": 97.198,
+    "modes": {
+      "v3_1bit_vram": {
+        "n": 40,
+        "r1_pct": 5.0,
+        "r4_pct": 12.5,
+        "r5_pct": 15.0,
+        "r16_pct": 30.0,
+        "mrr16": 0.0897,
+        "median_ms": 6.122
+      },
+      "v3_cascade_1bit_to_int8": {
+        "n": 40,
+        "r1_pct": 15.0,
+        "r4_pct": 20.0,
+        "r5_pct": 25.0,
+        "r16_pct": 42.5,
+        "mrr16": 0.1936,
+        "median_ms": 2.159
+      },
+      "v3_int8_exact": {
+        "n": 40,
+        "r1_pct": 15.0,
+        "r4_pct": 20.0,
+        "r5_pct": 25.0,
+        "r16_pct": 42.5,
+        "mrr16": 0.1936,
+        "median_ms": 0.783
+      },
+      "native_bm25": {
+        "n": 40,
+        "r1_pct": 67.5,
+        "r4_pct": 82.5,
+        "r5_pct": 82.5,
+        "r16_pct": 85.0,
+        "mrr16": 0.7516,
+        "median_ms": 0.111
+      },
+      "v3_cascade_hybrid_rrf": {
+        "n": 40,
+        "r1_pct": 70.0,
+        "r4_pct": 82.5,
+        "r5_pct": 82.5,
+        "r16_pct": 82.5,
+        "mrr16": 0.7562,
+        "median_ms": 2.831
+      }
+    }
+  },
+  "suite_b_zero_kw_para_in_100m": {
+    "n_blocks": 196000,
+    "n_queries": 40,
+    "vram_1bit_mib": 12.96,
+    "ram_int8_mib": 97.198,
+    "modes": {
+      "v3_1bit_vram": {
+        "n": 40,
+        "r1_pct": 17.5,
+        "r4_pct": 37.5,
+        "r5_pct": 37.5,
+        "r16_pct": 42.5,
+        "mrr16": 0.2619,
+        "median_ms": 1.847
+      },
+      "v3_cascade_1bit_to_int8": {
+        "n": 40,
+        "r1_pct": 37.5,
+        "r4_pct": 52.5,
+        "r5_pct": 52.5,
+        "r16_pct": 65.0,
+        "mrr16": 0.4493,
+        "median_ms": 2.162
+      },
+      "v3_int8_exact": {
+        "n": 40,
+        "r1_pct": 35.0,
+        "r4_pct": 52.5,
+        "r5_pct": 52.5,
+        "r16_pct": 62.5,
+        "mrr16": 0.4303,
+        "median_ms": 0.404
+      },
+      "native_bm25": {
+        "n": 40,
+        "r1_pct": 0.0,
+        "r4_pct": 0.0,
+        "r5_pct": 0.0,
+        "r16_pct": 0.0,
+        "mrr16": 0.0,
+        "median_ms": 0.151
+      },
+      "v3_cascade_hybrid_rrf": {
+        "n": 40,
+        "r1_pct": 15.0,
+        "r4_pct": 40.0,
+        "r5_pct": 42.5,
+        "r16_pct": 62.5,
+        "mrr16": 0.2796,
+        "median_ms": 2.735
+      }
+    }
+  },
+  "suite_c_100m_nvme_kv_qa": {
+    "n_questions": 40,
+    "ivf_cascade_rrf_top4_recall_pct": 82.5,
+    "closed_book": {
+      "em_pct": 5.0,
+      "sub_pct": 10.0,
+      "f1_pct": 10.2,
+      "median_ms": 556.8
+    },
+    "nvme_100m_flat_kv_page_in": {
+      "em_pct": 32.5,
+      "sub_pct": 55.0,
+      "f1_pct": 48.9,
+      "median_disk_ms": 619.12,
+      "median_page_in_ms": 12.4,
+      "median_q_gen_ms": 699.0,
+      "median_total_ms": 1359.2,
+      "median_paged_tokens": 1734
+    },
+    "raw_text_reprefill_oracle": {
+      "em_pct": 22.5,
+      "sub_pct": 70.0,
+      "f1_pct": 51.8,
+      "median_total_ms": 1388.1
+    },
+    "on_top4_retrieved_subset": {
+      "n": 33,
+      "nvme_kv_em_pct": 36.4,
+      "nvme_kv_sub_pct": 60.6,
+      "oracle_em_pct": 27.3,
+      "oracle_sub_pct": 78.8
+    }
+  },
+  "eval_wall_s": 280.1
+}

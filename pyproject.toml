@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kvhawk"
+version = "0.1.0"
+description = "OS Virtual Memory for LLMs: Fused 3-Bit Triton Attention + Mutable Pre-RoPE KV Swap (.kvrepo)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+dependencies = [
+    "torch>=2.5.0",
+    "transformers>=5.19.0",
+    "triton>=3.0.0",
+    "numpy>=1.26.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+benchmarks = ["datasets>=2.20.0", "accelerate>=1.2.0", "safetensors>=0.4.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src/kvhawk", "benchmarks"]
+testpaths = ["tests"]
