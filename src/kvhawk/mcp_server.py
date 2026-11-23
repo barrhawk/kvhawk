@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -53,6 +54,20 @@ TOOLS_SPEC = [
                 "query": {"type": "string"},
                 "page_blocks": {"type": "integer", "default": 8},
                 "max_new_tokens": {"type": "integer", "default": 128},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "kvhawk_select",
+        "description": "Page a wide 32-64 block candidate pool into 3-bit Pre-RoPE KV memory, constrain Gemma-4-E2B strictly to JSON block-ID selection (<=48 tokens), and return resolved verbatim spans with zero <system1_synthesis> prose.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "candidate_blocks": {"type": "integer", "default": 40},
+                "max_selected": {"type": "integer", "default": 6},
+                "max_new_tokens": {"type": "integer", "default": 48},
             },
             "required": ["query"],
         },
@@ -159,12 +174,19 @@ class _RemoteKVHawkClient:
         if self.api_token:
             headers["Authorization"] = f"Bearer {self.api_token}"
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        t0 = time.perf_counter()
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                out = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"kvhawkd HTTP {exc.code}: {err_body}") from exc
+        client_total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        if isinstance(out, dict):
+            out["client_total_ms"] = client_total_ms
+            if "server_total_ms" in out:
+                out["modal_https_rtt_ms"] = round(max(0.0, client_total_ms - float(out["server_total_ms"])), 2)
+        return out
 
     def stats(self) -> dict:
         return self._req("GET", "/health")
@@ -187,6 +209,24 @@ class _RemoteKVHawkClient:
             "POST",
             "/v1/brief",
             {"query": query, "page_blocks": int(page_blocks), "max_new_tokens": int(max_new_tokens)},
+        )
+
+    def select_blocks(
+        self,
+        query: str,
+        candidate_blocks: int = 40,
+        max_selected: int = 6,
+        max_new_tokens: int = 48,
+    ) -> dict:
+        return self._req(
+            "POST",
+            "/v1/select",
+            {
+                "query": query,
+                "candidate_blocks": int(candidate_blocks),
+                "max_selected": int(max_selected),
+                "max_new_tokens": int(max_new_tokens),
+            },
         )
 
     def patch_file(self, path: str) -> dict:
@@ -263,6 +303,13 @@ class MCPServer:
                 args["query"],
                 page_blocks=int(args.get("page_blocks", 8)),
                 max_new_tokens=int(args.get("max_new_tokens", 128)),
+            )
+        if name == "kvhawk_select":
+            return self.backend.select_blocks(
+                args["query"],
+                candidate_blocks=int(args.get("candidate_blocks", 40)),
+                max_selected=int(args.get("max_selected", 6)),
+                max_new_tokens=int(args.get("max_new_tokens", 48)),
             )
         if name == "kvhawk_patch":
             return self.backend.patch_file(args["path"])
@@ -373,7 +420,8 @@ def run_stdio(backend: Any, stdin=None, stdout=None):
 def main():
     ap = argparse.ArgumentParser(description="KVHawk System-1 MCP stdio server")
     ap.add_argument("--repo", default=None, help="Initial repository path to index (local mode)")
-    ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "gpu", "mock_triton"])
+    ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
+    ap.add_argument("--dense-model", default=None, help="CPU dense encoder model ID (hybrid_cpu mode)")
     ap.add_argument("--model", default=None, help="Gemma-4-E2B weights path (gpu mode)")
     ap.add_argument("--router", default=None, help="Router checkpoint path (.pt)")
     ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
@@ -393,6 +441,7 @@ def main():
             model_dir=args.model,
             router_ckpt=args.router,
             shard_dir=args.shard_dir,
+            dense_model=args.dense_model,
         )
         sys.stderr.write(f"[kvhawk-mcp] Local mode ready | stats={json.dumps(backend.stats())}\n")
 

@@ -107,6 +107,13 @@ def create_server(
                         page_blocks=int(req.get("page_blocks", 8)),
                         max_new_tokens=int(req.get("max_new_tokens", 128)),
                     )
+                elif path == "/v1/select":
+                    out = workspace.select_blocks(
+                        req["query"],
+                        candidate_blocks=int(req.get("candidate_blocks", 40)),
+                        max_selected=int(req.get("max_selected", 6)),
+                        max_new_tokens=int(req.get("max_new_tokens", 48)),
+                    )
                 elif path == "/v1/patch":
                     if "content" in req:
                         out = workspace.patch_content(req["path"], req["content"])
@@ -150,12 +157,13 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8420)
     ap.add_argument("--repo", default=None, help="Initial repository directory to index")
-    ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "gpu", "mock_triton"])
+    ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
+    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID (hybrid_cpu mode)")
     ap.add_argument("--model", default=None, help="Path/repo id for Gemma-4-E2B weights (gpu mode)")
     ap.add_argument("--router", default=None, help="Path to router checkpoint (.pt)")
     ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional Bearer token")
-    ap.add_argument("--prewarm", action="store_true", help="Preload GPU model/router before binding HTTP port")
+    ap.add_argument("--prewarm", action="store_true", help="Preload GPU model/router or CPU dense encoder before binding HTTP port")
     args = ap.parse_args()
 
     ws = KVHawkWorkspace(
@@ -164,6 +172,7 @@ def main():
         model_dir=args.model,
         router_ckpt=args.router,
         shard_dir=args.shard_dir,
+        dense_model=args.dense_model,
     )
     if args.prewarm:
         ws.warmup()
