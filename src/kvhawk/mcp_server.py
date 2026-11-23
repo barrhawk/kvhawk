@@ -1,0 +1,364 @@
+"""KVHawk Stdio MCP Server (`kvhawk-mcp`) supporting Local CPU/GPU Mode and Remote `kvhawkd` Proxy Mode."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from typing import Any
+
+PROTOCOL_VERSION = "2024-11-05"
+
+TOOLS_SPEC = [
+    {
+        "name": "kvhawk_stats",
+        "description": "Inspect KVHawk System-1 engine mode, indexed files/blocks, active tombstones, and mounted cartridges.",
+        "inputSchema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "kvhawk_index",
+        "description": "Index or re-index a repository directory into KVHawk virtual memory.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo_path": {"type": "string", "description": "Path to repository root to index."},
+                "max_blocks": {"type": "integer", "default": 50000},
+            },
+            "required": ["repo_path"],
+        },
+    },
+    {
+        "name": "kvhawk_locate",
+        "description": "Sub-15ms hybrid/TLB search over the indexed archive returning verbatim code spans with exact file:line ranges.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Symbol, identifier, error string, or natural-language code query."},
+                "top_k": {"type": "integer", "default": 8},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "kvhawk_brief",
+        "description": "Page top-K blocks off NVMe into 3-bit Pre-RoPE KV memory (zero prefill on GPU; verbatim extract on CPU) and return a grounded <kvhawk_context> packet.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "page_blocks": {"type": "integer", "default": 8},
+                "max_new_tokens": {"type": "integer", "default": 128},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "kvhawk_patch",
+        "description": "O(1) tombstone stale blocks for a modified/deleted file and append fresh delta blocks with zero re-indexing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Relative or absolute path of modified file."},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "kvhawk_mount",
+        "description": "Hot-mount an external .kvrepo cartridge or secondary codebase directory into the active search overlay.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "path": {"type": "string"},
+            },
+            "required": ["name", "path"],
+        },
+    },
+    {
+        "name": "kvhawk_unmount",
+        "description": "Unmount a previously mounted .kvrepo cartridge or secondary directory with zero stale residue.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "kvhawk_layers",
+        "description": "List stacked .kvlayer deltas in bottom-to-top order with parent links, shadowed block counts, and SHA-256 digests.",
+        "inputSchema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "kvhawk_layer_commit",
+        "description": "Commit and stack a new Docker-style delta .kvlayer from modified/added files and/or whiteout deletions.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Unique layer name (e.g. omarchy, local-dotfiles)."},
+                "source_dir": {"type": "string", "description": "Optional directory tree of added or overriding files."},
+                "whiteout_paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional relative file or directory paths to hide/delete from lower layers.",
+                },
+                "layer_dir": {"type": "string", "description": "Optional portable output directory to save .kvlayer artifacts."},
+                "max_blocks": {"type": "integer", "default": 20000},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "kvhawk_layer_load",
+        "description": "Verify SHA-256 integrity and stack a saved .kvlayer bundle on top of the active base/layer stack without re-encoding.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layer_dir": {"type": "string", "description": "Path to saved .kvlayer directory containing layer_manifest.json."},
+                "verify": {"type": "boolean", "default": True},
+            },
+            "required": ["layer_dir"],
+        },
+    },
+    {
+        "name": "kvhawk_layer_pop",
+        "description": "Rollback the top stacked .kvlayer (LIFO), unmounting its blocks and restoring shadowed paths underneath.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Optional name guard that must match the current top layer."},
+            },
+            "required": [],
+        },
+    },
+]
+
+
+class _RemoteKVHawkClient:
+    """Zero-dependency HTTP proxy client to a remote GPU `kvhawkd` daemon."""
+
+    def __init__(self, base_url: str, api_token: str | None = None, timeout_s: float = 120.0):
+        self.base_url = base_url.rstrip("/")
+        self.api_token = api_token
+        self.timeout_s = float(timeout_s)
+
+    def _req(self, method: str, path: str, body: dict | None = None) -> dict:
+        url = f"{self.base_url}{path}"
+        headers = {"Accept": "application/json"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if self.api_token:
+            headers["Authorization"] = f"Bearer {self.api_token}"
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"kvhawkd HTTP {exc.code}: {err_body}") from exc
+
+    def stats(self) -> dict:
+        return self._req("GET", "/health")
+
+    def index_repo(self, repo_path: str, max_blocks: int = 50000) -> dict:
+        return self._req("POST", "/v1/index", {"repo_path": repo_path, "max_blocks": int(max_blocks)})
+
+    def locate(self, query: str, top_k: int = 8) -> dict:
+        return self._req("POST", "/v1/locate", {"query": query, "top_k": int(top_k)})
+
+    def brief(self, query: str, page_blocks: int = 8, max_new_tokens: int = 128) -> dict:
+        return self._req(
+            "POST",
+            "/v1/brief",
+            {"query": query, "page_blocks": int(page_blocks), "max_new_tokens": int(max_new_tokens)},
+        )
+
+    def patch_file(self, path: str) -> dict:
+        return self._req("POST", "/v1/patch", {"path": path})
+
+    def mount_cartridge(self, name: str, path: str) -> dict:
+        return self._req("POST", "/v1/mount", {"name": name, "path": path})
+
+    def unmount_cartridge(self, name: str) -> dict:
+        return self._req("POST", "/v1/unmount", {"name": name})
+
+    def list_layers(self) -> list[dict]:
+        return self._req("GET", "/v1/layers")["layers"]
+
+    def commit_layer(
+        self,
+        name: str,
+        source_dir: str | None = None,
+        whiteout_paths: list[str] | None = None,
+        layer_dir: str | None = None,
+        max_blocks: int = 20000,
+    ) -> dict:
+        return self._req(
+            "POST",
+            "/v1/layers/commit",
+            {
+                "name": name,
+                "source_dir": source_dir,
+                "whiteout_paths": whiteout_paths,
+                "layer_dir": layer_dir,
+                "max_blocks": int(max_blocks),
+            },
+        )
+
+    def load_layer(self, layer_dir: str, verify: bool = True) -> dict:
+        return self._req("POST", "/v1/layers/load", {"layer_dir": layer_dir, "verify": bool(verify)})
+
+    def pop_layer(self, name: str | None = None) -> dict:
+        return self._req("POST", "/v1/layers/pop", {"name": name} if name is not None else {})
+
+
+class MCPServer:
+    """Minimal spec-compliant MCP JSON-RPC 2.0 handler over any local or remote KVHawk backend."""
+
+    def __init__(self, backend: Any):
+        self.backend = backend
+
+    def _call_tool(self, name: str, args: dict) -> dict:
+        if name == "kvhawk_stats":
+            return self.backend.stats()
+        if name == "kvhawk_index":
+            return self.backend.index_repo(args["repo_path"], max_blocks=int(args.get("max_blocks", 50000)))
+        if name == "kvhawk_locate":
+            return self.backend.locate(args["query"], top_k=int(args.get("top_k", 8)))
+        if name == "kvhawk_brief":
+            return self.backend.brief(
+                args["query"],
+                page_blocks=int(args.get("page_blocks", 8)),
+                max_new_tokens=int(args.get("max_new_tokens", 128)),
+            )
+        if name == "kvhawk_patch":
+            return self.backend.patch_file(args["path"])
+        if name == "kvhawk_mount":
+            return self.backend.mount_cartridge(args["name"], args["path"])
+        if name == "kvhawk_unmount":
+            return self.backend.unmount_cartridge(args["name"])
+        if name == "kvhawk_layers":
+            return {"layers": self.backend.list_layers()}
+        if name == "kvhawk_layer_commit":
+            return self.backend.commit_layer(
+                args["name"],
+                source_dir=args.get("source_dir"),
+                whiteout_paths=args.get("whiteout_paths"),
+                layer_dir=args.get("layer_dir"),
+                max_blocks=int(args.get("max_blocks", 20000)),
+            )
+        if name == "kvhawk_layer_load":
+            return self.backend.load_layer(args["layer_dir"], verify=bool(args.get("verify", True)))
+        if name == "kvhawk_layer_pop":
+            return self.backend.pop_layer(name=args.get("name"))
+        raise KeyError(f"Unknown tool: {name}")
+
+    def handle_message(self, msg: dict) -> dict | None:
+        method = msg.get("method")
+        req_id = msg.get("id")
+        params = msg.get("params") or {}
+
+        # Notifications carry no id and expect no reply
+        if req_id is None:
+            return None
+
+        try:
+            if method == "initialize":
+                result = {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "kvhawk-mcp", "version": "0.2.0"},
+                }
+            elif method == "ping":
+                result = {}
+            elif method == "tools/list":
+                result = {"tools": TOOLS_SPEC}
+            elif method == "tools/call":
+                tname = params.get("name", "")
+                targs = params.get("arguments") or {}
+                try:
+                    out = self._call_tool(tname, targs)
+                    result = {
+                        "content": [{"type": "text", "text": json.dumps(out, indent=2)}],
+                        "isError": False,
+                    }
+                except Exception as exc:
+                    result = {
+                        "content": [{"type": "text", "text": f"Error: {exc}"}],
+                        "isError": True,
+                    }
+            else:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32601, "message": f"Method not found: {method}"},
+                }
+            return {"jsonrpc": "2.0", "id": req_id, "result": result}
+        except Exception as exc:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32603, "message": str(exc)},
+            }
+
+
+def run_stdio(backend: Any, stdin=None, stdout=None):
+    in_f = stdin or sys.stdin
+    out_f = stdout or sys.stdout
+    srv = MCPServer(backend)
+    for line in in_f:
+        raw = line.strip()
+        if not raw:
+            continue
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}
+        else:
+            resp = srv.handle_message(msg)
+        if resp is not None:
+            out_f.write(json.dumps(resp) + "\n")
+            out_f.flush()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="KVHawk System-1 MCP stdio server")
+    ap.add_argument("--repo", default=None, help="Initial repository path to index (local mode)")
+    ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "gpu", "mock_triton"])
+    ap.add_argument("--model", default=None, help="Gemma-4-E2B weights path (gpu mode)")
+    ap.add_argument("--router", default=None, help="Router checkpoint path (.pt)")
+    ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
+    ap.add_argument("--remote-url", default=os.environ.get("KVHAWK_REMOTE_URL"), help="Remote kvhawkd URL (proxy mode)")
+    ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Bearer token for remote kvhawkd")
+    args = ap.parse_args()
+
+    if args.remote_url:
+        backend = _RemoteKVHawkClient(args.remote_url, api_token=args.token)
+        sys.stderr.write(f"[kvhawk-mcp] Proxy mode -> {args.remote_url}\n")
+    else:
+        from .workspace import KVHawkWorkspace
+
+        backend = KVHawkWorkspace(
+            repo_path=args.repo,
+            mode=args.mode,
+            model_dir=args.model,
+            router_ckpt=args.router,
+            shard_dir=args.shard_dir,
+        )
+        sys.stderr.write(f"[kvhawk-mcp] Local mode ready | stats={json.dumps(backend.stats())}\n")
+
+    try:
+        run_stdio(backend)
+    finally:
+        if hasattr(backend, "close"):
+            backend.close()
+
+
+if __name__ == "__main__":
+    main()

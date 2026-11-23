@@ -14,11 +14,16 @@ from hawk1b_engine import NativeGemmaTokenTLB, TwoLevelIVF1BitIndex
 from stage2_nope_kv_router import NativeL14MultiVectorRouter, NVMeTurboQuantKVStore, TwoLevelIVFRouterIndex
 from stage25_flat_nvme_kv import DynamicKVRepoOverlay, FlatNVMeKVShardStore, TwoStageCascadeRouter
 from triton_turboquant_attn import PreallocTurboQuantKVCache
+from .layers import KVLAYER_SCHEMA, LayerRecord
+from .workspace import KVHawkWorkspace
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
+    "KVLAYER_SCHEMA",
+    "LayerRecord",
+    "KVHawkWorkspace",
     "TurboQuantCodec",
     "TurboQuantGlobalKVCache",
     "PreallocTurboQuantKVCache",

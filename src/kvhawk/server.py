@@ -1,0 +1,144 @@
+"""Remote HTTP Daemon (`kvhawkd`) exposing a KVHawkWorkspace over LAN/Tailscale/cloud."""
+from __future__ import annotations
+
+import argparse
+import hmac
+import json
+import os
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from .workspace import KVHawkWorkspace
+
+
+def _check_auth(headers, api_token: str | None) -> bool:
+    if not api_token:
+        return True
+    auth = headers.get("Authorization", "")
+    expected = f"Bearer {api_token}"
+    return hmac.compare_digest(auth.encode("utf-8"), expected.encode("utf-8"))
+
+
+def create_server(
+    workspace: KVHawkWorkspace,
+    host: str = "127.0.0.1",
+    port: int = 8420,
+    api_token: str | None = None,
+) -> ThreadingHTTPServer:
+    """Create a multi-threaded HTTP server bound to `workspace`."""
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format: str, *args: Any):
+            sys.stderr.write(f"[kvhawkd] {self.address_string()} - {format % args}\n")
+
+        def _send_json(self, status: int, payload: dict):
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _read_json(self) -> dict:
+            cl = int(self.headers.get("Content-Length", "0") or 0)
+            if cl <= 0:
+                return {}
+            body = self.rfile.read(cl)
+            return json.loads(body.decode("utf-8"))
+
+        def do_GET(self):
+            if not _check_auth(self.headers, api_token):
+                self._send_json(401, {"error": "Unauthorized"})
+                return
+            if self.path == "/health":
+                self._send_json(200, {"ok": True, **workspace.stats()})
+            elif self.path == "/v1/layers":
+                self._send_json(200, {"layers": workspace.list_layers()})
+            else:
+                self._send_json(404, {"error": f"Unknown route: {self.path}"})
+
+        def do_POST(self):
+            if not _check_auth(self.headers, api_token):
+                self._send_json(401, {"error": "Unauthorized"})
+                return
+            try:
+                req = self._read_json()
+                if self.path == "/v1/index":
+                    out = workspace.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
+                elif self.path == "/v1/locate":
+                    out = workspace.locate(req["query"], top_k=int(req.get("top_k", 8)))
+                elif self.path == "/v1/brief":
+                    out = workspace.brief(
+                        req["query"],
+                        page_blocks=int(req.get("page_blocks", 8)),
+                        max_new_tokens=int(req.get("max_new_tokens", 128)),
+                    )
+                elif self.path == "/v1/patch":
+                    out = workspace.patch_file(req["path"])
+                elif self.path == "/v1/mount":
+                    out = workspace.mount_cartridge(req["name"], req["path"])
+                elif self.path == "/v1/unmount":
+                    out = workspace.unmount_cartridge(req["name"])
+                elif self.path == "/v1/layers/commit":
+                    out = workspace.commit_layer(
+                        req["name"],
+                        source_dir=req.get("source_dir"),
+                        whiteout_paths=req.get("whiteout_paths"),
+                        layer_dir=req.get("layer_dir"),
+                        max_blocks=int(req.get("max_blocks", 20000)),
+                    )
+                elif self.path == "/v1/layers/load":
+                    out = workspace.load_layer(req["layer_dir"], verify=bool(req.get("verify", True)))
+                elif self.path == "/v1/layers/pop":
+                    out = workspace.pop_layer(name=req.get("name"))
+                else:
+                    self._send_json(404, {"error": f"Unknown route: {self.path}"})
+                    return
+                self._send_json(200, out)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            except KeyError as exc:
+                self._send_json(400, {"error": f"Missing required field: {exc}"})
+            except Exception as exc:
+                self._send_json(500, {"error": str(exc)})
+
+    return ThreadingHTTPServer((host, int(port)), Handler)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="KVHawk System-1 remote HTTP server")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8420)
+    ap.add_argument("--repo", default=None, help="Initial repository directory to index")
+    ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "gpu", "mock_triton"])
+    ap.add_argument("--model", default=None, help="Path/repo id for Gemma-4-E2B weights (gpu mode)")
+    ap.add_argument("--router", default=None, help="Path to router checkpoint (.pt)")
+    ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
+    ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional Bearer token")
+    args = ap.parse_args()
+
+    ws = KVHawkWorkspace(
+        repo_path=args.repo,
+        mode=args.mode,
+        model_dir=args.model,
+        router_ckpt=args.router,
+        shard_dir=args.shard_dir,
+    )
+    srv = create_server(ws, host=args.host, port=args.port, api_token=args.token)
+    sys.stderr.write(f"[kvhawkd] Listening on http://{args.host}:{args.port} | stats={json.dumps(ws.stats())}\n")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+        ws.close()
+
+
+if __name__ == "__main__":
+    main()
