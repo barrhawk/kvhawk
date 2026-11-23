@@ -6,10 +6,13 @@ import ast
 import hashlib
 import http.client
 import json
+import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
-from eval_frontier_ab import run_ab_benchmark
+from eval_frontier_ab import _load_or_build_suite, _parse_agy_json, _sync_stack_to_client, _write_kvhawk_cli_helper, run_ab_benchmark
 from kvhawk.mcp_server import MCPServer, _RemoteKVHawkClient
 from kvhawk.server import create_server
 from kvhawk.workspace import KVHawkWorkspace
@@ -143,3 +146,59 @@ def test_serve_kvhawkd_modal_module_syntax():
         for node in tree.body
     )
     assert ("/home/" + "osprey") not in src
+
+
+def test_agy_helper_and_shared_suite_flags(tmp_path: Path):
+    parsed = _parse_agy_json("noisy banner line\n{\"status\":\"SUCCESS\",\"response\":\"0xdead\\n\",\"usage\":{\"input_tokens\":10}}\n")
+    assert parsed["response"] == "0xdead\n" and parsed["usage"]["input_tokens"] == 10
+
+    suite_dir = tmp_path / "shared_suite"
+    suite = _load_or_build_suite(suite_dir, seed=20261123, n_tasks=6)
+    assert (suite_dir / "suite_manifest.json").is_file()
+    suite_reused = _load_or_build_suite(suite_dir, seed=999, n_tasks=99)
+    assert len(suite_reused["tasks"]) == 6
+
+    ws_srv = KVHawkWorkspace(mode="lexical")
+    token = "agy-helper-test-token"
+    srv = create_server(ws_srv, host="127.0.0.1", port=0, api_token=token)
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        url = f"http://127.0.0.1:{port}"
+        cli_remote = _RemoteKVHawkClient(url, api_token=token)
+        _sync_stack_to_client(cli_remote, suite)
+
+        helper_dir = tmp_path / "helper_cwd"
+        helper_dir.mkdir(parents=True)
+        helper_p = _write_kvhawk_cli_helper(helper_dir)
+        assert token not in helper_p.read_text(encoding="utf-8")
+
+        env = dict(os.environ)
+        env["KVHAWK_BENCH_URL"] = url
+        env["KVHAWK_BENCH_TOKEN"] = token
+        env["PATH"] = f"{Path(sys.executable).parent}:{env.get('PATH', '')}"
+
+        out_layers = subprocess.check_output([str(helper_p), "layers"], env=env, text=True, timeout=10)
+        assert "omarchy" in out_layers and "osprey-local" in out_layers
+        out_loc = subprocess.check_output([str(helper_p), "locate", "SCHED_FAIR_QUANTUM_NS", "3"], env=env, text=True, timeout=10)
+        assert "<kvhawk_context" in out_loc or "fair_slice.c" in out_loc
+        out_br = subprocess.check_output([str(helper_p), "brief", "OSPREY_FAN_THROTTLE_C", "3"], env=env, text=True, timeout=10)
+        assert "<kvhawk_context" in out_br
+
+        summary = run_ab_benchmark(
+            out_dir=tmp_path / "ab_reused",
+            frontier="mock",
+            arms=("arm0_vanilla", "arm2_3bit_kv"),
+            n_tasks=6,
+            remote_url=url,
+            remote_token=token,
+            suite_dir=suite_dir,
+            skip_remote_sync=True,
+        )
+        assert summary["n_tasks"] == 6
+        assert summary["arms"]["arm2_3bit_kv"]["stale_citation_rate_pct"] == 0.0
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ws_srv.close()

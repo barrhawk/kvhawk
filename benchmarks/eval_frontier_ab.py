@@ -401,6 +401,29 @@ def _arm_prompt(task: dict[str, Any], arm: str) -> str:
     )
 
 
+def _agy_arm_prompt(task: dict[str, Any], arm: str) -> str:
+    if arm == "arm0_vanilla":
+        return (
+            "Work strictly inside the current directory (.). Do NOT inspect any paths outside (.) "
+            "and do NOT rely on memory from prior tasks.\n"
+            "Read OVERLAY_SPEC.md first, then inspect base_repo/, omarchy_overlay/, and osprey_overlay/ "
+            "respecting layer precedence and whiteout deletions.\n"
+            "Do NOT output shadowed base or whited-out values.\n\n"
+            f"Question: {task['prompt']}"
+        )
+    primary = "./kvhawk brief" if arm == "arm2_3bit_kv" else "./kvhawk locate"
+    return (
+        "Work strictly inside the current directory (.). Do NOT search or read any repository files on disk outside (.).\n"
+        "The active overlaid repository (`base -> omarchy -> osprey-local`) is served via `./kvhawk` in `.`:\n"
+        "  - `./kvhawk locate \"<query>\" [top_k]`  (verbatim file:line spans from active layers only)\n"
+        "  - `./kvhawk brief \"<query>\" [page_blocks]`  (3-bit Pre-RoPE KV System-1 synthesis + verbatim spans)\n"
+        "  - `./kvhawk layers`  (inspect mounted layer stack and whiteout deletions)\n"
+        f"Start by running `{primary} ...` via your shell tool (and `./kvhawk locate` for any extra symbols). "
+        "Answer concisely using only active overlaid values.\n\n"
+        f"Question: {task['prompt']}"
+    )
+
+
 def run_arm_mock(
     task: dict[str, Any],
     arm: str,
@@ -626,6 +649,169 @@ def run_arm_gemini(
         shutil.rmtree(run_dir, ignore_errors=True)
 
 
+def _write_kvhawk_cli_helper(dest_dir: Path) -> Path:
+    """Write a standalone stdlib `./kvhawk` CLI script reading endpoint/token strictly from env."""
+    script_p = dest_dir / "kvhawk"
+    script_src = """#!/usr/bin/env python3
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+BASE = os.environ["KVHAWK_BENCH_URL"].rstrip("/")
+TOKEN = os.environ.get("KVHAWK_BENCH_TOKEN", "")
+
+
+def call(method, path, body=None):
+    headers = {"Accept": "application/json"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    if TOKEN:
+        headers["Authorization"] = f"Bearer {TOKEN}"
+    req = urllib.request.Request(f"{BASE}{path}", data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=240) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("usage: kvhawk [layers|locate|brief] ...", file=sys.stderr)
+        sys.exit(2)
+    cmd = sys.argv[1]
+    if cmd == "layers":
+        print(json.dumps(call("GET", "/v1/layers"), indent=2))
+    elif cmd == "locate":
+        q = sys.argv[2] if len(sys.argv) > 2 else ""
+        tk = int(sys.argv[3]) if len(sys.argv) > 3 else 6
+        out = call("POST", "/v1/locate", {"query": q, "top_k": tk})
+        print(f"mode={out.get('mode')} search_ms={out.get('search_ms')} n_hits={len(out.get('hits', []))}")
+        for h in out.get("hits", []):
+            print(f"--- [{h['rank']}] {h['rel_path']}:{h['line_start']}-{h['line_end']} (score={h['score']}) ---")
+            print(h["text"].rstrip())
+    elif cmd == "brief":
+        q = sys.argv[2] if len(sys.argv) > 2 else ""
+        pb = int(sys.argv[3]) if len(sys.argv) > 3 else 6
+        out = call("POST", "/v1/brief", {"query": q, "page_blocks": pb, "max_new_tokens": 64})
+        print(out.get("context_packet", json.dumps(out, indent=2)))
+    else:
+        print(f"unknown subcommand: {cmd}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
+"""
+    script_p.write_text(script_src, encoding="utf-8")
+    script_p.chmod(0o755)
+    return script_p
+
+
+def _parse_agy_json(stdout: str) -> dict[str, Any]:
+    for raw in reversed((stdout or "").splitlines()):
+        line = raw.strip()
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                obj = json.loads(line)
+                if isinstance(obj, dict) and ("response" in obj or "status" in obj):
+                    return obj
+            except json.JSONDecodeError:
+                continue
+    return {}
+
+
+def run_arm_agy(
+    task: dict[str, Any],
+    arm: str,
+    cwd: Path,
+    remote_url: str | None,
+    api_token: str | None,
+    model: str | None = None,
+    timeout_s: int = 120,
+) -> dict[str, Any]:
+    run_dir: Path | None = None
+    try:
+        env = dict(os.environ)
+        env["PATH"] = f"{Path(sys.executable).parent}:{env.get('PATH', '')}"
+        if arm == "arm0_vanilla":
+            work_cwd = cwd
+        else:
+            assert remote_url is not None
+            run_dir = Path(tempfile.mkdtemp(prefix=f"kvhawk_agy_{arm}_"))
+            _write_kvhawk_cli_helper(run_dir)
+            work_cwd = run_dir
+            env["KVHAWK_BENCH_URL"] = remote_url
+            env["KVHAWK_BENCH_TOKEN"] = api_token or ""
+
+        cmd = [
+            "agy",
+            "-p",
+            _agy_arm_prompt(task, arm),
+            "--output-format",
+            "json",
+            "--dangerously-skip-permissions",
+            "--disable-slash-commands",
+            "--print-timeout",
+            f"{int(timeout_s)}s",
+        ]
+        if model:
+            cmd.extend(["--model", model])
+
+        t0 = time.perf_counter()
+        try:
+            proc = subprocess.run(cmd, cwd=str(work_cwd), env=env, capture_output=True, text=True, timeout=timeout_s + 20)
+            wall_s = round(time.perf_counter() - t0, 4)
+        except subprocess.TimeoutExpired:
+            return {
+                "answer": f"ERROR: agy timeout after {timeout_s}s",
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "thinking_tokens": 0,
+                "cache_read_tokens": 0,
+                "total_tokens": 0,
+                "total_usd": 0.0,
+                "tool_turns": 0,
+                "wall_clock_s": round(time.perf_counter() - t0, 4),
+            }
+
+        data = _parse_agy_json(proc.stdout)
+        if not data or (proc.returncode != 0 and not data.get("response")):
+            return {
+                "answer": f"ERROR: rc={proc.returncode} {proc.stderr.strip() or proc.stdout.strip()}",
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "thinking_tokens": 0,
+                "cache_read_tokens": 0,
+                "total_tokens": 0,
+                "total_usd": 0.0,
+                "tool_turns": 0,
+                "wall_clock_s": wall_s,
+            }
+
+        usage = data.get("usage") or {}
+        in_tok = int(usage.get("input_tokens", 0) or 0)
+        out_tok = int(usage.get("output_tokens", 0) or 0)
+        think_tok = int(usage.get("thinking_tokens", 0) or 0)
+        cache_tok = int(usage.get("cache_read_tokens", 0) or 0)
+        tot_tok = int(usage.get("total_tokens", in_tok + out_tok) or (in_tok + out_tok))
+        return {
+            "answer": str(data.get("response", "")),
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "thinking_tokens": think_tok,
+            "cache_read_tokens": cache_tok,
+            "total_tokens": tot_tok,
+            "total_usd": 0.0,
+            "tool_turns": int(data.get("num_turns", 0) or 0),
+            "wall_clock_s": round(float(data.get("duration_seconds", wall_s) or wall_s), 4),
+        }
+    finally:
+        if run_dir is not None:
+            shutil.rmtree(run_dir, ignore_errors=True)
+
+
 def _sync_stack_to_client(client: _RemoteKVHawkClient, suite: dict[str, Any]):
     client.index_files(collect_text_files(suite["base_repo"]), repo_label="ab_base")
     client.commit_layer(
@@ -639,6 +825,15 @@ def _sync_stack_to_client(client: _RemoteKVHawkClient, suite: dict[str, Any]):
     )
 
 
+def _load_or_build_suite(suite_dir: Path, seed: int, n_tasks: int) -> dict[str, Any]:
+    manifest_p = suite_dir / "suite_manifest.json"
+    if manifest_p.is_file():
+        return json.loads(manifest_p.read_text(encoding="utf-8"))
+    suite = build_ab_suite(suite_dir, seed=seed, n_tasks=n_tasks)
+    manifest_p.write_text(json.dumps(suite, indent=2), encoding="utf-8")
+    return suite
+
+
 def run_ab_benchmark(
     out_dir: str | Path,
     frontier: str = "mock",
@@ -650,11 +845,15 @@ def run_ab_benchmark(
     arm2_local_mode: str = "mock_triton",
     frontier_model: str | None = None,
     max_budget_usd: float = 0.30,
+    suite_dir: str | Path | None = None,
+    skip_remote_sync: bool = False,
+    timeout_s: int = 120,
 ) -> dict[str, Any]:
     """Run paired A/B evaluation across selected arms and save verified JSON/JSONL + SHA256SUMS."""
     out_p = Path(out_dir).resolve()
     out_p.mkdir(parents=True, exist_ok=True)
-    suite = build_ab_suite(out_p / "_suite_work", seed=seed, n_tasks=n_tasks)
+    sdir = Path(suite_dir).resolve() if suite_dir is not None else (out_p / "_suite_work")
+    suite = _load_or_build_suite(sdir, seed=seed, n_tasks=n_tasks)
     tasks = suite["tasks"]
 
     # Always spin up a fresh local lexical loopback kvhawkd if arm1 is requested
@@ -683,7 +882,8 @@ def run_ab_benchmark(
             if remote_url:
                 arm2_url = remote_url.rstrip("/")
                 arm2_client = _RemoteKVHawkClient(arm2_url, api_token=arm2_tok, timeout_s=300.0)
-                _sync_stack_to_client(arm2_client, suite)
+                if not skip_remote_sync:
+                    _sync_stack_to_client(arm2_client, suite)
             else:
                 if frontier != "mock" and arm2_local_mode != "gpu":
                     raise ValueError("Live frontier Arm 2 requires --remote-url pointing to a GPU kvhawkd.")
@@ -721,8 +921,19 @@ def run_ab_benchmark(
                     r_url = None if arm == "arm0_vanilla" else (lex_url if arm == "arm1_lexical" else arm2_url)
                     r_tok = None if arm == "arm0_vanilla" else (local_token if arm == "arm1_lexical" else arm2_tok)
                     res = run_arm_gemini(task, arm, cwd=cwd, remote_url=r_url, api_token=r_tok, model=frontier_model)
+                elif frontier == "agy":
+                    cwd = Path(suite["workspace_raw"]) if arm == "arm0_vanilla" else empty_cwd
+                    r_url = None if arm == "arm0_vanilla" else (lex_url if arm == "arm1_lexical" else arm2_url)
+                    r_tok = None if arm == "arm0_vanilla" else (local_token if arm == "arm1_lexical" else arm2_tok)
+                    res = run_arm_agy(
+                        task, arm, cwd=cwd, remote_url=r_url, api_token=r_tok,
+                        model=frontier_model, timeout_s=timeout_s,
+                    )
                 else:
                     raise ValueError(f"Unsupported frontier runner: {frontier!r}")
+
+                if "total_tokens" not in res:
+                    res["total_tokens"] = int(res.get("input_tokens", 0)) + int(res.get("output_tokens", 0))
 
                 grade = grade_answer(res["answer"], task)
                 row = {
@@ -751,6 +962,8 @@ def run_ab_benchmark(
                 "median_input_tokens": round(statistics.median([r["input_tokens"] for r in rows]), 1),
                 "mean_input_tokens": round(statistics.mean([r["input_tokens"] for r in rows]), 1),
                 "median_output_tokens": round(statistics.median([r["output_tokens"] for r in rows]), 1),
+                "median_total_tokens": round(statistics.median([r["total_tokens"] for r in rows]), 1),
+                "mean_total_tokens": round(statistics.mean([r["total_tokens"] for r in rows]), 1),
                 "total_usd": round(sum(r["total_usd"] for r in rows), 6),
                 "median_wall_clock_s": round(statistics.median([r["wall_clock_s"] for r in rows]), 4),
                 "median_tool_turns": round(statistics.median([r["tool_turns"] for r in rows]), 2),
@@ -818,7 +1031,8 @@ def run_ab_benchmark(
 def main():
     ap = argparse.ArgumentParser(description="KVHawk 3-Arm Frontier A/B Benchmark")
     ap.add_argument("--out-dir", default="results/ab_frontier")
-    ap.add_argument("--frontier", default="mock", choices=["mock", "claude", "gemini"])
+    ap.add_argument("--suite-dir", default=None, help="Shared pre-generated suite directory")
+    ap.add_argument("--frontier", default="mock", choices=["mock", "claude", "gemini", "agy"])
     ap.add_argument("--model", default=None, help="Optional frontier model override")
     ap.add_argument("--arms", default="arm0_vanilla,arm1_lexical,arm2_3bit_kv")
     ap.add_argument("--n-tasks", type=int, default=18)
@@ -827,11 +1041,31 @@ def main():
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"))
     ap.add_argument("--token-file", default=None, help="Optional file containing Bearer token")
     ap.add_argument("--max-budget-usd", type=float, default=0.30)
+    ap.add_argument("--timeout-s", type=int, default=120)
+    ap.add_argument("--skip-remote-sync", action="store_true", help="Reuse already synced/warmed remote GPU endpoint")
+    ap.add_argument("--sync-only", action="store_true", help="Generate suite, sync base+layers to remote GPU, warmup JIT, and exit")
     args = ap.parse_args()
 
     tok = args.token
     if not tok and args.token_file:
         tok = Path(args.token_file).read_text(encoding="utf-8").strip()
+
+    if args.sync_only:
+        if not args.remote_url:
+            raise SystemExit("--sync-only requires --remote-url")
+        sdir = Path(args.suite_dir or (Path(args.out_dir) / "_suite_work")).resolve()
+        suite = _load_or_build_suite(sdir, seed=args.seed, n_tasks=args.n_tasks)
+        client = _RemoteKVHawkClient(args.remote_url, api_token=tok, timeout_s=300.0)
+        _sync_stack_to_client(client, suite)
+        warm = client.brief("warmup", page_blocks=6, max_new_tokens=8)
+        print(json.dumps({
+            "synced": True,
+            "suite_dir": suite["suite_dir"],
+            "n_tasks": len(suite["tasks"]),
+            "warmup_gen_ms": warm.get("gen_ms"),
+            "warmup_synthesis_mode": warm.get("synthesis_mode"),
+        }, indent=2))
+        return
 
     arms_tup = tuple(a.strip() for a in args.arms.split(",") if a.strip())
     summary = run_ab_benchmark(
@@ -844,6 +1078,9 @@ def main():
         remote_token=tok,
         frontier_model=args.model,
         max_budget_usd=args.max_budget_usd,
+        suite_dir=args.suite_dir,
+        skip_remote_sync=bool(args.skip_remote_sync),
+        timeout_s=args.timeout_s,
     )
     print(json.dumps(summary, indent=2))
 
