@@ -1402,13 +1402,20 @@ class KVHawkWorkspace:
         self.cold_reload_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return True
 
-    def index_repo(self, repo_path: str | Path, max_blocks: int = 50000) -> dict:
+    def index_repo(self, repo_path: str | Path, max_blocks: int = 50000, *, _keep_watcher: bool = False) -> dict:
         with self._wlock:
             t0 = time.perf_counter()
             root = Path(repo_path).resolve()
             if not root.exists():
                 raise FileNotFoundError(f"Repository path not found: {root}")
-            self._reset_store(stop_watcher_flag=True)
+            keep_existing_watcher = bool(
+                _keep_watcher
+                and self._watcher is not None
+                and self._watcher.active
+                and self.repo_path is not None
+                and self.repo_path == root
+            )
+            self._reset_store(stop_watcher_flag=not keep_existing_watcher)
             self.repo_path = root
 
             if self.persist_enabled:
@@ -3620,7 +3627,9 @@ class KVHawkWorkspace:
                     man_p.unlink()
             cur_sha = git_head_sha(root) if (self.git_layers_enabled and is_git_repo(root)) else None
             was_watch = self._watcher is not None and self._watcher.active
-            self.index_repo(root)
+            if cur_sha is not None:
+                self._git_mgr.reset(base_sha=cur_sha)
+            self.index_repo(root, _keep_watcher=was_watch)
             if cur_sha is not None:
                 self._git_mgr.reset(base_sha=cur_sha)
             self._git_mgr.compaction_count += 1

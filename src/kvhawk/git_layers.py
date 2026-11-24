@@ -230,7 +230,7 @@ class GitLayerManager:
             should_compact = (
                 cur_sha != self.base_commit_sha
                 and (
-                    tomb_ratio >= self.compact_tombstone_ratio
+                    (len(ws.tombstones) >= 16 and tomb_ratio >= self.compact_tombstone_ratio)
                     or (delta_files >= self.compact_min_delta_files and diff_ratio >= self.compact_diff_ratio)
                 )
             )
@@ -241,6 +241,8 @@ class GitLayerManager:
 
                 def _bg_compact():
                     try:
+                        if root is not None and git_lock_active(root):
+                            return
                         ws.compact_base()
                     finally:
                         self._compacting = False

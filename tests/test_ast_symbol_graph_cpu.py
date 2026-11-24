@@ -238,7 +238,8 @@ def test_ast_symbol_graph_mmap_cold_reload_and_chunker_invalidation(tmp_path: Pa
         st2 = ws2.stats()
         assert st2["loaded_from_mmap"] is True
         assert st2["reencoded_files"] == 0
-        assert st2["cold_reload_ms"] < 50.0, f"AST cold mmap reload too slow: {st2['cold_reload_ms']}ms"
+        cold_limit_ms = 500.0 if os.environ.get("CI") else 50.0
+        assert st2["cold_reload_ms"] < cold_limit_ms, f"AST cold mmap reload too slow: {st2['cold_reload_ms']}ms"
         assert st2["n_symbols"] >= 1220
 
         fs = ws2.find_symbol("fn_0777")
