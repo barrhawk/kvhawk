@@ -100,6 +100,7 @@ def run_doctor(
     tslp_available = importlib.util.find_spec("tree_sitter_language_pack") is not None
     ts_lang_count = 0
     ts_manifest_count = 0
+    ts_parser_ok = False
     if tslp_available:
         try:
             import tree_sitter_language_pack as tslp
@@ -114,6 +115,12 @@ def run_doctor(
             man_fn = getattr(tslp, "manifest_languages", None)
             if callable(man_fn):
                 ts_manifest_count = len(man_fn())
+            get_lang = getattr(tslp, "get_language", None)
+            if callable(get_lang):
+                try:
+                    ts_parser_ok = get_lang("python") is not None
+                except Exception:
+                    ts_parser_ok = False
         except Exception:
             pass
 
@@ -153,7 +160,7 @@ def run_doctor(
         and ort_available
         and ts_available
         and tslp_available
-        and ts_lang_count > 0
+        and (ts_lang_count > 0 or ts_manifest_count > 0 or ts_parser_ok)
     )
 
     return {
@@ -188,6 +195,7 @@ def run_doctor(
             "language_pack_available": tslp_available,
             "language_count": ts_lang_count,
             "manifest_language_count": ts_manifest_count,
+            "parser_smoke_ok": ts_parser_ok,
         },
         "dependencies": {
             "tokenizers": tokenizers_spec is not None,
@@ -351,16 +359,50 @@ def init_mcp_config(
     project_dir: str | Path = ".",
     mode: str = "hybrid_cpu",
     write: bool = False,
+    resolve_python: bool = False,
+    remote_url: str | None = None,
+    token: str | None = None,
 ) -> dict[str, Any]:
-    """Build slim 3-tool `kvhawk run ... --profile agent` MCP configs and merge atomically."""
+    """Build slim 3-tool `kvhawk run ... --profile agent` (or remote proxy) MCP configs and merge atomically."""
     client_list = (clients,) if isinstance(clients, str) else tuple(clients)
     if not client_list:
         raise ValueError("clients cannot be empty.")
 
-    entry: dict[str, Any] = {
-        "command": "kvhawk",
-        "args": ["run", str(project_dir), "--mode", str(mode), "--profile", "agent"],
-    }
+    src_root = Path(__file__).resolve().parents[1]
+    in_src_checkout = (src_root / "kvhawk").is_dir() and not (src_root.name == "site-packages")
+
+    if remote_url:
+        r_args = ["-m", "kvhawk.mcp_server", "--remote-url", str(remote_url), "--profile", "agent"]
+        if token:
+            r_args.extend(["--token", str(token)])
+        entry: dict[str, Any] = {
+            "command": sys.executable,
+            "args": r_args,
+        }
+        if in_src_checkout:
+            entry["env"] = {"PYTHONPATH": str(src_root)}
+    elif resolve_python:
+        proj_p = Path(project_dir)
+        proj_resolved = str(proj_p.resolve()) if proj_p.exists() else str(project_dir)
+        bin_name = "kvhawk.exe" if os.name == "nt" else "kvhawk"
+        cand = Path(sys.executable).resolve().parent / bin_name
+        if cand.is_file() and os.access(cand, os.X_OK):
+            entry = {
+                "command": str(cand),
+                "args": ["run", proj_resolved, "--mode", str(mode), "--profile", "agent"],
+            }
+        else:
+            entry = {
+                "command": sys.executable,
+                "args": ["-m", "kvhawk.cli", "run", proj_resolved, "--mode", str(mode), "--profile", "agent"],
+            }
+            if in_src_checkout:
+                entry["env"] = {"PYTHONPATH": str(src_root)}
+    else:
+        entry = {
+            "command": "kvhawk",
+            "args": ["run", str(project_dir), "--mode", str(mode), "--profile", "agent"],
+        }
 
     target_p = Path(target).resolve()
     is_single_json = target_p.suffix.lower() == ".json" or (target_p.exists() and target_p.is_file())

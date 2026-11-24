@@ -579,7 +579,7 @@ class MCPServer:
         if name in ("kvhawk_stats", "kvhawk_status"):
             return self.backend.stats()
         if name == "kvhawk_search":
-            return self.backend.search(
+            res = self.backend.search(
                 args["query"],
                 top_k=int(args.get("top_k", 8)),
                 namespace=args.get("namespace"),
@@ -587,6 +587,14 @@ class MCPServer:
                 expand_graph=bool(args.get("expand_graph", True)),
                 strategy=str(args.get("strategy", "auto")),
             )
+            if isinstance(res, dict) and "context_packet" in res and isinstance(res.get("hits"), list):
+                slim = dict(res)
+                slim["hits"] = [
+                    {k: v for k, v in h.items() if k != "text"} if isinstance(h, dict) else h
+                    for h in res["hits"]
+                ]
+                return slim
+            return res
         if name == "kvhawk_index":
             max_b = int(args.get("max_blocks", 50000))
             if isinstance(self.backend, _RemoteKVHawkClient):
@@ -647,6 +655,8 @@ class MCPServer:
                 namespaces=args.get("namespaces"),
             )
         if name == "kvhawk_patch":
+            if "content" in args:
+                return self.backend.patch_content(args["path"], args["content"])
             return self.backend.patch_file(args["path"])
         if name == "kvhawk_mount":
             return self.backend.mount_cartridge(

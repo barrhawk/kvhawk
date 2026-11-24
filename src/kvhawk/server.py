@@ -626,6 +626,10 @@ def main():
     ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
     ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
     ap.add_argument("--no-ast", action="store_true", help="Disable Tree-sitter AST chunking and symbol graph")
+    ap.add_argument("--mount-image", action="append", default=[], help="Pre-mount portable [namespace=]<image_ref_or_path>")
+    ap.add_argument("--store", default=None, help="Override .kvimage store directory for --mount-image")
+    ap.add_argument("--require-signature", action="store_true", help="Require valid cryptographic signature on --mount-image")
+    ap.add_argument("--key", default=None, help="Signing/public key path for --require-signature")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional admin Bearer token")
     ap.add_argument("--read-token", default=os.environ.get("KVHAWK_READ_TOKEN"), help="Optional read-only Bearer token")
     ap.add_argument("--max-body-bytes", type=int, default=DEFAULT_MAX_BODY_BYTES, help="Maximum request payload size in bytes")
@@ -657,8 +661,32 @@ def main():
         accelerator="openvino" if args.iris_xe else args.accelerator,
         openvino_device=args.openvino_device or ("GPU" if args.iris_xe else None),
     )
+    for idx, m_spec in enumerate(args.mount_image or ()):
+        if "=" in m_spec:
+            ns_name, img_ref = m_spec.split("=", 1)
+        else:
+            img_ref = m_spec
+            ns_name = Path(img_ref).name if Path(img_ref).exists() else img_ref.split(":", 1)[0]
+        ws.mount_image(
+            f"img_{idx}_{ns_name}",
+            img_ref,
+            namespace=ns_name,
+            verify=True,
+            store_dir=args.store,
+            require_signature=args.require_signature,
+            key_path=args.key,
+        )
     if args.prewarm:
         ws.warmup()
+
+    if not args.unix_socket and args.host not in ("127.0.0.1", "localhost", "::1") and not (args.token or args.read_token):
+        _emit_log(
+            args.json_logs,
+            "security_warning",
+            f"[SECURITY WARN] Binding unauthenticated HTTP daemon on {args.host}:{args.port}; set --token / --read-token before exposing to LAN/Tailscale.",
+            host=args.host,
+            port=args.port,
+        )
 
     if args.unix_socket:
         from .local_daemon import create_unix_server

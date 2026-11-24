@@ -9,6 +9,7 @@ import socketserver
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -224,10 +225,13 @@ def ensure_local_daemon(
     read_token: str | None = None,
     persist: bool = True,
     watch: bool = False,
+    git_layers: bool = False,
+    accelerator: str | None = None,
+    openvino_device: str | None = None,
     json_logs: bool = False,
     max_body_bytes: int | None = None,
     request_timeout_s: float | None = None,
-    startup_timeout_s: float = 15.0,
+    startup_timeout_s: float = 120.0,
     poll_interval_s: float = 0.05,
     extra_args: list[str] | tuple[str, ...] = (),
     daemon_cmd: list[str] | None = None,
@@ -242,14 +246,23 @@ def ensure_local_daemon(
     try:
         health = client.health()
         if isinstance(health, dict) and health.get("ok"):
+            if repo_path is not None and health.get("repo_path"):
+                req_root = Path(repo_path).expanduser().resolve()
+                live_root = Path(str(health["repo_path"])).resolve()
+                if req_root != live_root:
+                    raise RuntimeError(
+                        f"Existing daemon on {sock_p} serves repo {str(live_root)!r}, "
+                        f"cannot reuse for requested {str(req_root)!r}; pass a dedicated --unix-socket path."
+                    )
             return {
                 "started": False,
                 "already_running": True,
                 "socket_path": str(sock_p),
                 "health": health,
             }
-    except Exception:
-        pass
+    except Exception as exc:
+        if "cannot reuse for requested" in str(exc):
+            raise
 
     cmd = list(daemon_cmd) if daemon_cmd is not None else _resolve_daemon_command()
     cmd.extend(["--unix-socket", str(sock_p), "--mode", str(mode)])
@@ -261,6 +274,12 @@ def ensure_local_daemon(
         cmd.append("--persist")
     if watch:
         cmd.append("--watch")
+    if git_layers:
+        cmd.append("--git-layers")
+    if accelerator:
+        cmd.extend(["--accelerator", str(accelerator)])
+    if openvino_device:
+        cmd.extend(["--openvino-device", str(openvino_device)])
     if json_logs:
         cmd.append("--json-logs")
     if max_body_bytes is not None:
@@ -279,25 +298,50 @@ def ensure_local_daemon(
     if src_dir not in cur_pp.split(os.pathsep):
         env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{cur_pp}" if cur_pp else src_dir
 
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        env=env,
-        start_new_session=True,
-        close_fds=True,
-    )
+    fd_err, err_path_s = tempfile.mkstemp(prefix="kvhawkd_boot_", suffix=".log")
+    os.close(fd_err)
+    err_path = Path(err_path_s)
+
+    def _read_boot_tail() -> str:
+        try:
+            txt = err_path.read_text(encoding="utf-8", errors="replace").strip()
+            return txt[-1500:]
+        except OSError:
+            return ""
+        finally:
+            try:
+                err_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    with err_path.open("wb") as err_fh:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=err_fh,
+            env=env,
+            start_new_session=True,
+            close_fds=True,
+        )
 
     deadline = time.monotonic() + float(startup_timeout_s)
     last_err: Exception | None = None
     while time.monotonic() < deadline:
         rc = proc.poll()
         if rc is not None:
-            raise RuntimeError(f"Detached kvhawkd exited prematurely with code {rc}")
+            tail = _read_boot_tail()
+            raise RuntimeError(
+                f"Detached kvhawkd exited prematurely with code {rc}"
+                + (f"; stderr tail:\n{tail}" if tail else "")
+            )
         try:
             health = client.health()
             if isinstance(health, dict) and health.get("ok"):
+                try:
+                    err_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
                 return {
                     "started": True,
                     "already_running": False,
@@ -317,6 +361,8 @@ def ensure_local_daemon(
             proc.kill()
         except Exception:
             pass
+    tail = _read_boot_tail()
     raise TimeoutError(
         f"kvhawkd did not become healthy on {sock_p} within {startup_timeout_s}s (last_err={last_err})"
+        + (f"; stderr tail:\n{tail}" if tail else "")
     )

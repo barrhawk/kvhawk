@@ -7,6 +7,8 @@ import shutil
 import threading
 from pathlib import Path
 
+import pytest
+
 from kvhawk.layers import KVLAYER_SCHEMA
 from kvhawk.mcp_server import MCPServer, _RemoteKVHawkClient
 from kvhawk.server import create_server
@@ -169,6 +171,9 @@ def test_docker_layer_stack_lexical_save_load_rollback(tmp_path: Path):
 
 
 def test_docker_layer_stack_mock_triton_3bit_kv_and_remote_mcp(tmp_path: Path):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    pytest.importorskip("triton")
     linux_base, omarchy_delta, osprey_delta = _seed_linux_and_deltas(tmp_path)
     omarchy_kv = tmp_path / "kv_bundles" / "omarchy.kvlayer"
     osprey_kv = tmp_path / "kv_bundles" / "osprey-local.kvlayer"

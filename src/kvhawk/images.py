@@ -771,8 +771,12 @@ class OCIRegistryClient:
         parsed = urllib.parse.urlparse(raw_url)
         if parsed.scheme == "file":
             self._is_file = True
-            self._file_root = Path(urllib.request.url2pathname(parsed.path)).resolve()
-            self.registry_url = f"file://{self._file_root}"
+            if len(parsed.netloc) == 2 and parsed.netloc[1] == ":" and parsed.netloc[0].isalpha():
+                raw_p = f"{parsed.netloc}{parsed.path}"
+            else:
+                raw_p = parsed.path
+            self._file_root = Path(urllib.request.url2pathname(raw_p)).resolve()
+            self.registry_url = self._file_root.as_uri()
         elif parsed.scheme in ("http", "https"):
             self._is_file = False
             self._file_root = None

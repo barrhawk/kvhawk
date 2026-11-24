@@ -12,6 +12,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import pytest
+
 from kvhawk.mcp_server import MCPServer, _RemoteKVHawkClient
 from kvhawk.server import create_server
 from kvhawk.workspace import KVHawkWorkspace
@@ -87,6 +89,9 @@ def test_lexical_workspace_index_locate_patch_mount():
 
 
 def test_mock_triton_workspace_brief_and_patch():
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    pytest.importorskip("triton")
     repo = Path("/tmp/test_kvhawk_mock_triton_repo")
     _seed_sample_repo(repo)
     ws = KVHawkWorkspace(repo_path=repo, mode="mock_triton")

@@ -19,7 +19,59 @@ from typing import Any, Callable
 import numpy as np
 
 if os.name == "nt":
+    import ctypes
     import msvcrt  # type: ignore[import-not-found]
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class _OVERLAPPED(ctypes.Structure):
+        _fields_ = [
+            ("Internal", ctypes.c_size_t),
+            ("InternalHigh", ctypes.c_size_t),
+            ("Offset", ctypes.c_uint32),
+            ("OffsetHigh", ctypes.c_uint32),
+            ("hEvent", ctypes.c_void_p),
+        ]
+
+    _LOCKFILE_FAIL_IMMEDIATELY = 0x00000001
+    _LOCKFILE_EXCLUSIVE_LOCK = 0x00000002
+    _LOCK_OFFSET = 1 << 30
+
+    _kernel32.LockFileEx.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.POINTER(_OVERLAPPED),
+    ]
+    _kernel32.LockFileEx.restype = ctypes.c_int
+    _kernel32.UnlockFileEx.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.POINTER(_OVERLAPPED),
+    ]
+    _kernel32.UnlockFileEx.restype = ctypes.c_int
+
+    def _nt_lock_fd(fd: int, exclusive: bool) -> None:
+        handle = msvcrt.get_osfhandle(fd)
+        ov = _OVERLAPPED()
+        ov.Offset = _LOCK_OFFSET
+        flags = _LOCKFILE_FAIL_IMMEDIATELY | (_LOCKFILE_EXCLUSIVE_LOCK if exclusive else 0)
+        ok = _kernel32.LockFileEx(handle, flags, 0, 1, 0, ctypes.byref(ov))
+        if not ok:
+            err = ctypes.get_last_error()
+            if err in (33, 5, 167):
+                raise OSError(errno.EAGAIN, f"Win32 lock busy (err={err})")
+            raise ctypes.WinError(err)
+
+    def _nt_unlock_fd(fd: int) -> None:
+        handle = msvcrt.get_osfhandle(fd)
+        ov = _OVERLAPPED()
+        ov.Offset = _LOCK_OFFSET
+        _kernel32.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(ov))
 else:
     import fcntl
 
@@ -113,8 +165,7 @@ class CacheFileLock:
             while True:
                 try:
                     if os.name == "nt":
-                        os.lseek(fd, 0, os.SEEK_SET)
-                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)  # type: ignore[name-defined]
+                        _nt_lock_fd(fd, self.exclusive)
                     else:
                         mode = fcntl.LOCK_EX if self.exclusive else fcntl.LOCK_SH
                         fcntl.flock(fd, mode | fcntl.LOCK_NB)
@@ -147,8 +198,7 @@ class CacheFileLock:
             if acquired:
                 try:
                     if os.name == "nt":
-                        os.lseek(fd, 0, os.SEEK_SET)
-                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)  # type: ignore[name-defined]
+                        _nt_unlock_fd(fd)
                     else:
                         fcntl.flock(fd, fcntl.LOCK_UN)
                 except OSError:
@@ -166,8 +216,7 @@ class CacheFileLock:
         self._fd = None
         try:
             if os.name == "nt":
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)  # type: ignore[name-defined]
+                _nt_unlock_fd(fd)
             else:
                 fcntl.flock(fd, fcntl.LOCK_UN)
         except OSError:

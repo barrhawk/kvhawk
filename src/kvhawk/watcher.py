@@ -1,6 +1,7 @@
 """Debounced inotify filesystem watcher with `.git/index.lock` guard and atomic-save coalescing."""
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from pathlib import Path
@@ -71,6 +72,8 @@ class WorkspaceWatcher:
         self.git_syncs = 0
         self.last_patch_ms = 0.0
         self.last_patched_path: str | None = None
+        self.errors = 0
+        self.last_error: str | None = None
 
     def _to_rel(self, abs_or_raw: str) -> str | None:
         try:
@@ -161,9 +164,14 @@ class WorkspaceWatcher:
                 self._git_dirty = False
 
             if do_git and getattr(self.workspace, "git_layers_enabled", False):
-                self.workspace.sync_git_state()
-                self.git_syncs += 1
-                self.flushed_batches += 1
+                try:
+                    self.workspace.sync_git_state()
+                    self.git_syncs += 1
+                    self.flushed_batches += 1
+                except Exception as exc:
+                    self.errors += 1
+                    self.last_error = f"git_sync: {exc}"
+                    sys.stderr.write(f"[kvhawk-watcher] git sync error (continuing): {exc}\n")
                 continue
 
             for rel in paths:
@@ -181,10 +189,15 @@ class WorkspaceWatcher:
                     continue
                 if not (self.repo_root / rel).exists() and rel not in self.workspace.file_to_bids:
                     continue
-                res = self.workspace.patch_file(rel)
-                if not res.get("skipped_reason"):
-                    self.last_patch_ms = float(res.get("total_ms", 0.0))
-                    self.last_patched_path = rel
+                try:
+                    res = self.workspace.patch_file(rel)
+                    if not res.get("skipped_reason"):
+                        self.last_patch_ms = float(res.get("total_ms", 0.0))
+                        self.last_patched_path = rel
+                except Exception as exc:
+                    self.errors += 1
+                    self.last_error = f"{rel}: {exc}"
+                    sys.stderr.write(f"[kvhawk-watcher] patch error on {rel!r} (continuing): {exc}\n")
             self.flushed_batches += 1
 
     def stats(self) -> dict[str, Any]:
@@ -196,4 +209,6 @@ class WorkspaceWatcher:
             "git_syncs": self.git_syncs,
             "last_patch_ms": self.last_patch_ms,
             "last_patched_path": self.last_patched_path,
+            "errors": self.errors,
+            "last_error": self.last_error,
         }

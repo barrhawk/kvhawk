@@ -12,6 +12,8 @@ import sys
 import threading
 from pathlib import Path
 
+import pytest
+
 from eval_frontier_ab import (
     ALL_FOUR_ARMS,
     _assert_zero_stem_overlap,
@@ -113,6 +115,9 @@ def test_remote_inline_sync_and_chunked_post(tmp_path: Path):
 
 
 def test_hybrid_cpu_and_selector_mock_triton_cpu(tmp_path: Path):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    pytest.importorskip("triton")
     base = tmp_path / "repo"
     ov = tmp_path / "ov"
     (base / "kernel").mkdir(parents=True)
@@ -174,6 +179,9 @@ def test_hybrid_cpu_and_selector_mock_triton_cpu(tmp_path: Path):
 
 
 def test_frontier_ab_harness_four_arms_mock_cpu(tmp_path: Path):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    pytest.importorskip("triton")
     # Confirm zero-stem guard catches keyword leakage loudly
     try:
         _assert_zero_stem_overlap("What watermark guards buffer overflow?", "net/rx.c", "#define RX_BUFFER_GUARD 1")
@@ -264,11 +272,11 @@ def test_agy_helper_and_shared_suite_flags(tmp_path: Path):
         env["KVHAWK_BENCH_TELEMETRY_LOG"] = str(tlog)
         env["PATH"] = f"{Path(sys.executable).parent}:{env.get('PATH', '')}"
 
-        out_layers = subprocess.check_output([str(helper_p), "layers"], env=env, text=True, timeout=10)
+        out_layers = subprocess.check_output([sys.executable, str(helper_p), "layers"], env=env, text=True, timeout=10)
         assert "omarchy" in out_layers and "osprey-local" in out_layers
-        out_loc = subprocess.check_output([str(helper_p), "locate", "SCHED_FAIR_QUANTUM_NS", "3"], env=env, text=True, timeout=10)
+        out_loc = subprocess.check_output([sys.executable, str(helper_p), "locate", "SCHED_FAIR_QUANTUM_NS", "3"], env=env, text=True, timeout=10)
         assert "fair_slice.c" in out_loc
-        out_sel = subprocess.check_output([str(helper_p), "select", "SCHED_FAIR_QUANTUM_NS", "8", "3"], env=env, text=True, timeout=10)
+        out_sel = subprocess.check_output([sys.executable, str(helper_p), "select", "SCHED_FAIR_QUANTUM_NS", "8", "3"], env=env, text=True, timeout=10)
         assert "<kvhawk_selected_context" in out_sel and "<system1_synthesis>" not in out_sel
         assert len(tlog.read_text(encoding="utf-8").strip().splitlines()) == 3
 

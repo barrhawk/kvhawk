@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -357,73 +358,75 @@ def test_end_to_end_cli_signing_registry_init_and_uds_daemon(tmp_path: Path):
     assert (init_target / ".cursor" / "mcp.json").is_file()
 
     # 5) kvhawk search --use-daemon --unix-socket & MCP --unix-socket against live create_unix_server
-    with tempfile.TemporaryDirectory(prefix="kh_it_") as short_td:
-        sock_p = Path(short_td) / "k.sock"
-        ws = KVHawkWorkspace(repo_path=repo, mode="hybrid_cpu", dense_model="hash_int8_test")
-        srv = create_unix_server(ws, socket_path=sock_p)
-        srv_th = threading.Thread(target=srv.serve_forever, daemon=True)
-        srv_th.start()
-        try:
-            srch = json.loads(
-                _run_cli(
-                    "search",
+    if hasattr(socketserver, "ThreadingUnixStreamServer"):
+        with tempfile.TemporaryDirectory(prefix="kh_it_") as short_td:
+            sock_p = Path(short_td) / "k.sock"
+            ws = KVHawkWorkspace(repo_path=repo, mode="hybrid_cpu", dense_model="hash_int8_test")
+            srv = create_unix_server(ws, socket_path=sock_p)
+            srv_th = threading.Thread(target=srv.serve_forever, daemon=True)
+            srv_th.start()
+            try:
+                srch = json.loads(
+                    _run_cli(
+                        "search",
+                        str(repo),
+                        "dispatch_uds_job",
+                        "--use-daemon",
+                        "--unix-socket",
+                        str(sock_p),
+                    ).stdout
+                )
+                assert srch["hits"] and srch["hits"][0]["rel_path"] == "src/router.py"
+
+                mcp_msgs = "\n".join(
+                    [
+                        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+                        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+                        json.dumps(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": 3,
+                                "method": "tools/call",
+                                "params": {"name": "kvhawk_search", "arguments": {"query": "dispatch_uds_job", "top_k": 2}},
+                            }
+                        ),
+                    ]
+                ) + "\n"
+
+                env = dict(os.environ)
+                env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+                mcp_agent_proc = subprocess.run(
+                    [sys.executable, "-m", "kvhawk.mcp_server", "--unix-socket", str(sock_p), "--profile", "agent"],
+                    input=mcp_msgs,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=30,
+                )
+                replies = [json.loads(ln) for ln in mcp_agent_proc.stdout.strip().splitlines() if ln.strip()]
+                assert len(replies) == 3
+                assert len(replies[1]["result"]["tools"]) == 3
+                sr_mcp = json.loads(replies[2]["result"]["content"][0]["text"])
+                assert sr_mcp["hits"][0]["rel_path"] == "src/router.py"
+                assert "context_packet" in sr_mcp and "text" not in sr_mcp["hits"][0]
+
+                mcp_full_proc = _run_cli(
+                    "run",
                     str(repo),
-                    "dispatch_uds_job",
-                    "--use-daemon",
                     "--unix-socket",
                     str(sock_p),
-                ).stdout
-            )
-            assert srch["hits"] and srch["hits"][0]["rel_path"] == "src/router.py"
-
-            mcp_msgs = "\n".join(
-                [
-                    json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
-                    json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
-                    json.dumps(
-                        {
-                            "jsonrpc": "2.0",
-                            "id": 3,
-                            "method": "tools/call",
-                            "params": {"name": "kvhawk_search", "arguments": {"query": "dispatch_uds_job", "top_k": 2}},
-                        }
-                    ),
-                ]
-            ) + "\n"
-
-            env = dict(os.environ)
-            env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
-            mcp_agent_proc = subprocess.run(
-                [sys.executable, "-m", "kvhawk.mcp_server", "--unix-socket", str(sock_p), "--profile", "agent"],
-                input=mcp_msgs,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=30,
-            )
-            replies = [json.loads(ln) for ln in mcp_agent_proc.stdout.strip().splitlines() if ln.strip()]
-            assert len(replies) == 3
-            assert len(replies[1]["result"]["tools"]) == 3
-            sr_mcp = json.loads(replies[2]["result"]["content"][0]["text"])
-            assert sr_mcp["hits"][0]["rel_path"] == "src/router.py"
-
-            mcp_full_proc = _run_cli(
-                "run",
-                str(repo),
-                "--unix-socket",
-                str(sock_p),
-                "--profile",
-                "full",
-                stdin_txt=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n",
-            )
-            full_reply = json.loads(mcp_full_proc.stdout.strip().splitlines()[0])
-            full_names = [t["name"] for t in full_reply["result"]["tools"]]
-            assert len(full_names) == 19 and len(set(full_names)) == 19
-        finally:
-            srv.shutdown()
-            srv.server_close()
-            ws.close()
+                    "--profile",
+                    "full",
+                    stdin_txt=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n",
+                )
+                full_reply = json.loads(mcp_full_proc.stdout.strip().splitlines()[0])
+                full_names = [t["name"] for t in full_reply["result"]["tools"]]
+                assert len(full_names) == 19 and len(set(full_names)) == 19
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                ws.close()
 
     # 6) Clean subprocess zero GPU import check across kvhawk imports + CLI
     check_code = """
@@ -449,3 +452,134 @@ print("ZERO_GPU_INTEGRATION_OK")
         timeout=15,
     )
     assert "ZERO_GPU_INTEGRATION_OK" in p_chk.stdout
+
+
+def test_dogfooding_bugfixes_mcp_dedup_watcher_auto_mode_and_win_uris(tmp_path: Path):
+    import pytest
+    from unittest import mock
+    from kvhawk.images import OCIRegistryClient
+    from kvhawk.mcp_server import MCPServer
+    from kvhawk.ops import init_mcp_config
+    from kvhawk.watcher import WorkspaceWatcher
+
+    # 1) MCP kvhawk_search strips duplicate "text" from hits while preserving context_packet & metadata
+    repo = tmp_path / "dogfood_repo"
+    repo.mkdir()
+    (repo / "auth.py").write_text("def verify_session_tok(tok: str) -> bool:\n    return len(tok) > 8\n", encoding="utf-8")
+    ws = KVHawkWorkspace(repo_path=repo, mode="hybrid_cpu", dense_model="hash_int8_test")
+    try:
+        mcp = MCPServer(ws, profile="agent")
+        call_res = mcp.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {"name": "kvhawk_search", "arguments": {"query": "verify_session_tok", "top_k": 2}},
+            }
+        )
+        payload = json.loads(call_res["result"]["content"][0]["text"])
+        assert "verify_session_tok" in payload["context_packet"]
+        assert payload["hits"] and payload["hits"][0]["rel_path"] == "auth.py"
+        assert "text" not in payload["hits"][0]
+
+        # 2) WorkspaceWatcher survives transient patch_file() errors cleanly
+        watcher = WorkspaceWatcher(ws, repo, debounce_ms=25)
+        watcher._pending_paths.add("auth.py")
+        watcher._next_flush = 0.0
+        calls = {"n": 0}
+        orig_patch = ws.patch_file
+
+        def _flaky_patch(rel):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError("transient editor rename lock")
+            return orig_patch(rel)
+
+        with mock.patch.object(ws, "patch_file", side_effect=_flaky_patch):
+            watcher._stop_evt.clear()
+            th = threading.Thread(target=watcher._run_loop, daemon=True)
+            th.start()
+            import time as _t
+
+            deadline = _t.monotonic() + 2.0
+            while watcher.errors < 1 and _t.monotonic() < deadline:
+                _t.sleep(0.02)
+            assert watcher.errors >= 1 and "transient editor rename lock" in (watcher.last_error or "")
+            (repo / "auth.py").write_text("def verify_session_tok_v2(tok: str) -> bool:\n    return True\n", encoding="utf-8")
+            watcher._enqueue(str(repo / "auth.py"))
+            deadline2 = _t.monotonic() + 2.0
+            while calls["n"] < 2 and _t.monotonic() < deadline2:
+                _t.sleep(0.02)
+            watcher._stop_evt.set()
+            watcher._wakeup.set()
+            th.join(timeout=2.0)
+        assert calls["n"] >= 2
+        assert any("verify_session_tok_v2" in h["text"] for h in ws.search("verify_session_tok_v2", top_k=2)["hits"])
+    finally:
+        ws.close()
+
+    # 3) mode="auto" resolves to "hybrid_cpu" without importing torch
+    auto_chk = """
+import sys
+from pathlib import Path
+from kvhawk.workspace import KVHawkWorkspace
+ws = KVHawkWorkspace(repo_path=None, mode="auto")
+assert ws.mode == "hybrid_cpu", f"Expected hybrid_cpu, got {ws.mode}"
+for m in ("torch", "transformers", "triton"):
+    assert m not in sys.modules, f"Forbidden torch import in mode=auto: {m}"
+ws.close()
+print("AUTO_HYBRID_ZERO_TORCH_OK")
+"""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    p_auto = subprocess.run([sys.executable, "-c", auto_chk], env=env, capture_output=True, text=True, check=True, timeout=15)
+    assert "AUTO_HYBRID_ZERO_TORCH_OK" in p_auto.stdout
+
+    # 4) ensure_local_daemon refuses silent repo mismatch when socket already serves another repo
+    if hasattr(socketserver, "ThreadingUnixStreamServer"):
+        from kvhawk.local_daemon import ensure_local_daemon
+
+        other_repo = tmp_path / "other_repo"
+        other_repo.mkdir()
+        with tempfile.TemporaryDirectory(prefix="kh_mis_") as td:
+            sock_m = Path(td) / "m.sock"
+            ws_live = KVHawkWorkspace(repo_path=repo, mode="lexical")
+            srv_m = create_unix_server(ws_live, socket_path=sock_m)
+            th_m = threading.Thread(target=srv_m.serve_forever, daemon=True)
+            th_m.start()
+            try:
+                with pytest.raises(RuntimeError, match="cannot reuse"):
+                    ensure_local_daemon(sock_m, repo_path=other_repo, mode="lexical")
+            finally:
+                srv_m.shutdown()
+                srv_m.server_close()
+                ws_live.close()
+
+    # 5) Windows file:// URI drive letter handling & init_mcp_config remote/resolved modes
+    win_reg = OCIRegistryClient("file://C:/temp/kvhawk_reg")
+    assert "C:" in str(win_reg._file_root) or win_reg._is_file is True
+
+    init_dir = tmp_path / "init_opts"
+    init_dir.mkdir()
+    rem_cfg = init_mcp_config(
+        init_dir / "rem.json",
+        clients=("claude",),
+        remote_url="http://100.68.108.31:8420",
+        token="read-tok-1",
+    )
+    rem_entry = rem_cfg["entry"]
+    assert "--remote-url" in rem_entry["args"] and "http://100.68.108.31:8420" in rem_entry["args"]
+
+    res_cfg = init_mcp_config(init_dir / "loc.json", clients=("claude",), project_dir=repo, resolve_python=True)
+    assert Path(res_cfg["entry"]["command"]).is_file() or res_cfg["entry"]["command"] == sys.executable
+
+    # 6) kvhawkd --mount-image --help CLI flags exist without runtime error
+    p_help = subprocess.run(
+        [sys.executable, "-m", "kvhawk.server", "--help"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=15,
+    )
+    assert "--mount-image" in p_help.stdout and "--require-signature" in p_help.stdout

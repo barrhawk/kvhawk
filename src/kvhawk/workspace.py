@@ -1,6 +1,7 @@
 """KVHawk System-1 Workspace Controller (Zero-PyTorch ONNX/mmap CPU + 3-Bit KV Triton GPU)."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import os
@@ -729,7 +730,15 @@ class KVHawkWorkspace:
         self._sym_init_lock = threading.Lock()
         req_mode = (mode or "auto").lower()
         if req_mode == "auto":
-            self.mode = "gpu" if (_has_supported_cuda() and model_dir is not None) else "lexical"
+            if model_dir is not None and _has_supported_cuda():
+                self.mode = "gpu"
+            elif (
+                importlib.util.find_spec("onnxruntime") is not None
+                and importlib.util.find_spec("tokenizers") is not None
+            ):
+                self.mode = "hybrid_cpu"
+            else:
+                self.mode = "lexical"
         elif req_mode in ("lexical", "hybrid_cpu", "gpu", "mock_triton"):
             self.mode = req_mode
         else:

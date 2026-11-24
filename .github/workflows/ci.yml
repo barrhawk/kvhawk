@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
-          python -m pip install triton
+          python -m pip install triton transformers
           TRITON_INTERPRET=1 pytest -v
 
   frozen-integrity:

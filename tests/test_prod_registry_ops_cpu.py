@@ -63,7 +63,8 @@ def test_signing_keys_sign_verify_tamper_and_export_import(tmp_path: Path, monke
     assert ed_keys["scheme"] == "ed25519"
     priv_p = Path(ed_keys["private_key_path"])
     pub_p = Path(ed_keys["public_key_path"])
-    assert (priv_p.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (priv_p.stat().st_mode & 0o777) == 0o600
     assert pub_p.is_file()
 
     sig_meta = store_a.sign_image("svc:v1", key_path=priv_p)
@@ -105,7 +106,8 @@ def test_signing_keys_sign_verify_tamper_and_export_import(tmp_path: Path, monke
     hmac_keys = generate_signing_key(hmac_dir, scheme="hmac-sha256")
     assert hmac_keys["scheme"] == "hmac-sha256"
     hmac_p = Path(hmac_keys["key_path"])
-    assert (hmac_p.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (hmac_p.stat().st_mode & 0o777) == 0o600
 
     store_a.sign_image("svc:v1", key_path=hmac_p)
     # Without key: require_signature=True must reject; require_signature=False reports signature_verified=False
@@ -123,7 +125,8 @@ def test_signing_keys_sign_verify_tamper_and_export_import(tmp_path: Path, monke
     with mock.patch("kvhawk.images._ed25519_backend", return_value=None):
         fb_keys = generate_signing_key(tmp_path / "keys_fallback", scheme="auto")
     assert fb_keys["scheme"] == "hmac-sha256"
-    assert (Path(fb_keys["key_path"]).stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (Path(fb_keys["key_path"]).stat().st_mode & 0o777) == 0o600
 
 
 class _MockOCIRegistryState:

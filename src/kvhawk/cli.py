@@ -201,6 +201,9 @@ def main(argv: list[str] | None = None):
     )
     p_init.add_argument("--project-dir", default=".", help="Project directory passed to `kvhawk run`")
     p_init.add_argument("--mode", default="hybrid_cpu", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
+    p_init.add_argument("--resolve-python", action="store_true", help="Resolve full venv executable and absolute project path")
+    p_init.add_argument("--remote-url", default=None, help="Configure MCP thin proxy targeting remote kvhawkd URL")
+    p_init.add_argument("--token", default=None, help="Optional Bearer token written to remote proxy config")
     p_init.add_argument("--write", action="store_true", help="Write/merge config files atomically")
 
     p_run = sub.add_parser("run", help="Launch kvhawk-mcp stdio server against a repo, .kvimage, or local UDS daemon")
@@ -327,6 +330,9 @@ def main(argv: list[str] | None = None):
                 project_dir=args.project_dir,
                 mode=args.mode,
                 write=args.write,
+                resolve_python=args.resolve_python,
+                remote_url=args.remote_url,
+                token=args.token,
             )
         )
         return
@@ -421,6 +427,8 @@ def main(argv: list[str] | None = None):
         from .mcp_server import _UnixMCPClient, run_stdio
 
         prof = "full" if args.admin_tools else args.profile
+        acc = "openvino" if args.iris_xe else args.accelerator
+        ov_dev = args.openvino_device or ("GPU" if args.iris_xe else None)
         if args.use_daemon or args.unix_socket:
             from .local_daemon import DEFAULT_SOCKET_PATH, ensure_local_daemon
 
@@ -434,6 +442,9 @@ def main(argv: list[str] | None = None):
                     api_token=args.token,
                     persist=True,
                     watch=not args.no_watch,
+                    git_layers=not args.no_git_layers,
+                    accelerator=acc,
+                    openvino_device=ov_dev,
                 )
             backend = _UnixMCPClient(sock_p, api_token=args.token)
             sys.stderr.write(f"[kvhawk] MCP stdio UDS proxy profile={prof} -> {sock_p}\n")
@@ -441,8 +452,6 @@ def main(argv: list[str] | None = None):
             return
 
         is_dir = _is_repo_dir(args.target)
-        acc = "openvino" if args.iris_xe else args.accelerator
-        ov_dev = args.openvino_device or ("GPU" if args.iris_xe else None)
         ws = _open_workspace(
             args.target,
             mode=args.mode,
@@ -468,6 +477,8 @@ def main(argv: list[str] | None = None):
         return
 
     if args.cmd == "search":
+        acc = "openvino" if args.iris_xe else args.accelerator
+        ov_dev = args.openvino_device or ("GPU" if args.iris_xe else None)
         if args.use_daemon or args.unix_socket:
             from .local_daemon import DEFAULT_SOCKET_PATH, UnixSocketKVHawkClient, ensure_local_daemon
 
@@ -482,6 +493,8 @@ def main(argv: list[str] | None = None):
                     api_token=args.token,
                     read_token=os.environ.get("KVHAWK_READ_TOKEN"),
                     persist=True,
+                    accelerator=acc,
+                    openvino_device=ov_dev,
                 )
             client = UnixSocketKVHawkClient(sock_p, token=tok)
             payload: dict[str, Any] = {
@@ -494,8 +507,6 @@ def main(argv: list[str] | None = None):
             _print_json(client.request("POST", "/v1/search", payload))
             return
 
-        acc = "openvino" if args.iris_xe else args.accelerator
-        ov_dev = args.openvino_device or ("GPU" if args.iris_xe else None)
         ws = _open_workspace(
             args.target,
             mode=args.mode,

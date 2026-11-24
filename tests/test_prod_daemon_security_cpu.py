@@ -7,6 +7,7 @@ import io
 import json
 import os
 import signal
+import socketserver
 import stat
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from kvhawk import json_grammar as jg_mod
 from kvhawk.firewall import (
@@ -281,6 +283,10 @@ def test_http_dual_tier_rbac_metrics_json_logs_and_tls_validation(tmp_path: Path
         ws.close()
 
 
+@pytest.mark.skipif(
+    not hasattr(socketserver, "ThreadingUnixStreamServer"),
+    reason="AF_UNIX ThreadingUnixStreamServer unavailable on Windows",
+)
 def test_unix_socket_server_client_rbac_and_ensure_local_daemon():
     assert DEFAULT_SOCKET_PATH.name == "kvhawkd.sock"
     # Use short path under /tmp to stay well within AF_UNIX 104-byte sun_path limit.

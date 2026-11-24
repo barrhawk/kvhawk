@@ -1,0 +1,215 @@
+{
+  "frontier": "agy",
+  "frontier_model": "gemini-4-hydrogen-medium",
+  "seed": 20261123,
+  "n_tasks": 12,
+  "n_base_files": 1219,
+  "arms": {
+    "arm0_vanilla": {
+      "n_tasks": 12,
+      "pass_rate_pct": 83.33,
+      "stale_citation_rate_pct": 0.0,
+      "by_bucket_pass_pct": {
+        "kvlayer_override": 100.0,
+        "zero_id_semantic": 50.0,
+        "multihop_chain": 100.0
+      },
+      "median_input_tokens": 26613.0,
+      "mean_input_tokens": 29516.5,
+      "median_output_tokens": 1667.5,
+      "median_cache_read_tokens": 59407.0,
+      "median_total_tokens": 28358.5,
+      "mean_total_tokens": 31558.7,
+      "total_usd": 0.0,
+      "median_wall_clock_s": 14.0035,
+      "median_tool_turns": 1.0,
+      "median_modal_https_rtt_ms": 0.0,
+      "median_gpu_ttft_ms": 0.0,
+      "median_gpu_decode_ms": 0.0,
+      "median_paged_tokens": 0.0
+    },
+    "arm1_lexical": {
+      "n_tasks": 12,
+      "pass_rate_pct": 91.67,
+      "stale_citation_rate_pct": 0.0,
+      "by_bucket_pass_pct": {
+        "kvlayer_override": 100.0,
+        "zero_id_semantic": 75.0,
+        "multihop_chain": 100.0
+      },
+      "median_input_tokens": 24128.5,
+      "mean_input_tokens": 32744.8,
+      "median_output_tokens": 939.0,
+      "median_cache_read_tokens": 34087.5,
+      "median_total_tokens": 25072.5,
+      "mean_total_tokens": 34143.5,
+      "total_usd": 0.0,
+      "median_wall_clock_s": 10.8626,
+      "median_tool_turns": 1.0,
+      "median_modal_https_rtt_ms": 88.29,
+      "median_gpu_ttft_ms": 0.0,
+      "median_gpu_decode_ms": 0.0,
+      "median_paged_tokens": 0.0
+    },
+    "arm1_5_hybrid_router": {
+      "n_tasks": 12,
+      "pass_rate_pct": 100.0,
+      "stale_citation_rate_pct": 0.0,
+      "by_bucket_pass_pct": {
+        "kvlayer_override": 100.0,
+        "zero_id_semantic": 100.0,
+        "multihop_chain": 100.0
+      },
+      "median_input_tokens": 23666.5,
+      "mean_input_tokens": 29057.2,
+      "median_output_tokens": 1056.0,
+      "median_cache_read_tokens": 34094.5,
+      "median_total_tokens": 24689.5,
+      "mean_total_tokens": 30236.5,
+      "total_usd": 0.0,
+      "median_wall_clock_s": 12.102,
+      "median_tool_turns": 1.0,
+      "median_modal_https_rtt_ms": 98.91,
+      "median_gpu_ttft_ms": 0.0,
+      "median_gpu_decode_ms": 0.0,
+      "median_paged_tokens": 0.0
+    },
+    "arm2_kv_selector": {
+      "n_tasks": 12,
+      "pass_rate_pct": 75.0,
+      "stale_citation_rate_pct": 0.0,
+      "by_bucket_pass_pct": {
+        "kvlayer_override": 100.0,
+        "zero_id_semantic": 25.0,
+        "multihop_chain": 100.0
+      },
+      "median_input_tokens": 24904.0,
+      "mean_input_tokens": 24838.2,
+      "median_output_tokens": 1044.0,
+      "median_cache_read_tokens": 40639.0,
+      "median_total_tokens": 26076.0,
+      "mean_total_tokens": 25979,
+      "total_usd": 0.0,
+      "median_wall_clock_s": 27.4643,
+      "median_tool_turns": 1.0,
+      "median_modal_https_rtt_ms": 3245.78,
+      "median_gpu_ttft_ms": 880.25,
+      "median_gpu_decode_ms": 7357.6,
+      "median_paged_tokens": 35634.5
+    }
+  },
+  "paired_stats": {
+    "arm0_vanilla_vs_arm1_lexical": {
+      "mcnemar_pass": {
+        "n_paired": 12,
+        "b_win_only": 1,
+        "a_win_only": 0,
+        "exact_two_sided_p": 1.0
+      },
+      "input_tokens_delta_ci95": {
+        "mean_delta": 3228.3333,
+        "ci95_lo": -4105.1667,
+        "ci95_hi": 13364.75
+      },
+      "cache_read_tokens_delta_ci95": {
+        "mean_delta": -8625.3333,
+        "ci95_lo": -41676.75,
+        "ci95_hi": 26207.6667
+      },
+      "total_tokens_delta_ci95": {
+        "mean_delta": 2584.8333,
+        "ci95_lo": -5196.4167,
+        "ci95_hi": 13091.9167
+      },
+      "wall_clock_s_delta_ci95": {
+        "mean_delta": -0.8455,
+        "ci95_lo": -7.5104,
+        "ci95_hi": 5.4866
+      }
+    },
+    "arm0_vanilla_vs_arm1_5_hybrid_router": {
+      "mcnemar_pass": {
+        "n_paired": 12,
+        "b_win_only": 2,
+        "a_win_only": 0,
+        "exact_two_sided_p": 0.5
+      },
+      "input_tokens_delta_ci95": {
+        "mean_delta": -459.3333,
+        "ci95_lo": -2572.8333,
+        "ci95_hi": 2229.8333
+      },
+      "cache_read_tokens_delta_ci95": {
+        "mean_delta": -24916.75,
+        "ci95_lo": -59585.8333,
+        "ci95_hi": 3646.3333
+      },
+      "total_tokens_delta_ci95": {
+        "mean_delta": -1322.1667,
+        "ci95_lo": -3583.0833,
+        "ci95_hi": 1579.25
+      },
+      "wall_clock_s_delta_ci95": {
+        "mean_delta": -3.852,
+        "ci95_lo": -10.715,
+        "ci95_hi": 1.119
+      }
+    },
+    "arm0_vanilla_vs_arm2_kv_selector": {
+      "mcnemar_pass": {
+        "n_paired": 12,
+        "b_win_only": 0,
+        "a_win_only": 1,
+        "exact_two_sided_p": 1.0
+      },
+      "input_tokens_delta_ci95": {
+        "mean_delta": -4678.3333,
+        "ci95_lo": -14599.6667,
+        "ci95_hi": 1414.0
+      },
+      "cache_read_tokens_delta_ci95": {
+        "mean_delta": -33376.1667,
+        "ci95_lo": -88962.0,
+        "ci95_hi": -18.0
+      },
+      "total_tokens_delta_ci95": {
+        "mean_delta": -5579.6667,
+        "ci95_lo": -16413.1667,
+        "ci95_hi": 1177.3333
+      },
+      "wall_clock_s_delta_ci95": {
+        "mean_delta": 16.0767,
+        "ci95_lo": 8.5484,
+        "ci95_hi": 24.6031
+      }
+    },
+    "arm2_kv_selector_vs_arm1_5_hybrid_router": {
+      "mcnemar_pass": {
+        "n_paired": 12,
+        "b_win_only": 0,
+        "a_win_only": 3,
+        "exact_two_sided_p": 0.25
+      },
+      "input_tokens_delta_ci95": {
+        "mean_delta": -4219.0,
+        "ci95_lo": -14882.4167,
+        "ci95_hi": 2771.3333
+      },
+      "cache_read_tokens_delta_ci95": {
+        "mean_delta": -8459.4167,
+        "ci95_lo": -37780.4167,
+        "ci95_hi": 15953.6667
+      },
+      "total_tokens_delta_ci95": {
+        "mean_delta": -4257.5,
+        "ci95_lo": -15226.1667,
+        "ci95_hi": 2969.75
+      },
+      "wall_clock_s_delta_ci95": {
+        "mean_delta": 19.9288,
+        "ci95_lo": 10.0205,
+        "ci95_hi": 34.9562
+      }
+    }
+  }
+}
