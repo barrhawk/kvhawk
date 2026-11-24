@@ -191,6 +191,12 @@ def test_openvino_iris_xe_session_bucketing_and_graceful_fallback(tmp_path: Path
         return _FakeSession(path, sess_options=sess_options, providers=providers)
 
     with mock.patch("kvhawk.onnx_embedder.detect_intel_hardware", return_value=fake_hw), mock.patch(
+        "kvhawk.onnx_embedder.platform.machine",
+        return_value="x86_64",
+    ), mock.patch(
+        "kvhawk.onnx_embedder._cpu_flags",
+        return_value={"avx2", "avx_vnni"},
+    ), mock.patch(
         "onnxruntime.get_available_providers",
         return_value=["OpenVINOExecutionProvider", "CPUExecutionProvider"],
     ), mock.patch("onnxruntime.InferenceSession", side_effect=_failing_ov_session):
@@ -212,6 +218,12 @@ def test_openvino_iris_xe_session_bucketing_and_graceful_fallback(tmp_path: Path
         return _FakeSession(path, sess_options=sess_options, providers=providers, active_providers=["CPUExecutionProvider"])
 
     with mock.patch("kvhawk.onnx_embedder.detect_intel_hardware", return_value=fake_hw), mock.patch(
+        "kvhawk.onnx_embedder.platform.machine",
+        return_value="x86_64",
+    ), mock.patch(
+        "kvhawk.onnx_embedder._cpu_flags",
+        return_value={"avx2", "avx_vnni"},
+    ), mock.patch(
         "onnxruntime.get_available_providers",
         return_value=["OpenVINOExecutionProvider", "CPUExecutionProvider"],
     ), mock.patch("onnxruntime.InferenceSession", side_effect=_silent_ov_fallback):
