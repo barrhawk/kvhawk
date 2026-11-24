@@ -1053,6 +1053,8 @@ class KVHawkWorkspace:
                 self._ensure_kv_runtime()
             elif self._embedder is not None:
                 self._embedder.ensure_loaded()
+                if not self._embedder.is_hash_test:
+                    self._embedder.encode_texts(["kvhawk warmup"], is_query=True)
             return self.stats()
 
     def _scan_and_prepare_file(

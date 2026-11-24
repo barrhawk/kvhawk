@@ -357,6 +357,7 @@ def test_unix_socket_server_client_rbac_and_ensure_local_daemon():
                 repo_path=repo,
                 mode="lexical",
                 persist=False,
+                prewarm=True,
                 api_token="spawn-tok",
                 startup_timeout_s=15.0,
                 daemon_cmd=[sys.executable, "-m", "kvhawk.server"],
@@ -490,7 +491,7 @@ def test_firewall_default_lockfiles_generated_globs_negation_and_secret_immutabi
         "Gemfile.lock",
     }
     assert expected_lockfiles <= set(DEFAULT_SKIP_LOCKFILES)
-    assert set(("*.min.js", "*.min.css", "*.map", "*.bundle.js")) <= set(DEFAULT_SKIP_GENERATED_GLOBS)
+    assert set(("*.min.js", "*.min.css", "*.map", "*.bundle.js", "*.po", "*.pot", "*.mo")) <= set(DEFAULT_SKIP_GENERATED_GLOBS)
     assert ".env" in HARD_SECRET_FILE_GLOBS
 
     repo = tmp_path / "fw_gen_repo"
@@ -509,6 +510,9 @@ def test_firewall_default_lockfiles_generated_globs_negation_and_secret_immutabi
         "web/static/theme.min.css",
         "web/static/app.js.map",
         "web/static/client.bundle.js",
+        "postgres/src/backend/po/ja.po",
+        "locale/messages.pot",
+        "locale/ja.mo",
     ):
         assert fw_default.should_skip(gen_p) == (True, "ignored"), f"Expected default skip for {gen_p}"
     assert fw_default.should_skip("src/app.py") == (False, "ok")

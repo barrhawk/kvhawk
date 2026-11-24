@@ -445,6 +445,7 @@ def main(argv: list[str] | None = None):
                     persist=True,
                     watch=not args.no_watch,
                     git_layers=not args.no_git_layers,
+                    prewarm=(args.dense_model != "hash_int8_test"),
                     accelerator=acc,
                     openvino_device=ov_dev,
                 )
@@ -487,14 +488,18 @@ def main(argv: list[str] | None = None):
             sock_p = Path(args.unix_socket) if args.unix_socket else DEFAULT_SOCKET_PATH
             tok = args.token or os.environ.get("KVHAWK_READ_TOKEN")
             if args.use_daemon:
+                is_repo_target = _is_repo_dir(args.target)
                 ensure_local_daemon(
                     socket_path=sock_p,
-                    repo_path=args.target if _is_repo_dir(args.target) else None,
+                    repo_path=args.target if is_repo_target else None,
                     mode=args.mode,
                     dense_model=args.dense_model,
                     api_token=args.token,
                     read_token=os.environ.get("KVHAWK_READ_TOKEN"),
                     persist=True,
+                    watch=is_repo_target,
+                    git_layers=is_repo_target,
+                    prewarm=(args.dense_model != "hash_int8_test"),
                     accelerator=acc,
                     openvino_device=ov_dev,
                 )

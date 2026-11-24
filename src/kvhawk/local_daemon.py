@@ -226,6 +226,7 @@ def ensure_local_daemon(
     persist: bool = True,
     watch: bool = False,
     git_layers: bool = False,
+    prewarm: bool = False,
     accelerator: str | None = None,
     openvino_device: str | None = None,
     json_logs: bool = False,
@@ -276,6 +277,8 @@ def ensure_local_daemon(
         cmd.append("--watch")
     if git_layers:
         cmd.append("--git-layers")
+    if prewarm:
+        cmd.append("--prewarm")
     if accelerator:
         cmd.extend(["--accelerator", str(accelerator)])
     if openvino_device:

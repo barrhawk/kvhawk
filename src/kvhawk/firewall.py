@@ -27,6 +27,9 @@ DEFAULT_SKIP_GENERATED_GLOBS: tuple[str, ...] = (
     "*.min.css",
     "*.map",
     "*.bundle.js",
+    "*.po",
+    "*.pot",
+    "*.mo",
 )
 
 HARD_SECRET_FILE_GLOBS: tuple[str, ...] = (
