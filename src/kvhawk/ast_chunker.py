@@ -513,6 +513,19 @@ def chunk_file_ast(
     if norm_low.endswith((".md", ".mdx", ".markdown")):
         return _chunk_markdown_sections(rel_path, content, tok, block_size), True
 
+    # Guard against minified single-line bundles (e.g. webpack / swagger-ui-bundle.js):
+    # when thousands of AST leaves share one 1.5 MB line, per-node line slicing multiplies memory
+    # into tens of GiB. Skip huge minified JS/CSS bundles cleanly and fall back on giant generated files.
+    max_line_len = max((len(ln) for ln in lines), default=0)
+    is_minified = (max_line_len > 8192) or (len(content) > 100_000 and (len(content) / max(1, len(lines))) > 1024.0)
+    if is_minified and norm_low.endswith((".js", ".mjs", ".cjs", ".jsx", ".css", ".map")):
+        return [], False
+    if is_minified or len(content) > 1_500_000:
+        if fallback_line_chunker is None:
+            return [], False
+        raw_fb = fallback_line_chunker(rel_path, content, tok, block_size)
+        return [AstChunk(ls, le, btxt, bbody, toks) for ls, le, btxt, bbody, toks in raw_fb], False
+
     lang = detect_language(rel_path)
     parser = _get_parser(lang) if lang is not None else None
     if parser is None:

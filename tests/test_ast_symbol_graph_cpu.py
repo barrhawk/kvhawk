@@ -401,3 +401,40 @@ print("AST_ZERO_TORCH_OK")
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
     proc = subprocess.run([sys.executable, "-c", script], env=env, check=True, capture_output=True, text=True)
     assert "AST_ZERO_TORCH_OK" in proc.stdout
+
+
+def test_minified_js_bundle_guard_skips_fast_without_oom():
+    import time
+
+    tok = _RegexVocabTokenizer()
+    # Mimic webpack / swagger-ui-bundle.js: hundreds of KB on a single line
+    minified = "function a(x){return x+1;}" * 8000  # ~208 KB, 1 line
+    t0 = time.perf_counter()
+    chunks, ast_ok = chunk_file_ast(
+        "static/swagger-ui-bundle.js",
+        minified,
+        tok,
+        128,
+        _chunk_file_lines_with_bodies,
+    )
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+    assert ast_ok is False
+    assert chunks == []
+    assert dt_ms < 250.0, f"Minified JS guard too slow: {dt_ms:.1f}ms"
+
+    # Normal multiline JS still parses via Tree-sitter cleanly
+    normal_js = (
+        "export function computeScore(a, b) {\n"
+        "  return a * 2 + b;\n"
+        "}\n"
+    )
+    ok_chunks, ok_flag = chunk_file_ast(
+        "web/score.js",
+        normal_js,
+        tok,
+        128,
+        _chunk_file_lines_with_bodies,
+    )
+    assert ok_flag is True
+    assert any("computeScore" in c.defined_symbols for c in ok_chunks)
+
