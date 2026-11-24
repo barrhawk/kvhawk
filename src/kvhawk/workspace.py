@@ -60,6 +60,42 @@ SKIP_DIRS = {
 
 _TOKEN_RE = re.compile(r"0x[0-9a-fA-F]+|[A-Za-z_][A-Za-z0-9_]*|\d+|[^\s\w]")
 
+_NL_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for",
+    "from", "has", "have", "how", "i", "in", "into", "is", "it", "its", "of", "on",
+    "or", "our", "should", "that", "the", "their", "them", "there", "these", "they",
+    "this", "to", "was", "we", "were", "what", "when", "where", "which", "who",
+    "why", "will", "with", "would", "you", "your",
+})
+_DOC_QUERY_TERMS = frozenset({
+    "readme", "doc", "docs", "documentation", "changelog", "install", "license",
+    "guide", "tutorial", "markdown", "results", "benchmark", "json",
+})
+_DOC_OR_DATA_EXTS = (".md", ".rst", ".txt", ".json", ".jsonl", ".csv", ".tsv", ".log")
+_CODE_IDENT_RE = re.compile(
+    r"(?:_|::|->|\(\)|^0x[0-9a-fA-F]+$|[a-z][A-Z]|[A-Z]{2,}[a-z]|"
+    r"[a-zA-Z0-9]+\.(?:py|c|h|cc|cpp|hpp|rs|go|ts|tsx|js|jsx|java|sh|yaml|yml|json|toml)$)"
+)
+
+
+def _classify_search_query(
+    query: str,
+    sym_raw: list[tuple[int, float, str]],
+) -> tuple[bool, bool, str, list[tuple[int, float]]]:
+    """Separate conceptual NL questions from identifier/symbol queries without hurting exact code lookup."""
+    raw_words = re.findall(r"[A-Za-z0-9_.:/-]+", query)
+    content_words = [w for w in raw_words if w.lower() not in _NL_STOPWORDS and len(w) >= 2]
+    wants_docs = any(w.lower() in _DOC_QUERY_TERMS for w in content_words)
+    has_code_ident = any(_CODE_IDENT_RE.search(w) for w in content_words)
+    strong_syms = [
+        (bid, sc)
+        for bid, sc, sym in sym_raw
+        if sc >= 8.0 or (sc >= 6.0 and (len(content_words) <= 3 or bool(_CODE_IDENT_RE.search(sym))))
+    ]
+    is_nl = (not strong_syms) and (not has_code_ident) and len(content_words) >= 4
+    lex_query = " ".join(content_words) if (is_nl and content_words) else query
+    return is_nl, wants_docs, lex_query, strong_syms
+
 
 class _RegexVocabTokenizer:
     """Fast dependency-free deterministic code tokenizer mapped into Gemma-4's 262K vocab space."""
@@ -1744,6 +1780,9 @@ class KVHawkWorkspace:
         tk: int,
         allowed_bids: set[int] | None,
         expand_graph: bool,
+        *,
+        score_map: dict[int, float] | None = None,
+        is_nl_query: bool = False,
     ) -> tuple[list[tuple[float, int]], list[str]]:
         if not expand_graph or not seed_scored:
             return seed_scored[:tk], []
@@ -1756,7 +1795,11 @@ class KVHawkWorkspace:
             if meta is None:
                 return not require_meta
             rel_l = str(meta[0]).lower()
-            return not (rel_l.endswith(doc_exts) or meta[4] in skip_graph_kinds or meta[2] == "annotations")
+            if rel_l.endswith(doc_exts) or meta[4] in skip_graph_kinds or meta[2] == "annotations":
+                return False
+            if require_meta and is_nl_query and meta[4] == "assignment":
+                return False
+            return True
 
         raw_seeds = [bid for _, bid in seed_scored[: max(1, min(4, tk))]]
         seed_bids = [bid for bid in raw_seeds if _is_eligible_code_bid(bid, require_meta=False)]
@@ -1770,7 +1813,13 @@ class KVHawkWorkspace:
             depth=1,
             max_extra=max(reserve_extra * 3, 6),
         )
-        disc_bids = [nb for nb in raw_disc_bids if _is_eligible_code_bid(nb, require_meta=True)][:reserve_extra]
+        disc_candidates = [nb for nb in raw_disc_bids if _is_eligible_code_bid(nb, require_meta=True)]
+        if is_nl_query and score_map is not None:
+            disc_candidates.sort(
+                key=lambda nb: (1 if score_map.get(nb, 0.0) > 0.0 else 0, score_map.get(nb, 0.0)),
+                reverse=True,
+            )
+        disc_bids = disc_candidates[:reserve_extra]
         if not disc_bids:
             return seed_scored[:tk], dep_ptrs
         base_keep = max(1, tk - min(len(disc_bids), reserve_extra))
@@ -1820,17 +1869,14 @@ class KVHawkWorkspace:
             tk = max(1, int(top_k))
             req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
             self._ensure_sym_graph_ready(need_in_edges=expand_graph)
-            sym_matches = [
-                (bid, sc)
-                for bid, sc, _sym in self._sym_graph.find_symbol(
-                    query, self.tombstones, allowed_bids=allowed_bids, top_k=min(8, tk),
-                )
-                if sc >= 6.0
-            ]
+            sym_raw = self._sym_graph.find_symbol(
+                query, self.tombstones, allowed_bids=allowed_bids, top_k=min(8, tk),
+            )
+            is_nl, wants_docs, lex_query, sym_matches = _classify_search_query(query, sym_raw)
 
             if self._is_cpu_mode:
                 t0 = time.perf_counter()
-                q_ids = self.tok.encode(query, add_special_tokens=False)
+                q_ids = self.tok.encode(lex_query, add_special_tokens=False)
                 q_set = set(int(x) for x in q_ids)
                 candidates: list[tuple[float, int]] = []
                 allow_default_base = (req_ns is None) or (self.default_namespace in req_ns)
@@ -1883,6 +1929,8 @@ class KVHawkWorkspace:
                         candidates.append((float(sc), int(bid)))
 
                 candidates.sort(key=lambda x: x[0], reverse=True)
+                use_neural_nl = False
+                score_map_for_exp: dict[int, float] | None = None
                 if self.mode == "hybrid_cpu" and self._cpu_dense is not None:
                     pool_n = max(64, tk * 8)
                     lex_pos = [(sc, bid) for sc, bid in candidates if sc > 0.0][:pool_n]
@@ -1890,19 +1938,42 @@ class KVHawkWorkspace:
                         query, self.tombstones, top_k=pool_n, allowed_bids=allowed_bids, namespaces=req_ns,
                     )
                     rrf_scores: dict[int, float] = {}
-                    top_lex = lex_pos[0][0] if lex_pos else 0.0
-                    w_lex = 1.0 if top_lex >= 8.0 else 0.35
-                    for r_i, (_, bid) in enumerate(lex_pos):
-                        rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_lex / (60.0 + float(r_i))
-                    for r_i, (d_sc, bid) in enumerate(dense_ranked):
-                        rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 1.0 / (60.0 + float(r_i)) + 1e-5 * float(d_sc)
-                    for bid, sym_w in sym_matches:
-                        rrf_scores[bid] = rrf_scores.get(bid, 0.0) + (0.025 if sym_w >= 8.5 else 0.015)
+                    use_neural_nl = bool(
+                        is_nl
+                        and (self._embedder is not None)
+                        and (not getattr(self._embedder, "is_hash_test", False))
+                    )
+                    if use_neural_nl:
+                        w_lex, w_den, k_rrf = 0.45, 1.35, 15.0
+                        d_top = max(float(dense_ranked[0][0]), 1e-4) if dense_ranked else 1.0
+                        d_floor = float(dense_ranked[-1][0]) if dense_ranked else 0.0
+                        d_span = max(0.05, d_top - d_floor)
+                        for r_i, (_, bid) in enumerate(lex_pos):
+                            rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_lex / (k_rrf + float(r_i))
+                        for r_i, (d_sc, bid) in enumerate(dense_ranked):
+                            norm_d = max(0.0, (float(d_sc) - d_floor) / d_span)
+                            rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_den / (k_rrf + float(r_i)) + 0.035 * norm_d
+                        if not wants_docs:
+                            for bid in list(rrf_scores.keys()):
+                                meta = self._get_bid_meta(bid)
+                                rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+                                if rel_p and rel_p.lower().endswith(_DOC_OR_DATA_EXTS):
+                                    rrf_scores[bid] *= 0.80
+                    else:
+                        top_lex = lex_pos[0][0] if lex_pos else 0.0
+                        w_lex = 1.0 if top_lex >= 8.0 else 0.35
+                        for r_i, (_, bid) in enumerate(lex_pos):
+                            rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_lex / (60.0 + float(r_i))
+                        for r_i, (d_sc, bid) in enumerate(dense_ranked):
+                            rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 1.0 / (60.0 + float(r_i)) + 1e-5 * float(d_sc)
+                        for bid, sym_w in sym_matches:
+                            rrf_scores[bid] = rrf_scores.get(bid, 0.0) + (0.025 if sym_w >= 8.5 else 0.015)
                     fused = sorted(
                         ((sc, bid) for bid, sc in rrf_scores.items() if bid not in self.tombstones),
                         reverse=True,
                     )
                     top_seeds = fused
+                    score_map_for_exp = rrf_scores
                 else:
                     top_seeds = candidates
                     if sym_matches:
@@ -1911,7 +1982,10 @@ class KVHawkWorkspace:
                             cand_map[bid] = max(cand_map.get(bid, 0.0), float(sym_w) * 1.5)
                         top_seeds = sorted(((sc, bid) for bid, sc in cand_map.items()), reverse=True)
 
-                top, dep_ptrs = self._merge_graph_expansion(top_seeds, tk, allowed_bids, expand_graph)
+                top, dep_ptrs = self._merge_graph_expansion(
+                    top_seeds, tk, allowed_bids, expand_graph,
+                    score_map=score_map_for_exp, is_nl_query=use_neural_nl,
+                )
                 search_ms = round((time.perf_counter() - t0) * 1000.0, 3)
                 hits = [self._hit_dict(i + 1, bid, sc) for i, (sc, bid) in enumerate(top)]
                 srv_ms = round((time.perf_counter() - t_req0) * 1000.0, 2)

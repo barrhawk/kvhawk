@@ -634,3 +634,93 @@ def test_future_annotations_container_boundary_bleed_filter_and_graph_expansion(
         ws.close()
 
 
+def test_nl_query_classification_skip_idents_and_neural_nl_fusion(tmp_path: Path):
+    from kvhawk.workspace import _classify_search_query
+
+    # 1) Query classification cleanly separates conceptual NL prose from code/symbol queries
+    is_nl, wants_docs, lex_q, strong_syms = _classify_search_query(
+        "how does the HTTP server reject oversized request bodies",
+        [(42, 7.0, "request")],
+    )
+    assert is_nl is True and wants_docs is False and strong_syms == []
+    assert "how" not in lex_q.split() and "does" not in lex_q.split() and "the" not in lex_q.split()
+
+    is_nl2, _, _, syms2 = _classify_search_query("B-tree page split locking _bt_split", [])
+    assert is_nl2 is False and syms2 == []
+
+    is_nl3, _, _, syms3 = _classify_search_query("OCIRegistryClient pull push digest", [(7, 7.0, "OCIRegistryClient")])
+    assert is_nl3 is False and syms3 == [(7, 7.0)]
+
+    is_nl4, wants_docs4, _, _ = _classify_search_query("how does the README documentation explain architecture setup", [])
+    assert is_nl4 is True and wants_docs4 is True
+
+    # 2) Generic method names like .get() do NOT link unrelated modules across the symbol graph
+    repo = tmp_path / "nl_fusion_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "README.md").write_text(
+        "# Release Notes\n\n"
+        "HTTP server concurrent process mmap files request bodies lock documentation.\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "blob_store.py").write_text(
+        "def get(key: str) -> str:\n"
+        "    return key\n\n"
+        "class ContentBlobCache:\n"
+        "    def load_blob(self, key: str) -> str:\n"
+        "        return key\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "http_srv.py").write_text(
+        "def read_payload(headers: dict, max_bytes: int) -> str:\n"
+        "    val = headers.get('Content-Length')\n"
+        "    if max_bytes > 0 and val and int(val) > max_bytes:\n"
+        "        raise RuntimeError('PayloadTooLargeError')\n"
+        "    return str(val or '')\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "lock_mgr.py").write_text(
+        "class CacheFileLock:\n"
+        '    """Cross-process advisory file lock preventing mmap corruption."""\n'
+        "    def acquire(self) -> bool:\n"
+        "        return True\n",
+        encoding="utf-8",
+    )
+
+    ws = KVHawkWorkspace(repo_path=repo, mode="hybrid_cpu", dense_model="hash_int8_test", ast_chunking=True)
+    try:
+        read_bid = ws._sym_graph.symbol_to_bids["read_payload"]
+        get_bids = ws._sym_graph.symbol_to_bids["get"]
+        for rb in read_bid:
+            for gb in get_bids:
+                assert gb not in ws._sym_graph.get_out_edges(rb)
+
+        # 3) Simulated neural regime ranks dense conceptual winner above doc/markdown hit
+        ws._embedder.is_hash_test = False
+        lock_bid = next(iter(ws._sym_graph.symbol_to_bids["CacheFileLock"]))
+        http_bid = next(iter(ws._sym_graph.symbol_to_bids["read_payload"]))
+        readme_bid = next(b for b, bm in ws.blocks.items() if bm.rel_path == "README.md")
+        other_bids = [b for b in ws.blocks if b not in (lock_bid, http_bid, readme_bid)]
+
+        def _fake_dense_score(q_str: str, tombstones: set[int], top_k: int = 64, **_kw):
+            q_low = q_str.lower()
+            if "mmap" in q_low:
+                order = [lock_bid, readme_bid, http_bid, *other_bids]
+                scs = [0.48, 0.41, 0.22] + [0.10] * len(other_bids)
+            else:
+                order = [http_bid, readme_bid, lock_bid, *other_bids]
+                scs = [0.45, 0.30, 0.15] + [0.10] * len(other_bids)
+            return [(sc, b) for sc, b in zip(scs, order) if b not in tombstones][:top_k]
+
+        ws._cpu_dense.score = _fake_dense_score  # type: ignore[method-assign]
+        res_lock = ws.locate("prevent concurrent processes from corrupting mmap files", top_k=3, expand_graph=True)
+        assert res_lock["hits"][0]["rel_path"] == "src/lock_mgr.py"
+        assert res_lock["hits"][0]["symbol_name"] == "CacheFileLock"
+
+        res_http = ws.locate("how does the HTTP server reject oversized request bodies", top_k=3, expand_graph=True)
+        assert res_http["hits"][0]["rel_path"] == "src/http_srv.py"
+        assert res_http["hits"][0]["symbol_name"] == "read_payload"
+    finally:
+        ws.close()
+
+
+

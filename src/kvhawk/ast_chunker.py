@@ -121,6 +121,10 @@ _SKIP_IDENTS = frozenset({
     "enum", "union", "typedef", "extern", "pub", "crate", "let", "mut", "var",
     "async", "await", "def", "class", "import", "from", "export", "default",
     "string", "number", "boolean", "error", "err", "len", "cap", "print",
+    "get", "put", "pop", "add", "append", "extend", "keys", "values", "items",
+    "update", "clear", "copy", "close", "open", "read", "write", "strip",
+    "split", "join", "replace", "format", "encode", "decode", "start", "stop",
+    "run", "main", "init", "path", "optional", "union", "callable", "iterable",
 })
 
 _COMMENT_PREFIX_RE = re.compile(r"^\s*(?://|#|/\*|\*|$)")
