@@ -68,6 +68,30 @@ def _physical_cpu_cores() -> int:
     return max(1, (os.cpu_count() or 4) // 2)
 
 
+def _parse_cpulist_count(raw: str) -> int:
+    """Count logical CPU IDs in a Linux sysfs cpulist string such as '0-11' or '0,2,4-7'."""
+    total = 0
+    for part in str(raw or "").strip().split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            try:
+                lo, hi = int(lo_s), int(hi_s)
+                if hi >= lo:
+                    total += (hi - lo + 1)
+            except ValueError:
+                continue
+        else:
+            try:
+                int(part)
+                total += 1
+            except ValueError:
+                continue
+    return total
+
+
 def _cpu_flags() -> set[str]:
     try:
         raw = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
@@ -79,8 +103,121 @@ def _cpu_flags() -> set[str]:
     return set()
 
 
-def _select_onnx_candidates() -> list[str]:
-    """Choose best pre-quantized ONNX INT8 model artifact for the host CPU ISA."""
+def detect_intel_hardware() -> dict[str, object]:
+    """Inspect Linux/x86 Intel hybrid P/E topology, AVX-VNNI ISA, and Iris Xe / Intel iGPU availability."""
+    flags = _cpu_flags()
+    has_avx_vnni = ("avx_vnni" in flags) or ("avx512_vnni" in flags)
+    has_avx2 = "avx2" in flags
+    phys_total = _physical_cpu_cores()
+
+    # Linux exposes Intel hybrid topology under /sys/devices/cpu_core (P-cores) and /sys/devices/cpu_atom (E-cores).
+    p_logical = 0
+    e_logical = 0
+    try:
+        p_path = Path("/sys/devices/cpu_core/cpus")
+        e_path = Path("/sys/devices/cpu_atom/cpus")
+        if p_path.is_file() and e_path.is_file():
+            p_logical = _parse_cpulist_count(p_path.read_text(encoding="utf-8", errors="replace"))
+            e_logical = _parse_cpulist_count(e_path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        pass
+
+    is_intel_hybrid = p_logical > 0 and e_logical > 0
+    # Intel P-cores have 2-way SMT (logical / 2), E-cores are 1 thread/core.
+    p_physical = max(1, p_logical // 2) if p_logical >= 2 else p_logical
+    e_physical = e_logical
+
+    # Detect Intel iGPU (PCI vendor 0x8086) and whether /dev/dri/renderD* is read/write accessible for OpenCL/LevelZero.
+    intel_igpu = False
+    intel_gpu_device_ids: list[str] = []
+    try:
+        drm_root = Path("/sys/class/drm")
+        if drm_root.is_dir():
+            for card in sorted(drm_root.glob("card[0-9]*")):
+                if "-" in card.name:
+                    continue
+                v_path = card / "device" / "vendor"
+                if v_path.is_file():
+                    vendor = v_path.read_text(encoding="utf-8", errors="replace").strip().lower()
+                    if vendor == "0x8086":
+                        intel_igpu = True
+                        d_path = card / "device" / "device"
+                        if d_path.is_file():
+                            intel_gpu_device_ids.append(
+                                d_path.read_text(encoding="utf-8", errors="replace").strip().lower()
+                            )
+    except OSError:
+        pass
+
+    render_nodes: list[str] = []
+    render_rw = False
+    try:
+        dri_root = Path("/dev/dri")
+        if dri_root.is_dir():
+            for rn in sorted(dri_root.glob("renderD*")):
+                render_nodes.append(str(rn))
+                if os.access(rn, os.R_OK | os.W_OK):
+                    render_rw = True
+    except OSError:
+        pass
+
+    return {
+        "is_intel_hybrid": bool(is_intel_hybrid),
+        "physical_cores": int(phys_total),
+        "p_cores_physical": int(p_physical),
+        "e_cores_physical": int(e_physical),
+        "has_avx2": bool(has_avx2),
+        "has_avx_vnni": bool(has_avx_vnni),
+        "intel_igpu_detected": bool(intel_igpu),
+        "intel_gpu_device_ids": intel_gpu_device_ids,
+        "render_nodes": render_nodes,
+        "intel_render_rw": bool(intel_igpu and render_rw),
+    }
+
+
+def _recommended_cpu_threads(hw: dict[str, object] | None = None) -> int:
+    """Choose optimal ORT intra-op thread count without SMT thrash or hybrid P/E barrier stalls."""
+    env_t = os.environ.get("KVHAWK_NUM_THREADS")
+    if env_t:
+        try:
+            v = int(env_t)
+            if v > 0:
+                return v
+        except ValueError:
+            pass
+    info = hw if hw is not None else detect_intel_hardware()
+    phys = max(1, int(info.get("physical_cores", _physical_cpu_cores())))
+    if info.get("is_intel_hybrid"):
+        p_phys = int(info.get("p_cores_physical", 0))
+        e_phys = int(info.get("e_cores_physical", 0))
+        # On Raptor Lake P-series (e.g., 6P+8E), pinning to P-cores avoids slow E-core barrier stragglers.
+        # On U-series (2P+8E), 2 threads leaves too much compute idle, so cap at P + min(4, E).
+        if p_phys >= 4:
+            return p_phys
+        if p_phys > 0:
+            return max(p_phys, min(phys, p_phys + min(4, e_phys)))
+    return phys
+
+
+def _select_onnx_candidates(prefer_fp16_gpu: bool = False) -> list[str]:
+    """Choose best ONNX model artifact for the target execution provider & host ISA.
+
+    Intel Iris Xe (OpenVINO GPU EP) achieves peak EU throughput on clean FP16/FP32 graphs
+    (compiled to native Xe-LP FP16/DP4a kernels), whereas x86 `quint8_avx2` `MatMulInteger`
+    ops frequently fall back to CPU. Conversely, x86 AVX2 / AVX-VNNI CPU EPs peak on `quint8_avx2`.
+    """
+    if prefer_fp16_gpu:
+        cands = [
+            "onnx/model_fp16.onnx",
+            "onnx/model.onnx",
+            "model.onnx",
+            "onnx/model_quantized.onnx",
+            "onnx/model_int8.onnx",
+            "onnx/model_quint8_avx2.onnx",
+        ]
+        seen: set[str] = set()
+        return [c for c in cands if not (c in seen or seen.add(c))]
+
     arch = platform.machine().lower()
     flags = _cpu_flags()
     if arch in ("aarch64", "arm64"):
@@ -90,7 +227,7 @@ def _select_onnx_candidates() -> list[str]:
         cands.extend(["onnx/model_qint8_avx512_vnni.onnx", "onnx/model_qint8_avx512.onnx"])
     elif "avx512f" in flags:
         cands.append("onnx/model_qint8_avx512.onnx")
-    if "avx2" in flags:
+    if "avx_vnni" in flags or "avx2" in flags:
         cands.append("onnx/model_quint8_avx2.onnx")
     cands.extend([
         "onnx/model_quantized.onnx",
@@ -99,12 +236,12 @@ def _select_onnx_candidates() -> list[str]:
         "onnx/model.onnx",
         "model.onnx",
     ])
-    seen: set[str] = set()
-    return [c for c in cands if not (c in seen or seen.add(c))]
+    seen_cpu: set[str] = set()
+    return [c for c in cands if not (c in seen_cpu or seen_cpu.add(c))]
 
 
 class OnnxInt8Embedder:
-    """Zero-PyTorch CPU embedder backed by ONNX Runtime INT8 + Rust `tokenizers`."""
+    """Zero-PyTorch embedder backed by ONNX Runtime (CPU AVX-VNNI / Intel Iris Xe OpenVINO / Apple CoreML)."""
 
     def __init__(
         self,
@@ -112,13 +249,34 @@ class OnnxInt8Embedder:
         max_tokens: int | None = None,
         num_threads: int | None = None,
         use_coreml: bool = False,
+        accelerator: str | None = None,
+        openvino_device: str | None = None,
+        openvino_cache_dir: str | Path | None = None,
+        batch_size: int | None = None,
     ):
         resolved_id, resolved_max = resolve_onnx_model_spec(model_id, max_tokens)
         self.model_id = resolved_id
         self.is_hash_test = self.model_id == "hash_int8_test"
         self.max_tokens = max(16, int(resolved_max))
-        self.num_threads = int(num_threads) if num_threads is not None else _physical_cpu_cores()
+        self._hw = detect_intel_hardware()
+        self.num_threads = int(num_threads) if num_threads is not None else _recommended_cpu_threads(self._hw)
         self.use_coreml = bool(use_coreml)
+        raw_acc = str(accelerator if accelerator is not None else os.environ.get("KVHAWK_ACCELERATOR", "auto")).strip().lower()
+        if raw_acc == "iris_xe" or raw_acc == "iris-xe":
+            raw_acc = "openvino"
+        if raw_acc not in ("auto", "cpu", "openvino", "coreml"):
+            raise ValueError(f"Unsupported accelerator={raw_acc!r}; expected auto, cpu, openvino, or coreml.")
+        if self.use_coreml and raw_acc == "auto":
+            raw_acc = "coreml"
+        self.accelerator = raw_acc
+        raw_ov_dev = openvino_device if openvino_device is not None else os.environ.get("KVHAWK_OPENVINO_DEVICE", "GPU")
+        self.openvino_device = str(raw_ov_dev or "GPU").strip().upper()
+        self.openvino_cache_dir = Path(
+            openvino_cache_dir
+            if openvino_cache_dir is not None
+            else os.environ.get("KVHAWK_OV_CACHE", Path.home() / ".cache" / "kvhawk_ov_cache")
+        )
+        self._explicit_batch_size = int(batch_size) if batch_size is not None and int(batch_size) > 0 else None
         self.quant_dtype = QUANT_DTYPE_INT8
         self.vector_dim = 128 if self.is_hash_test else 384
         self.onnx_variant = "hash_int8_test" if self.is_hash_test else "unloaded"
@@ -129,9 +287,121 @@ class OnnxInt8Embedder:
         self._sess = None
         self._input_names: set[str] = set()
         self._active_provider = "CPUExecutionProvider"
+        self._active_device = "CPU"
+        self._provider_fallback_reason: str | None = None
+
+    def _wants_openvino_gpu(self, avail_eps: set[str]) -> bool:
+        if "OpenVINOExecutionProvider" not in avail_eps:
+            return False
+        if self.accelerator == "openvino":
+            return True
+        if self.accelerator == "auto":
+            # Auto-engage Intel Iris Xe OpenVINO EP only when Intel GPU + render node are verified accessible.
+            return bool(self._hw.get("intel_render_rw")) or (
+                platform.system() == "Windows" and bool(self._hw.get("intel_igpu_detected"))
+            )
+        return False
+
+    def _uses_openvino_gpu(self) -> bool:
+        return self._active_provider == "OpenVINOExecutionProvider" and ("GPU" in self._active_device.upper())
+
+    def default_batch_size(self) -> int:
+        if self._explicit_batch_size is not None:
+            return self._explicit_batch_size
+        if self._uses_openvino_gpu():
+            return 64  # Saturates 96-EU Intel Iris Xe with minimal dispatch overhead
+        if self._hw.get("has_avx_vnni"):
+            return 48  # High LPDDR5 + AVX-VNNI throughput on Raptor Lake
+        return 32
+
+    def hardware_info(self) -> dict[str, object]:
+        return {
+            "accelerator_requested": self.accelerator,
+            "active_provider": self._active_provider,
+            "active_device": self._active_device,
+            "onnx_variant": self.onnx_variant,
+            "num_threads": self.num_threads,
+            "default_batch_size": self.default_batch_size(),
+            "fallback_reason": self._provider_fallback_reason,
+            **self._hw,
+        }
+
+    def _build_openvino_options(self) -> dict[str, str]:
+        self.openvino_cache_dir.mkdir(parents=True, exist_ok=True)
+        dev = self.openvino_device or "GPU"
+        opts: dict[str, str] = {
+            "device_type": dev,
+            "cache_dir": str(self.openvino_cache_dir),
+            "num_of_threads": str(max(1, self.num_threads)),
+        }
+        if "GPU" in dev:
+            # FP16 doubles Iris Xe EU math throughput and halves unified LPDDR5 bandwidth.
+            if dev == "GPU_FP16":
+                opts["device_type"] = "GPU"
+            opts["precision"] = "FP16"
+            # Powered-cooler batch ingestion: disable OpenCL artificial throttling unless user opts in.
+            opts["enable_opencl_throttling"] = os.environ.get("KVHAWK_OPENCL_THROTTLE", "FALSE").upper()
+        return opts
+
+    def _resolve_model_files(self, prefer_fp16_gpu: bool) -> tuple[Path, Path, Path | None, str]:
+        local_root = Path(self.model_id)
+        tok_path: Path | None = None
+        onnx_path: Path | None = None
+        cfg_path: Path | None = None
+        selected_name = "local"
+        cands = _select_onnx_candidates(prefer_fp16_gpu=prefer_fp16_gpu)
+
+        if local_root.is_dir():
+            for cand in cands:
+                if (local_root / cand).is_file():
+                    onnx_path = local_root / cand
+                    selected_name = cand
+                    break
+            if (local_root / "tokenizer.json").is_file():
+                tok_path = local_root / "tokenizer.json"
+            if (local_root / "config.json").is_file():
+                cfg_path = local_root / "config.json"
+        else:
+            from huggingface_hub import hf_hub_download
+
+            tok_path = Path(hf_hub_download(self.model_id, "tokenizer.json"))
+            try:
+                cfg_path = Path(hf_hub_download(self.model_id, "config.json"))
+            except Exception:
+                cfg_path = None
+            for cand in cands:
+                try:
+                    onnx_path = Path(hf_hub_download(self.model_id, cand))
+                    selected_name = cand
+                    break
+                except Exception:
+                    continue
+
+        if tok_path is None or not tok_path.is_file():
+            raise FileNotFoundError(f"Could not resolve tokenizer.json for ONNX model {self.model_id!r}")
+        if onnx_path is None or not onnx_path.is_file():
+            raise FileNotFoundError(f"Could not resolve ONNX model weights for {self.model_id!r}")
+        return tok_path, onnx_path, cfg_path, selected_name
+
+    def _maybe_quantize_cpu_onnx(self, onnx_path: Path, selected_name: str) -> tuple[Path, str]:
+        if selected_name.endswith("model.onnx"):
+            cache_qdir = Path(os.environ.get("KVHAWK_ONNX_CACHE", Path.home() / ".cache" / "kvhawk_onnx_int8"))
+            cache_qdir.mkdir(parents=True, exist_ok=True)
+            safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", self.model_id)
+            q_out = cache_qdir / f"{safe_name}_quint8.onnx"
+            if not q_out.is_file():
+                try:
+                    from onnxruntime.quantization import QuantType, quantize_dynamic
+
+                    quantize_dynamic(str(onnx_path), str(q_out), weight_type=QuantType.QUInt8)
+                except Exception:
+                    q_out = onnx_path
+            if q_out.is_file() and q_out != onnx_path:
+                return q_out, f"{selected_name}->dynamic_quint8"
+        return onnx_path, selected_name
 
     def ensure_loaded(self):
-        """Lazily initialize ONNX Runtime INT8 session + Rust tokenizer without torch or transformers."""
+        """Lazily initialize ONNX Runtime session + Rust tokenizer without torch or transformers."""
         if self.is_hash_test or self._sess is not None:
             return
         with self._lock:
@@ -140,42 +410,12 @@ class OnnxInt8Embedder:
             import onnxruntime as ort
             from tokenizers import Tokenizer
 
-            local_root = Path(self.model_id)
-            tok_path: Path | None = None
-            onnx_path: Path | None = None
-            cfg_path: Path | None = None
-            selected_name = "local"
+            avail_eps = set(ort.get_available_providers())
+            want_ov = self._wants_openvino_gpu(avail_eps)
+            want_ov_gpu = want_ov and ("GPU" in self.openvino_device.upper())
+            want_coreml = (self.accelerator == "coreml" or self.use_coreml) and ("CoreMLExecutionProvider" in avail_eps)
 
-            if local_root.is_dir():
-                for cand in _select_onnx_candidates():
-                    if (local_root / cand).is_file():
-                        onnx_path = local_root / cand
-                        selected_name = cand
-                        break
-                if (local_root / "tokenizer.json").is_file():
-                    tok_path = local_root / "tokenizer.json"
-                if (local_root / "config.json").is_file():
-                    cfg_path = local_root / "config.json"
-            else:
-                from huggingface_hub import hf_hub_download
-
-                tok_path = Path(hf_hub_download(self.model_id, "tokenizer.json"))
-                try:
-                    cfg_path = Path(hf_hub_download(self.model_id, "config.json"))
-                except Exception:
-                    cfg_path = None
-                for cand in _select_onnx_candidates():
-                    try:
-                        onnx_path = Path(hf_hub_download(self.model_id, cand))
-                        selected_name = cand
-                        break
-                    except Exception:
-                        continue
-
-            if tok_path is None or not tok_path.is_file():
-                raise FileNotFoundError(f"Could not resolve tokenizer.json for ONNX model {self.model_id!r}")
-            if onnx_path is None or not onnx_path.is_file():
-                raise FileNotFoundError(f"Could not resolve ONNX model weights for {self.model_id!r}")
+            tok_path, onnx_path, cfg_path, selected_name = self._resolve_model_files(prefer_fp16_gpu=want_ov_gpu)
 
             if cfg_path is not None and cfg_path.is_file():
                 try:
@@ -185,40 +425,77 @@ class OnnxInt8Embedder:
                 except Exception:
                     pass
 
-            # Quantize unquantized FP32 ONNX artifacts once locally with zero PyTorch
-            if selected_name.endswith("model.onnx"):
-                cache_qdir = Path(os.environ.get("KVHAWK_ONNX_CACHE", Path.home() / ".cache" / "kvhawk_onnx_int8"))
-                cache_qdir.mkdir(parents=True, exist_ok=True)
-                safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", self.model_id)
-                q_out = cache_qdir / f"{safe_name}_quint8.onnx"
-                if not q_out.is_file():
-                    try:
-                        from onnxruntime.quantization import QuantType, quantize_dynamic
-
-                        quantize_dynamic(str(onnx_path), str(q_out), weight_type=QuantType.QUInt8)
-                    except Exception:
-                        q_out = onnx_path
-                if q_out.is_file() and q_out != onnx_path:
-                    onnx_path = q_out
-                    selected_name = f"{selected_name}->dynamic_quint8"
-
             tok = Tokenizer.from_file(str(tok_path))
             tok.enable_truncation(max_length=self.max_tokens)
             pad_id = tok.token_to_id("[PAD]")
             tok.enable_padding(pad_id=int(pad_id) if pad_id is not None else 0, pad_token="[PAD]")
 
-            so = ort.SessionOptions()
-            so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            so.intra_op_num_threads = max(1, self.num_threads)
-            so.inter_op_num_threads = 1
-            avail_eps = set(ort.get_available_providers())
-            if self.use_coreml and "CoreMLExecutionProvider" in avail_eps:
-                providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
-                self._active_provider = "CoreMLExecutionProvider"
-            else:
-                providers = ["CPUExecutionProvider"]
+            def _make_session_options(for_openvino: bool) -> ort.SessionOptions:
+                so = ort.SessionOptions()
+                # OpenVINO EP runs its own graph fusion/FP16 passes; ORT_DISABLE_ALL avoids double-mutating
+                # fused subgraphs before OpenVINO sees them, while CPU EP wants ORT_ENABLE_ALL.
+                so.graph_optimization_level = (
+                    ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+                    if for_openvino
+                    else ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                )
+                so.intra_op_num_threads = max(1, self.num_threads)
+                so.inter_op_num_threads = 1
+                if not for_openvino:
+                    try:
+                        so.add_session_config_entry("session.intra_op.allow_spinning", "1")
+                    except Exception:
+                        pass
+                return so
+
+            sess = None
+            if want_ov:
+                try:
+                    ov_opts = self._build_openvino_options()
+                    sess = ort.InferenceSession(
+                        str(onnx_path),
+                        sess_options=_make_session_options(for_openvino=True),
+                        providers=[("OpenVINOExecutionProvider", ov_opts), "CPUExecutionProvider"],
+                    )
+                    self._active_provider = "OpenVINOExecutionProvider"
+                    self._active_device = ov_opts.get("device_type", self.openvino_device)
+                    if ov_opts.get("precision"):
+                        selected_name = f"{selected_name}->ov_{self._active_device.lower()}_{ov_opts['precision'].lower()}"
+                    else:
+                        selected_name = f"{selected_name}->ov_{self._active_device.lower()}"
+                except Exception as exc:
+                    self._provider_fallback_reason = f"OpenVINOExecutionProvider failed ({exc}); fell back to CPU"
+                    sess = None
+
+            if sess is None and want_coreml:
+                onnx_path, selected_name = self._maybe_quantize_cpu_onnx(onnx_path, selected_name)
+                try:
+                    sess = ort.InferenceSession(
+                        str(onnx_path),
+                        sess_options=_make_session_options(for_openvino=False),
+                        providers=["CoreMLExecutionProvider", "CPUExecutionProvider"],
+                    )
+                    self._active_provider = "CoreMLExecutionProvider"
+                    self._active_device = "ANE/GPU"
+                except Exception as exc:
+                    self._provider_fallback_reason = f"CoreMLExecutionProvider failed ({exc}); fell back to CPU"
+                    sess = None
+
+            if sess is None:
+                # If we initially fetched FP16/FP32 for OpenVINO GPU and fell back to CPU, re-resolve x86 INT8 artifact.
+                if want_ov_gpu:
+                    try:
+                        tok_path, onnx_path, _cfg2, selected_name = self._resolve_model_files(prefer_fp16_gpu=False)
+                    except Exception:
+                        pass
+                onnx_path, selected_name = self._maybe_quantize_cpu_onnx(onnx_path, selected_name)
+                sess = ort.InferenceSession(
+                    str(onnx_path),
+                    sess_options=_make_session_options(for_openvino=False),
+                    providers=["CPUExecutionProvider"],
+                )
                 self._active_provider = "CPUExecutionProvider"
-            sess = ort.InferenceSession(str(onnx_path), sess_options=so, providers=providers)
+                self._active_device = "CPU_AVX_VNNI" if self._hw.get("has_avx_vnni") else "CPU"
 
             self._tok = tok
             self._sess = sess
@@ -246,7 +523,7 @@ class OnnxInt8Embedder:
                 mat[ri] /= norm
         return mat
 
-    def encode_texts(self, texts: list[str], is_query: bool = False, batch_size: int = 32) -> np.ndarray:
+    def encode_texts(self, texts: list[str], is_query: bool = False, batch_size: int | None = None) -> np.ndarray:
         if not texts:
             return np.zeros((0, self.vector_dim), dtype=np.float32)
         if self.is_hash_test:
@@ -255,33 +532,46 @@ class OnnxInt8Embedder:
         self.ensure_loaded()
         assert self._tok is not None and self._sess is not None
 
+        eff_bs = int(batch_size) if (batch_size is not None and int(batch_size) > 0) else self.default_batch_size()
+
         low_id = self.model_id.lower()
         if is_query and ("bge" in low_id or "arctic" in low_id):
             texts = [f"Represent this sentence for searching relevant passages: {t}" for t in texts]
 
-        # Encode with dynamic length-sorted batches (or bucketed shapes when CoreML EP is active)
+        # Encode with dynamic length-sorted batches (or static (B, L) buckets on Iris Xe OpenVINO GPU / CoreML EP)
         self._tok.no_padding()
         raw_encs = self._tok.encode_batch(texts)
         n = len(raw_encs)
-        order = sorted(range(n), key=lambda i: len(raw_encs[i].ids)) if n > batch_size else list(range(n))
+        order = sorted(range(n), key=lambda i: len(raw_encs[i].ids)) if n > eff_bs else list(range(n))
 
         pad_id = self._tok.token_to_id("[PAD]")
         pad_val = int(pad_id) if pad_id is not None else 0
         out_mat = np.empty((n, self.vector_dim), dtype=np.float32)
+        ov_gpu = self._uses_openvino_gpu()
+        bucket_seq = ov_gpu or (self._active_provider == "CoreMLExecutionProvider")
 
-        for s0 in range(0, n, batch_size):
-            b_idx = order[s0 : s0 + batch_size]
+        for s0 in range(0, n, eff_bs):
+            b_idx = order[s0 : s0 + eff_bs]
             b_encs = [raw_encs[i] for i in b_idx]
             max_l = max(1, max(len(e.ids) for e in b_encs))
-            if self._active_provider == "CoreMLExecutionProvider":
+            if bucket_seq:
                 for bkt in (32, 64, 128, 256, 512):
                     if max_l <= bkt:
                         max_l = min(self.max_tokens, bkt)
                         break
-            bs = len(b_encs)
-            ids = np.full((bs, max_l), pad_val, dtype=np.int64)
-            mask = np.zeros((bs, max_l), dtype=np.int64)
-            tids = np.zeros((bs, max_l), dtype=np.int64) if "token_type_ids" in self._input_names else None
+            real_bs = len(b_encs)
+            run_bs = real_bs
+            if ov_gpu and real_bs < eff_bs:
+                # Pad partial tail batch to a tiny static set (1, 8, 32, eff_bs) so OpenVINO GPU never
+                # triggers an expensive OpenCL/LevelZero recompile on arbitrary tail batch sizes.
+                for b_bkt in (1, 8, 32, eff_bs):
+                    if real_bs <= b_bkt:
+                        run_bs = b_bkt
+                        break
+
+            ids = np.full((run_bs, max_l), pad_val, dtype=np.int64)
+            mask = np.zeros((run_bs, max_l), dtype=np.int64)
+            tids = np.zeros((run_bs, max_l), dtype=np.int64) if "token_type_ids" in self._input_names else None
             for r_i, enc in enumerate(b_encs):
                 ln = len(enc.ids)
                 if ln:
@@ -293,13 +583,14 @@ class OnnxInt8Embedder:
             if tids is not None:
                 feed["token_type_ids"] = tids
 
-            hidden = self._sess.run(None, feed)[0]  # (B, L, D) or already pooled (B, D)
+            hidden = self._sess.run(None, feed)[0][:real_bs]  # (real_bs, L, D) or (real_bs, D)
+            real_mask = mask[:real_bs]
             if hidden.ndim == 2:
                 pooled = hidden.astype(np.float32, copy=False)
             elif self.pooling_mode == "cls":
                 pooled = hidden[:, 0, :].astype(np.float32, copy=False)
             else:
-                m_f = mask[:, :, None].astype(np.float32)
+                m_f = real_mask[:, :, None].astype(np.float32)
                 denom = np.maximum(m_f.sum(axis=1), 1e-6)
                 pooled = (hidden.astype(np.float32, copy=False) * m_f).sum(axis=1) / denom
 
@@ -319,7 +610,7 @@ class OnnxInt8Embedder:
         i8 = np.clip(np.round(vecs / sc.astype(np.float32)[:, None]), -127, 127).astype(np.int8)
         return i8, sc
 
-    def encode_int8(self, texts: list[str], is_query: bool = False, batch_size: int = 32) -> tuple[np.ndarray, np.ndarray]:
+    def encode_int8(self, texts: list[str], is_query: bool = False, batch_size: int | None = None) -> tuple[np.ndarray, np.ndarray]:
         vecs = self.encode_texts(texts, is_query=is_query, batch_size=batch_size)
         return self.quantize_int8(vecs)
 

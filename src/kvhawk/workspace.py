@@ -719,6 +719,8 @@ class KVHawkWorkspace:
         namespace: str = "default",
         ast_chunking: bool = True,
         use_coreml: bool = False,
+        accelerator: str | None = None,
+        openvino_device: str | None = None,
     ):
         self._rwlock = _ReentrantRWLock()
         self._rlock = self._rwlock.rlock()
@@ -744,6 +746,8 @@ class KVHawkWorkspace:
             self.dense_model = None
             self.dense_max_tokens = max(16, int(dense_max_tokens)) if dense_max_tokens is not None else 128
         self.use_coreml = bool(use_coreml)
+        self.accelerator = accelerator
+        self.openvino_device = openvino_device
         self._owns_shard_dir = shard_dir is None
         self._shard_root = Path(shard_dir) if shard_dir else Path(tempfile.mkdtemp(prefix="kvhawk_ws_"))
         self._temp_dirs: list[Path] = []
@@ -816,6 +820,8 @@ class KVHawkWorkspace:
                 model_id=self.dense_model,
                 max_tokens=self.dense_max_tokens,
                 use_coreml=self.use_coreml,
+                accelerator=self.accelerator,
+                openvino_device=self.openvino_device,
             )
             if self.mode == "hybrid_cpu"
             else None

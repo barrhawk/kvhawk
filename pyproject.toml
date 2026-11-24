@@ -26,6 +26,7 @@ kvhawkd = "kvhawk.server:main"
 
 [project.optional-dependencies]
 crypto = ["cryptography>=42.0"]
+intel = ["onnxruntime-openvino>=1.18.0"]
 gpu = ["torch>=2.5.0", "transformers>=5.19.0", "triton>=3.0.0"]
 dev = ["pytest>=8.0"]
 benchmarks = ["datasets>=2.20.0", "accelerate>=1.2.0", "safetensors>=0.4.5", "torch>=2.5.0", "transformers>=5.19.0"]

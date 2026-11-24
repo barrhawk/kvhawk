@@ -611,6 +611,9 @@ def main():
     ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (minilm, arctic-xs, arctic-s, bge-small)")
     ap.add_argument("--dense-max-tokens", type=int, default=None, help="Max token length for CPU ONNX dense encoder")
     ap.add_argument("--use-coreml", action="store_true", help="Enable bucketed CoreML execution provider on macOS if available")
+    ap.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"], help="ONNX execution accelerator (auto, cpu, openvino, coreml)")
+    ap.add_argument("--iris-xe", action="store_true", help="Shortcut for --accelerator openvino --openvino-device GPU (Intel Iris Xe FP16)")
+    ap.add_argument("--openvino-device", default=None, help="OpenVINO device_type (GPU, GPU_FP16, HETERO:GPU,CPU, AUTO:GPU,CPU, CPU)")
     ap.add_argument("--model", default=None, help="Path/repo id for Gemma-4-E2B weights (gpu mode)")
     ap.add_argument("--router", default=None, help="Path to router checkpoint (.pt)")
     ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
@@ -651,6 +654,8 @@ def main():
         namespace=args.namespace,
         ast_chunking=not args.no_ast,
         use_coreml=args.use_coreml,
+        accelerator="openvino" if args.iris_xe else args.accelerator,
+        openvino_device=args.openvino_device or ("GPU" if args.iris_xe else None),
     )
     if args.prewarm:
         ws.warmup()

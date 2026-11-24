@@ -33,6 +33,8 @@ def _open_workspace(
     store_dir: str | None = None,
     mount_refs: list[str] | None = None,
     use_coreml: bool = False,
+    accelerator: str | None = None,
+    openvino_device: str | None = None,
     require_signature: bool = False,
     key_path: str | None = None,
 ):
@@ -49,6 +51,8 @@ def _open_workspace(
             git_layers=git_layers,
             ast_chunking=ast_chunking,
             use_coreml=use_coreml,
+            accelerator=accelerator,
+            openvino_device=openvino_device,
         )
     else:
         ws = KVHawkWorkspace(
@@ -61,6 +65,8 @@ def _open_workspace(
             git_layers=False,
             ast_chunking=ast_chunking,
             use_coreml=use_coreml,
+            accelerator=accelerator,
+            openvino_device=openvino_device,
         )
         ws.mount_image(
             "root",
@@ -102,6 +108,10 @@ def main(argv: list[str] | None = None):
     p_build.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (minilm, arctic-xs, arctic-s, bge-small)")
     p_build.add_argument("--dense-max-tokens", type=int, default=None)
     p_build.add_argument("--no-ast", action="store_true")
+    p_build.add_argument("--use-coreml", action="store_true")
+    p_build.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"], help="ONNX execution accelerator (auto, cpu, openvino, coreml)")
+    p_build.add_argument("--iris-xe", action="store_true", help="Shortcut for --accelerator openvino --openvino-device GPU (Intel Iris Xe FP16 ingestion)")
+    p_build.add_argument("--openvino-device", default=None, help="OpenVINO device_type (GPU, GPU_FP16, HETERO:GPU,CPU, AUTO:GPU,CPU, CPU)")
     p_build.add_argument("--secret-policy", default="block", choices=["block", "redact"])
     p_build.add_argument("--no-secret-firewall", action="store_true")
     p_build.add_argument("-o", "--out", default=None, help="Optional .kvimg.tar.gz export path")
@@ -205,6 +215,9 @@ def main(argv: list[str] | None = None):
     p_run.add_argument("--no-git-layers", action="store_true")
     p_run.add_argument("--no-ast", action="store_true")
     p_run.add_argument("--use-coreml", action="store_true")
+    p_run.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"])
+    p_run.add_argument("--iris-xe", action="store_true", help="Enable Intel Iris Xe OpenVINO GPU FP16 acceleration")
+    p_run.add_argument("--openvino-device", default=None, help="OpenVINO device_type (GPU, HETERO:GPU,CPU, CPU)")
     p_run.add_argument("--require-signature", action="store_true")
     p_run.add_argument("--key", default=None)
     p_run.add_argument("--use-daemon", action="store_true", help="Route MCP calls through local UDS kvhawkd daemon")
@@ -220,6 +233,9 @@ def main(argv: list[str] | None = None):
     p_srch.add_argument("--namespace", default=None)
     p_srch.add_argument("--mode", default="hybrid_cpu", choices=["lexical", "hybrid_cpu"])
     p_srch.add_argument("--dense-model", default=None)
+    p_srch.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"])
+    p_srch.add_argument("--iris-xe", action="store_true")
+    p_srch.add_argument("--openvino-device", default=None)
     p_srch.add_argument("--require-signature", action="store_true")
     p_srch.add_argument("--key", default=None)
     p_srch.add_argument("--use-daemon", action="store_true", help="Query via local UDS kvhawkd daemon")
@@ -274,6 +290,7 @@ def main(argv: list[str] | None = None):
         else:
             py = res["python"]
             ort = res["onnxruntime"]
+            hw = res.get("hardware", {})
             ts = res["tree_sitter"]
             st = res["image_store"]
             uds = res["uds_daemon"]
@@ -281,6 +298,13 @@ def main(argv: list[str] | None = None):
             print(f"kvhawk doctor: {'OK' if res['ok'] else 'WARN'}")
             print(f"  python: {py['version']} ({py['implementation']})")
             print(f"  onnxruntime: {ort['available']} (version={ort['version']}, providers={ort['providers']})")
+            print(
+                f"  hardware: recommended={hw.get('recommended_accelerator')} avx_vnni={hw.get('has_avx_vnni')} "
+                f"intel_hybrid={hw.get('is_intel_hybrid')} (P={hw.get('p_cores_physical')},E={hw.get('e_cores_physical')}) "
+                f"intel_igpu={hw.get('intel_igpu_detected')} render_rw={hw.get('intel_render_rw')}"
+            )
+            if hw.get("hint"):
+                print(f"  hint: {hw['hint']}")
             print(f"  tree_sitter: {ts['available']} (language_pack={ts['language_pack_available']}, languages={ts['language_count']})")
             print(f"  image_store: {st['store_dir']} ({st['kvimage_count']} images)")
             print(f"  uds_daemon: healthy={uds.get('healthy')} socket={uds.get('socket_path')}")
@@ -313,6 +337,8 @@ def main(argv: list[str] | None = None):
             from .onnx_embedder import resolve_onnx_model_spec
 
             _, d_max = resolve_onnx_model_spec(args.dense_model, args.dense_max_tokens)
+            acc = "openvino" if args.iris_xe else args.accelerator
+            ov_dev = args.openvino_device or ("GPU" if args.iris_xe else None)
             res = store.build_image(
                 args.path,
                 args.tag,
@@ -323,6 +349,9 @@ def main(argv: list[str] | None = None):
                 secret_firewall=not args.no_secret_firewall,
                 secret_policy=args.secret_policy,
                 out_tar=args.out,
+                use_coreml=args.use_coreml,
+                accelerator=acc,
+                openvino_device=ov_dev,
             )
             _print_json(res)
             return
@@ -412,6 +441,8 @@ def main(argv: list[str] | None = None):
             return
 
         is_dir = _is_repo_dir(args.target)
+        acc = "openvino" if args.iris_xe else args.accelerator
+        ov_dev = args.openvino_device or ("GPU" if args.iris_xe else None)
         ws = _open_workspace(
             args.target,
             mode=args.mode,
@@ -424,6 +455,8 @@ def main(argv: list[str] | None = None):
             store_dir=args.store,
             mount_refs=args.mount,
             use_coreml=args.use_coreml,
+            accelerator=acc,
+            openvino_device=ov_dev,
             require_signature=args.require_signature,
             key_path=args.key,
         )
@@ -461,12 +494,16 @@ def main(argv: list[str] | None = None):
             _print_json(client.request("POST", "/v1/search", payload))
             return
 
+        acc = "openvino" if args.iris_xe else args.accelerator
+        ov_dev = args.openvino_device or ("GPU" if args.iris_xe else None)
         ws = _open_workspace(
             args.target,
             mode=args.mode,
             dense_model=args.dense_model,
             persist=_is_repo_dir(args.target),
             store_dir=args.store,
+            accelerator=acc,
+            openvino_device=ov_dev,
             require_signature=args.require_signature,
             key_path=args.key,
         )

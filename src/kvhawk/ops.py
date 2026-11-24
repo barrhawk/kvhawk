@@ -16,7 +16,9 @@ from .images import KVImageStore, _atomic_write_bytes, _sha256_file
 from .onnx_embedder import (
     ONNX_MODEL_PRESETS,
     _physical_cpu_cores,
+    _recommended_cpu_threads,
     _select_onnx_candidates,
+    detect_intel_hardware,
     resolve_onnx_model_spec,
 )
 
@@ -127,6 +129,24 @@ def run_doctor(
 
     daemon_info = _check_uds_daemon(socket_path)
     phys_cores = _physical_cpu_cores()
+    intel_hw = detect_intel_hardware()
+    ov_available = "OpenVINOExecutionProvider" in ort_providers
+    coreml_available = "CoreMLExecutionProvider" in ort_providers
+    if ov_available and intel_hw.get("intel_render_rw"):
+        rec_acc = "openvino:GPU_FP16"
+        intel_hint = "Intel Iris Xe OpenVINO GPU EP ready (use --iris-xe or auto)."
+    elif intel_hw.get("intel_igpu_detected") and not ov_available:
+        rec_acc = "cpu_avx_vnni" if intel_hw.get("has_avx_vnni") else "cpu"
+        intel_hint = "Intel iGPU detected; install `pip install 'kvhawk[intel]'` (onnxruntime-openvino) + Intel compute-runtime for Iris Xe FP16 ingestion."
+    elif intel_hw.get("intel_igpu_detected") and not intel_hw.get("intel_render_rw"):
+        rec_acc = "cpu_avx_vnni" if intel_hw.get("has_avx_vnni") else "cpu"
+        intel_hint = "Intel iGPU detected but /dev/dri/renderD* is not read/write; add user to `render`/`video` group (`sudo usermod -aG render,video $USER`)."
+    elif coreml_available:
+        rec_acc = "coreml"
+        intel_hint = "Apple CoreML EP available (use --use-coreml)."
+    else:
+        rec_acc = "cpu_avx_vnni" if intel_hw.get("has_avx_vnni") else "cpu"
+        intel_hint = None
 
     ok = (
         sys.version_info >= (3, 11)
@@ -149,6 +169,14 @@ def run_doctor(
             "machine": platform.machine(),
             "physical_cpu_cores": int(phys_cores),
             "logical_cpu_cores": int(os.cpu_count() or phys_cores),
+            "recommended_cpu_threads": int(_recommended_cpu_threads(intel_hw)),
+        },
+        "hardware": {
+            **intel_hw,
+            "openvino_ep_available": bool(ov_available),
+            "coreml_ep_available": bool(coreml_available),
+            "recommended_accelerator": rec_acc,
+            "hint": intel_hint,
         },
         "onnxruntime": {
             "available": ort_available,

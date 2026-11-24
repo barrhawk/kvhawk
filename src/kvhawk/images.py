@@ -290,8 +290,11 @@ class KVImageStore:
         secret_firewall: bool = True,
         secret_policy: str = "block",
         out_tar: str | Path | None = None,
+        use_coreml: bool = False,
+        accelerator: str | None = None,
+        openvino_device: str | None = None,
     ) -> dict[str, Any]:
-        """Compile a repository on CPU into a portable signed `.kvimage` directory (zero PyTorch)."""
+        """Compile a repository on CPU / Intel Iris Xe / Apple CoreML into a portable `.kvimage` (zero PyTorch)."""
         from .workspace import KVHawkWorkspace
 
         t0 = time.perf_counter()
@@ -315,6 +318,9 @@ class KVImageStore:
                 secret_firewall=secret_firewall,
                 secret_policy=secret_policy,
                 ast_chunking=ast_chunking,
+                use_coreml=use_coreml,
+                accelerator=accelerator,
+                openvino_device=openvino_device,
             )
             try:
                 st = ws.stats()
