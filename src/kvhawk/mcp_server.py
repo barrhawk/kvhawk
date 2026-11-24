@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import gzip
+import http.client
 import json
 import os
+import queue
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from .workspace import collect_text_files
 
@@ -18,7 +20,7 @@ PROTOCOL_VERSION = "2024-11-05"
 AGENT_TOOLS_SPEC = [
     {
         "name": "kvhawk_search",
-        "description": "Unified sub-15ms code/doc retrieval fusing lexical BM25, ONNX INT8 embeddings, 1-hop AST symbol/import graph, and 3-bit KV selection when GPU/remote is attached.",
+        "description": "Unified sub-15ms code/doc retrieval fusing lexical BM25, 512-tok ONNX INT8 embeddings, optional cross-encoder reranker, 1-hop AST symbol/import graph, and 3-bit KV selection when GPU/remote is attached.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -28,13 +30,19 @@ AGENT_TOOLS_SPEC = [
                 "namespaces": {"type": "array", "items": {"type": "string"}},
                 "expand_graph": {"type": "boolean", "default": True, "description": "Expand top hits across 1-hop AST dependency edges."},
                 "strategy": {"type": "string", "default": "auto", "enum": ["auto", "locate", "brief", "select"]},
+                "path_glob": {"type": "string", "description": "Optional glob filter to include matching relative paths (e.g. 'src/**/*.py')."},
+                "exclude_glob": {"type": "string", "description": "Optional glob filter to exclude matching relative paths (e.g. 'docs/**')."},
+                "include_tests": {"type": "boolean", "description": "Set true to disable default mild test demotion, or false to exclude test files."},
+                "ast_kind": {"type": "string", "description": "Optional AST node kind or category filter (e.g. 'function', 'class', 'struct', 'function_definition')."},
+                "max_tokens": {"type": "integer", "description": "Optional hard token budget cap on the returned context_packet."},
+                "rerank": {"type": "boolean", "description": "Override Stage-2 ONNX cross-encoder reranking when configured."},
             },
             "required": ["query"],
         },
     },
     {
         "name": "kvhawk_graph",
-        "description": "Exact/prefix AST symbol lookup and caller/callee/#include/import traversal cleanly within requested namespaces.",
+        "description": "Exact/prefix AST symbol lookup and caller/callee/#include/import/inherits/tests traversal cleanly within requested namespaces (metadata + typed edges by default; set include_text=true for code snippets).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -44,6 +52,38 @@ AGENT_TOOLS_SPEC = [
                 "direction": {"type": "string", "default": "both", "enum": ["out", "in", "both"]},
                 "depth": {"type": "integer", "default": 1},
                 "max_nodes": {"type": "integer", "default": 24},
+                "namespace": {"type": "string"},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+                "include_text": {"type": "boolean", "default": False, "description": "Include verbatim block text in seeds/neighbors (default false for slim <10KB responses)."},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "kvhawk_read",
+        "description": "Read verbatim line spans directly out of mmap / .kvimage / .kvlayer blocks with zero local checkout required.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rel_path": {"type": "string", "description": "Relative file path inside the workspace or mounted cartridge."},
+                "line_start": {"type": "integer", "default": 1, "description": "1-based starting line number."},
+                "line_end": {"type": "integer", "description": "Optional 1-based inclusive ending line number (defaults to line_start+119, capped at 400 lines)."},
+                "namespace": {"type": "string", "description": "Optional repo/cartridge namespace filter."},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["rel_path"],
+        },
+    },
+    {
+        "name": "kvhawk_impact",
+        "description": "Compute transitive callers/importers and affected test targets for git diff or changed files.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "base_ref": {"type": "string"},
+                "changed_files": {"type": "array", "items": {"type": "string"}},
+                "depth": {"type": "integer", "default": 2},
+                "max_nodes": {"type": "integer", "default": 32},
                 "namespace": {"type": "string"},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
             },
@@ -91,6 +131,11 @@ TOOLS_SPEC = [
                     "description": "Optional list of repo namespaces to search.",
                 },
                 "expand_graph": {"type": "boolean", "default": False, "description": "Expand top hits across 1-hop AST symbol/import edges."},
+                "path_glob": {"type": "string"},
+                "exclude_glob": {"type": "string"},
+                "include_tests": {"type": "boolean"},
+                "ast_kind": {"type": "string"},
+                "rerank": {"type": "boolean"},
             },
             "required": ["query"],
         },
@@ -225,22 +270,6 @@ TOOLS_SPEC = [
         },
     },
     {
-        "name": "kvhawk_impact",
-        "description": "Compute transitive callers/importers and affected test targets for git diff or changed files.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "base_ref": {"type": "string"},
-                "changed_files": {"type": "array", "items": {"type": "string"}},
-                "depth": {"type": "integer", "default": 2},
-                "max_nodes": {"type": "integer", "default": 32},
-                "namespace": {"type": "string"},
-                "namespaces": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": [],
-        },
-    },
-    {
         "name": "kvhawk_verify",
         "description": "Verify cited symbols, files, and code snippets against live untombstoned repository state.",
         "inputSchema": {
@@ -273,31 +302,131 @@ TOOLS_SPEC = [
 ]
 
 
-class _RemoteKVHawkClient:
-    """Zero-dependency HTTP proxy client to a remote GPU `kvhawkd` daemon."""
+def _file_uri_to_local_path(uri: str) -> str | None:
+    s = str(uri or "").strip()
+    if not s:
+        return None
+    if s.startswith("file://"):
+        parsed = urlsplit(s)
+        path_str = unquote(parsed.path or "")
+        if os.name == "nt" and len(path_str) >= 3 and path_str[0] == "/" and path_str[2] == ":":
+            path_str = path_str[1:]
+        return path_str or None
+    return s
 
-    def __init__(self, base_url: str, api_token: str | None = None, timeout_s: float = 120.0):
+
+class _RemoteKVHawkClient:
+    """Zero-dependency HTTP/HTTPS proxy client with persistent keep-alive pooling & gzip compression."""
+
+    def __init__(
+        self,
+        base_url: str,
+        api_token: str | None = None,
+        timeout_s: float = 120.0,
+        pool_size: int = 8,
+        workspace_root: str | None = None,
+    ):
         self.base_url = base_url.rstrip("/")
         self.api_token = api_token
         self.timeout_s = float(timeout_s)
+        self.workspace_root = workspace_root
+        parsed = urlsplit(self.base_url)
+        self._scheme = (parsed.scheme or "http").lower()
+        self._host = parsed.hostname or "127.0.0.1"
+        self._port = parsed.port or (443 if self._scheme == "https" else 80)
+        self._base_path = parsed.path.rstrip("/")
+        self._pool: queue.LifoQueue[http.client.HTTPConnection] = queue.LifoQueue(maxsize=max(1, int(pool_size)))
+
+    def _new_conn(self) -> http.client.HTTPConnection:
+        if self._scheme == "https":
+            return http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout_s)
+        return http.client.HTTPConnection(self._host, self._port, timeout=self.timeout_s)
+
+    def _borrow_conn(self) -> http.client.HTTPConnection:
+        try:
+            return self._pool.get_nowait()
+        except queue.Empty:
+            return self._new_conn()
+
+    def _return_conn(self, conn: http.client.HTTPConnection) -> None:
+        try:
+            self._pool.put_nowait(conn)
+        except queue.Full:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def close(self) -> None:
+        while True:
+            try:
+                conn = self._pool.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     def _req(self, method: str, path: str, body: dict | None = None) -> dict:
-        url = f"{self.base_url}{path}"
-        headers = {"Accept": "application/json"}
-        data = None
+        req_path = f"{self._base_path}{path}" if self._base_path else path
+        headers: dict[str, str] = {
+            "Accept": "application/json",
+            "Accept-Encoding": "gzip",
+            "Connection": "keep-alive",
+        }
+        data: bytes | None = None
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = str(len(data))
         if self.api_token:
             headers["Authorization"] = f"Bearer {self.api_token}"
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        if self.workspace_root:
+            headers["X-KVHawk-Workspace"] = str(self.workspace_root)
+
         t0 = time.perf_counter()
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-                out = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"kvhawkd HTTP {exc.code}: {err_body}") from exc
+        last_exc: Exception | None = None
+        raw = b""
+        status = 0
+        for attempt in range(2):
+            conn = self._borrow_conn() if attempt == 0 else self._new_conn()
+            reusable = False
+            try:
+                conn.request(method, req_path, body=data, headers=headers)
+                resp = conn.getresponse()
+                raw = resp.read()
+                status = int(resp.status)
+                if (resp.getheader("Content-Encoding") or "").lower().strip() == "gzip" and raw:
+                    raw = gzip.decompress(raw)
+                conn_hdr = (resp.getheader("Connection") or "").lower()
+                reusable = (not resp.will_close) and ("close" not in conn_hdr)
+                if status >= 400:
+                    err_body = raw.decode("utf-8", errors="replace")
+                    raise RuntimeError(f"kvhawkd HTTP {status}: {err_body}")
+                out = json.loads(raw.decode("utf-8"))
+                last_exc = None
+                break
+            except (http.client.HTTPException, BrokenPipeError, ConnectionResetError, OSError) as exc:
+                last_exc = exc
+                reusable = False
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                if attempt == 1:
+                    raise
+            finally:
+                if reusable:
+                    self._return_conn(conn)
+                else:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        if last_exc is not None:
+            raise last_exc
+
         client_total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         if isinstance(out, dict):
             out["client_total_ms"] = client_total_ms
@@ -325,6 +454,11 @@ class _RemoteKVHawkClient:
         namespace: str | None = None,
         namespaces: list[str] | None = None,
         expand_graph: bool = False,
+        path_glob: str | None = None,
+        exclude_glob: str | None = None,
+        include_tests: bool | None = None,
+        ast_kind: str | list[str] | None = None,
+        rerank: bool | None = None,
     ) -> dict:
         payload: dict = {"query": query, "top_k": int(top_k)}
         if namespace is not None:
@@ -333,6 +467,16 @@ class _RemoteKVHawkClient:
             payload["namespaces"] = list(namespaces)
         if expand_graph:
             payload["expand_graph"] = True
+        if path_glob is not None:
+            payload["path_glob"] = path_glob
+        if exclude_glob is not None:
+            payload["exclude_glob"] = exclude_glob
+        if include_tests is not None:
+            payload["include_tests"] = include_tests
+        if ast_kind is not None:
+            payload["ast_kind"] = ast_kind
+        if rerank is not None:
+            payload["rerank"] = rerank
         return self._req("POST", "/v1/locate", payload)
 
     def brief(
@@ -404,11 +548,13 @@ class _RemoteKVHawkClient:
         max_nodes: int = 24,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        include_text: bool = False,
     ) -> dict:
         payload: dict = {
             "direction": direction,
             "depth": int(depth),
             "max_nodes": int(max_nodes),
+            "include_text": bool(include_text),
         }
         if block_id is not None:
             payload["block_id"] = int(block_id)
@@ -421,6 +567,23 @@ class _RemoteKVHawkClient:
         if namespaces is not None:
             payload["namespaces"] = list(namespaces)
         return self._req("POST", "/v1/graph", payload)
+
+    def read_file_span(
+        self,
+        rel_path: str,
+        line_start: int = 1,
+        line_end: int | None = None,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        payload: dict = {"rel_path": rel_path, "line_start": int(line_start)}
+        if line_end is not None:
+            payload["line_end"] = int(line_end)
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/read", payload)
 
     def patch_file(self, path: str) -> dict:
         return self._req("POST", "/v1/patch", {"path": path})
@@ -476,6 +639,12 @@ class _RemoteKVHawkClient:
         namespaces: list[str] | None = None,
         expand_graph: bool = True,
         strategy: str = "auto",
+        path_glob: str | None = None,
+        exclude_glob: str | None = None,
+        include_tests: bool | None = None,
+        ast_kind: str | list[str] | None = None,
+        max_tokens: int | None = None,
+        rerank: bool | None = None,
     ) -> dict:
         payload: dict = {
             "query": query,
@@ -487,6 +656,18 @@ class _RemoteKVHawkClient:
             payload["namespace"] = namespace
         if namespaces is not None:
             payload["namespaces"] = list(namespaces)
+        if path_glob is not None:
+            payload["path_glob"] = path_glob
+        if exclude_glob is not None:
+            payload["exclude_glob"] = exclude_glob
+        if include_tests is not None:
+            payload["include_tests"] = include_tests
+        if ast_kind is not None:
+            payload["ast_kind"] = ast_kind
+        if max_tokens is not None:
+            payload["max_tokens"] = int(max_tokens)
+        if rerank is not None:
+            payload["rerank"] = rerank
         return self._req("POST", "/v1/search", payload)
 
     def impact_analysis(
@@ -549,18 +730,29 @@ class _RemoteKVHawkClient:
 class _UnixMCPClient(_RemoteKVHawkClient):
     """Zero-dependency MCP proxy backend talking to a local `kvhawkd --unix-socket` daemon."""
 
-    def __init__(self, socket_path: str | Path, api_token: str | None = None, timeout_s: float = 120.0):
+    def __init__(
+        self,
+        socket_path: str | Path,
+        api_token: str | None = None,
+        timeout_s: float = 120.0,
+        workspace_root: str | None = None,
+    ):
         from .local_daemon import UnixSocketKVHawkClient
 
         self.socket_path = Path(socket_path).expanduser()
         self.base_url = f"unix://{self.socket_path}"
         self.api_token = api_token
         self.timeout_s = float(timeout_s)
+        self.workspace_root = workspace_root
         self._uds = UnixSocketKVHawkClient(self.socket_path, token=api_token, timeout_s=self.timeout_s)
+
+    def close(self) -> None:
+        pass
 
     def _req(self, method: str, path: str, body: dict | None = None) -> dict:
         t0 = time.perf_counter()
-        out = self._uds.request(method, path, payload=body)
+        extra_h = {"X-KVHawk-Workspace": str(self.workspace_root)} if self.workspace_root else None
+        out = self._uds.request(method, path, payload=body, extra_headers=extra_h)
         if not isinstance(out, dict):
             raise RuntimeError(f"Unexpected non-JSON response from UDS daemon on {path}")
         out["client_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -574,6 +766,36 @@ class MCPServer:
         self.backend = backend
         prof = str(profile or "full").strip().lower()
         self.profile = "agent" if prof == "agent" else "full"
+        self._active_root: str | None = None
+
+    def _apply_roots_from_params(self, params: dict) -> None:
+        if not isinstance(params, dict):
+            return
+        cand_uris: list[str] = []
+        roots = params.get("roots")
+        if isinstance(roots, list):
+            for r in roots:
+                if isinstance(r, dict) and r.get("uri"):
+                    cand_uris.append(str(r["uri"]))
+                elif isinstance(r, str):
+                    cand_uris.append(r)
+        wfolders = params.get("workspaceFolders")
+        if isinstance(wfolders, list):
+            for wf in wfolders:
+                if isinstance(wf, dict) and wf.get("uri"):
+                    cand_uris.append(str(wf["uri"]))
+        if params.get("rootUri"):
+            cand_uris.append(str(params["rootUri"]))
+        if params.get("rootPath"):
+            cand_uris.append(str(params["rootPath"]))
+        for uri in cand_uris:
+            local_p = _file_uri_to_local_path(uri)
+            if local_p and Path(local_p).is_dir():
+                resolved = str(Path(local_p).resolve())
+                self._active_root = resolved
+                if hasattr(self.backend, "workspace_root"):
+                    self.backend.workspace_root = resolved
+                break
 
     def _call_tool(self, name: str, args: dict) -> dict:
         if name in ("kvhawk_stats", "kvhawk_status"):
@@ -586,6 +808,12 @@ class MCPServer:
                 namespaces=args.get("namespaces"),
                 expand_graph=bool(args.get("expand_graph", True)),
                 strategy=str(args.get("strategy", "auto")),
+                path_glob=args.get("path_glob"),
+                exclude_glob=args.get("exclude_glob"),
+                include_tests=args.get("include_tests"),
+                ast_kind=args.get("ast_kind"),
+                max_tokens=args.get("max_tokens"),
+                rerank=args.get("rerank"),
             )
             if isinstance(res, dict) and "context_packet" in res and isinstance(res.get("hits"), list):
                 slim = dict(res)
@@ -595,6 +823,14 @@ class MCPServer:
                 ]
                 return slim
             return res
+        if name == "kvhawk_read":
+            return self.backend.read_file_span(
+                args["rel_path"],
+                line_start=int(args.get("line_start", 1)),
+                line_end=int(args["line_end"]) if args.get("line_end") is not None else None,
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
+            )
         if name == "kvhawk_index":
             max_b = int(args.get("max_blocks", 50000))
             if isinstance(self.backend, _RemoteKVHawkClient):
@@ -616,6 +852,11 @@ class MCPServer:
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
                 expand_graph=bool(args.get("expand_graph", False)),
+                path_glob=args.get("path_glob"),
+                exclude_glob=args.get("exclude_glob"),
+                include_tests=args.get("include_tests"),
+                ast_kind=args.get("ast_kind"),
+                rerank=args.get("rerank"),
             )
         if name == "kvhawk_brief":
             return self.backend.brief(
@@ -653,6 +894,7 @@ class MCPServer:
                 max_nodes=int(args.get("max_nodes", 24)),
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
+                include_text=bool(args.get("include_text", False)),
             )
         if name == "kvhawk_patch":
             if "content" in args:
@@ -730,10 +972,13 @@ class MCPServer:
 
         # Notifications carry no id and expect no reply
         if req_id is None:
+            if method in ("notifications/roots/list_changed", "roots/list_changed"):
+                self._apply_roots_from_params(params)
             return None
 
         try:
             if method == "initialize":
+                self._apply_roots_from_params(params)
                 result = {
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {"tools": {}},
@@ -795,8 +1040,11 @@ def main():
     ap = argparse.ArgumentParser(description="KVHawk System-1 MCP stdio server")
     ap.add_argument("--repo", default=None, help="Initial repository path to index (local mode)")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
-    ap.add_argument("--dense-model", default=None, help="CPU dense encoder model ID or preset (minilm, arctic-xs, arctic-s, bge-small)")
+    ap.add_argument("--dense-model", default=None, help="CPU dense encoder model ID or preset (bge-small, arctic-xs, arctic-s, minilm)")
     ap.add_argument("--dense-max-tokens", type=int, default=None, help="Max token length for CPU ONNX dense encoder")
+    ap.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 INT8 ONNX cross-encoder reranker (auto, ms-marco-minilm, off)")
+    ap.add_argument("--reranker-top-n", type=int, default=24, help="Candidate pool size sent to Stage-2 cross-encoder reranker")
+    ap.add_argument("--selector-adapter", default=None, help="Optional BF16 L15..L34 PEFT safetensors adapter path for Tier-2 GPU selector")
     ap.add_argument("--use-coreml", action="store_true", help="Enable bucketed CoreML execution provider on macOS if available")
     ap.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"], help="ONNX execution accelerator (auto, cpu, openvino, coreml)")
     ap.add_argument("--iris-xe", action="store_true", help="Shortcut for --accelerator openvino --openvino-device GPU (Intel Iris Xe FP16)")
@@ -853,6 +1101,9 @@ def main():
             use_coreml=args.use_coreml,
             accelerator="openvino" if args.iris_xe else args.accelerator,
             openvino_device=args.openvino_device or ("GPU" if args.iris_xe else None),
+            reranker=args.reranker,
+            reranker_top_n=args.reranker_top_n,
+            selector_adapter=args.selector_adapter,
         )
         for idx, m_spec in enumerate(args.mount_image or ()):
             if "=" in m_spec:

@@ -406,7 +406,7 @@ def test_end_to_end_cli_signing_registry_init_and_uds_daemon(tmp_path: Path):
                 )
                 replies = [json.loads(ln) for ln in mcp_agent_proc.stdout.strip().splitlines() if ln.strip()]
                 assert len(replies) == 3
-                assert len(replies[1]["result"]["tools"]) == 3
+                assert len(replies[1]["result"]["tools"]) == 5
                 sr_mcp = json.loads(replies[2]["result"]["content"][0]["text"])
                 assert sr_mcp["hits"][0]["rel_path"] == "src/router.py"
                 assert "context_packet" in sr_mcp and "text" not in sr_mcp["hits"][0]
@@ -422,7 +422,7 @@ def test_end_to_end_cli_signing_registry_init_and_uds_daemon(tmp_path: Path):
                 )
                 full_reply = json.loads(mcp_full_proc.stdout.strip().splitlines()[0])
                 full_names = [t["name"] for t in full_reply["result"]["tools"]]
-                assert len(full_names) == 19 and len(set(full_names)) == 19
+                assert len(full_names) == 20 and len(set(full_names)) == 20
             finally:
                 srv.shutdown()
                 srv.server_close()

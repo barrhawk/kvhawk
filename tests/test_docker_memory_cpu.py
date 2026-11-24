@@ -201,7 +201,7 @@ def test_unified_cli_subprocesses_and_zero_torch(tmp_path: Path):
     replies = [json.loads(ln) for ln in run_proc.stdout.strip().splitlines() if ln.strip()]
     assert len(replies) == 3
     agent_tools = {t["name"] for t in replies[1]["result"]["tools"]}
-    assert agent_tools == {"kvhawk_search", "kvhawk_graph", "kvhawk_status"}
+    assert agent_tools == {"kvhawk_search", "kvhawk_graph", "kvhawk_read", "kvhawk_impact", "kvhawk_status"}
     st_pay = json.loads(replies[2]["result"]["content"][0]["text"])
     assert st_pay["n_symbols"] >= 2
 
@@ -229,11 +229,11 @@ def test_slim_agent_profile_impact_analysis_and_verify(tmp_path: Path):
 
     ws = KVHawkWorkspace(repo_path=repo, mode="hybrid_cpu", dense_model="hash_int8_test", ast_chunking=True)
     try:
-        # Agent profile exposes only 3 clean tools; full profile exposes all tools
-        assert len(AGENT_TOOLS_SPEC) == 3
+        # Agent profile exposes the 5 focused tools; full profile exposes all tools
+        assert len(AGENT_TOOLS_SPEC) == 5
         mcp_agent = MCPServer(ws, profile="agent")
         listed = {t["name"] for t in mcp_agent.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
-        assert listed == {"kvhawk_search", "kvhawk_graph", "kvhawk_status"}
+        assert listed == {"kvhawk_search", "kvhawk_graph", "kvhawk_read", "kvhawk_impact", "kvhawk_status"}
 
         mcp_full = MCPServer(ws, profile="full")
         listed_full = {t["name"] for t in mcp_full.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}

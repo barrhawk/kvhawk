@@ -285,7 +285,7 @@ class KVImageStore:
         ref: str,
         mode: str = "hybrid_cpu",
         dense_model: str | None = None,
-        dense_max_tokens: int = 128,
+        dense_max_tokens: int | None = None,
         ast_chunking: bool = True,
         secret_firewall: bool = True,
         secret_policy: str = "block",

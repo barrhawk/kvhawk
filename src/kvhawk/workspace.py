@@ -1,6 +1,7 @@
 """KVHawk System-1 Workspace Controller (Zero-PyTorch ONNX/mmap CPU + 3-Bit KV Triton GPU)."""
 from __future__ import annotations
 
+import fnmatch
 import importlib.util
 import json
 import math
@@ -38,10 +39,12 @@ from .onnx_embedder import (
     DEFAULT_ONNX_MODEL,
     ONNX_MODEL_PRESETS,
     QUANT_DTYPE_INT8,
+    OnnxCrossEncoderReranker,
     OnnxInt8Embedder,
     resolve_onnx_model_spec,
+    resolve_reranker_model_spec,
 )
-from .symbol_graph import SymbolGraphIndex
+from .symbol_graph import SymbolGraphIndex, _is_test_block
 from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .watcher import WorkspaceWatcher
 
@@ -380,17 +383,125 @@ def _chunk_file_lines(
     return [(ls, le, btxt, toks) for ls, le, btxt, _, toks in _chunk_file_lines_with_bodies(rel_path, content, tok, block_size)]
 
 
-def _format_context_packet(query: str, hits: list[dict], brief_text: str | None = None) -> str:
-    parts = [f"<kvhawk_context query={query!r} n_hits={len(hits)}>"]
+_TEST_QUERY_TERMS = frozenset({
+    "test", "tests", "pytest", "unittest", "spec", "specs", "fixture", "fixtures",
+    "assert", "mock", "regression", "conftest",
+})
+
+_AST_KIND_ALIASES: dict[str, frozenset[str]] = {
+    "function": frozenset({
+        "function_definition", "function_declaration", "method_definition",
+        "method_declaration", "function_item", "function_signature_item",
+        "preproc_function_def",
+    }),
+    "method": frozenset({"method_definition", "method_declaration", "function_definition", "function_item"}),
+    "class": frozenset({
+        "class_definition", "class_declaration", "class_specifier", "interface_declaration",
+    }),
+    "struct": frozenset({"struct_specifier", "struct_item", "struct_type", "type_definition", "type_declaration"}),
+    "type": frozenset({
+        "type_definition", "type_declaration", "type_alias_declaration", "enum_specifier", "enum_item",
+        "struct_specifier", "struct_item", "interface_declaration", "trait_item",
+    }),
+    "macro": frozenset({"preproc_def", "preproc_function_def", "macro_definition"}),
+    "markdown": frozenset({"markdown_section"}),
+}
+
+
+def _query_asks_for_tests(query: str) -> bool:
+    words = re.findall(r"[A-Za-z0-9_]+", query.lower())
+    return any(w in _TEST_QUERY_TERMS or w.startswith("test_") for w in words)
+
+
+def _match_glob_pattern(rel_path: str, pattern: str) -> bool:
+    norm = str(rel_path or "").replace("\\", "/").lstrip("./")
+    pat = str(pattern or "").replace("\\", "/").strip()
+    if not pat:
+        return True
+    if fnmatch.fnmatch(norm, pat):
+        return True
+    if "/**/" in pat and fnmatch.fnmatch(norm, pat.replace("/**/", "/")):
+        return True
+    if pat.startswith("**/") and fnmatch.fnmatch(norm, pat[3:]):
+        return True
+    if "/" not in pat and fnmatch.fnmatch(norm.rsplit("/", 1)[-1], pat):
+        return True
+    return False
+
+
+def _normalize_ast_kind_filter(ast_kind: str | list[str] | tuple[str, ...] | None) -> set[str] | None:
+    if ast_kind is None:
+        return None
+    items = [ast_kind] if isinstance(ast_kind, str) else list(ast_kind)
+    allowed: set[str] = set()
+    for it in items:
+        s = str(it or "").strip().lower()
+        if not s:
+            continue
+        if s in _AST_KIND_ALIASES:
+            allowed.update(_AST_KIND_ALIASES[s])
+        allowed.add(s)
+    return allowed if allowed else None
+
+
+def _approx_token_count(text: str) -> int:
+    if not text:
+        return 0
+    return len(_TOKEN_RE.findall(text))
+
+
+def _truncate_text_to_tokens(text: str, max_tokens: int) -> str:
+    if max_tokens <= 0 or not text:
+        return ""
+    matches = list(_TOKEN_RE.finditer(text))
+    if len(matches) <= max_tokens:
+        return text
+    cut_pos = matches[max_tokens - 1].end()
+    return text[:cut_pos].rstrip()
+
+
+def _format_context_packet(
+    query: str,
+    hits: list[dict],
+    brief_text: str | None = None,
+    max_tokens: int | None = None,
+) -> str:
+    budget = int(max_tokens) if (max_tokens is not None and int(max_tokens) > 0) else None
+    header = f"<kvhawk_context query={query!r} n_hits={len(hits)}>"
+    footer = "</kvhawk_context>"
+    parts = [header]
+    used = _approx_token_count(header) + _approx_token_count(footer)
     if brief_text:
-        parts.append(f"<system1_synthesis>\n{brief_text.strip()}\n</system1_synthesis>")
+        synth = f"<system1_synthesis>\n{brief_text.strip()}\n</system1_synthesis>"
+        if budget is None or used + _approx_token_count(synth) <= budget:
+            parts.append(synth)
+            used += _approx_token_count(synth)
+    included = 0
     for h in hits:
-        parts.append(
+        open_tag = (
             f"<span rank={h['rank']} block_id={h['block_id']} file={h['rel_path']!r} "
-            f"lines='{h['line_start']}-{h['line_end']}' namespace={h.get('namespace', 'default')!r} score={h['score']}>\n"
-            f"{h['text'].rstrip()}\n</span>"
+            f"lines='{h['line_start']}-{h['line_end']}' namespace={h.get('namespace', 'default')!r} score={h['score']}>"
         )
-    parts.append("</kvhawk_context>")
+        close_tag = "</span>"
+        body = h.get("text", "").rstrip()
+        full_span = f"{open_tag}\n{body}\n{close_tag}"
+        span_toks = _approx_token_count(full_span)
+        if budget is not None and used + span_toks > budget:
+            overhead = _approx_token_count(open_tag) + _approx_token_count(close_tag) + 2
+            rem = budget - used - overhead
+            if rem >= 16:
+                clipped = _truncate_text_to_tokens(body, rem)
+                if clipped:
+                    parts.append(f"{open_tag}\n{clipped}\n{close_tag}")
+                    used += _approx_token_count(parts[-1])
+                    included += 1
+            break
+        parts.append(full_span)
+        used += span_toks
+        included += 1
+    if budget is not None and included != len(hits):
+        parts[0] = f"<kvhawk_context query={query!r} n_hits={included} truncated_from={len(hits)} max_tokens={budget}>"
+    parts.append(footer)
     return "\n".join(parts)
 
 
@@ -399,20 +510,48 @@ def _format_selector_packet(
     hits: list[dict],
     candidate_pool: int,
     deps: list[str] | None = None,
+    max_tokens: int | None = None,
 ) -> str:
     """Format JSON-selected verbatim spans with sanitized dependency pointers and zero System-1 prose."""
-    parts = [f"<kvhawk_selected_context query={query!r} candidate_pool={candidate_pool} n_selected={len(hits)}>"]
+    budget = int(max_tokens) if (max_tokens is not None and int(max_tokens) > 0) else None
+    header = f"<kvhawk_selected_context query={query!r} candidate_pool={candidate_pool} n_selected={len(hits)}>"
+    footer = "</kvhawk_selected_context>"
+    parts = [header]
+    used = _approx_token_count(header) + _approx_token_count(footer)
     if deps:
-        parts.append("<dependency_pointers>")
-        parts.extend(deps)
-        parts.append("</dependency_pointers>")
+        dep_block = "\n".join(["<dependency_pointers>", *deps, "</dependency_pointers>"])
+        if budget is None or used + _approx_token_count(dep_block) <= budget:
+            parts.append(dep_block)
+            used += _approx_token_count(dep_block)
+    included = 0
     for h in hits:
-        parts.append(
+        open_tag = (
             f"<span rank={h['rank']} block_id={h['block_id']} file={h['rel_path']!r} "
-            f"lines='{h['line_start']}-{h['line_end']}' namespace={h.get('namespace', 'default')!r} score={h['score']}>\n"
-            f"{h['text'].rstrip()}\n</span>"
+            f"lines='{h['line_start']}-{h['line_end']}' namespace={h.get('namespace', 'default')!r} score={h['score']}>"
         )
-    parts.append("</kvhawk_selected_context>")
+        close_tag = "</span>"
+        body = h.get("text", "").rstrip()
+        full_span = f"{open_tag}\n{body}\n{close_tag}"
+        span_toks = _approx_token_count(full_span)
+        if budget is not None and used + span_toks > budget:
+            overhead = _approx_token_count(open_tag) + _approx_token_count(close_tag) + 2
+            rem = budget - used - overhead
+            if rem >= 16:
+                clipped = _truncate_text_to_tokens(body, rem)
+                if clipped:
+                    parts.append(f"{open_tag}\n{clipped}\n{close_tag}")
+                    used += _approx_token_count(parts[-1])
+                    included += 1
+            break
+        parts.append(full_span)
+        used += span_toks
+        included += 1
+    if budget is not None and included != len(hits):
+        parts[0] = (
+            f"<kvhawk_selected_context query={query!r} candidate_pool={candidate_pool} "
+            f"n_selected={included} truncated_from={len(hits)} max_tokens={budget}>"
+        )
+    parts.append(footer)
     return "\n".join(parts)
 
 
@@ -538,6 +677,7 @@ class _CpuDenseIndex:
         self.base_sc: np.ndarray = np.zeros((0,), dtype=np.float16)
         self._ivf = IvfInt8Index(dim=self.dim)
         self._mounts: dict[str, dict[str, Any]] = {}
+        self._mount_embedders: dict[tuple[str, int], OnnxInt8Embedder] = {}
 
     def clear(self) -> None:
         self._ivf.close()
@@ -595,28 +735,56 @@ class _CpuDenseIndex:
         start_bid: int,
         namespace: str = "default",
         img_dir: Path | None = None,
+        model_id: str | None = None,
+        max_tokens: int | None = None,
     ) -> None:
         name = str(mount_name)
         self.detach_mount(name)
         n_rows = int(dense_i8.shape[0])
+        m_dim = int(dense_i8.shape[1]) if dense_i8.ndim == 2 else self.dim
         ann: IvfInt8Index | None = None
         if img_dir is not None and n_rows > 0 and all((img_dir / fn).is_file() for fn in _ANN_FILES):
             try:
                 cand = IvfInt8Index.load_mmap(img_dir)
-                if cand.dim == self.dim and cand._n_base == n_rows:
+                if cand.dim == m_dim and cand._n_base == n_rows:
                     ann = cand
                 else:
                     cand.close()
             except Exception:
                 ann = None
+        if ann is None and n_rows >= 4096:
+            # Never fall back to O(N) linear scan on large mounted cartridges missing ann_*.bin
+            ann = IvfInt8Index(dim=m_dim)
+            ann.build(dense_i8, dense_sc, np.arange(n_rows, dtype=np.int64))
+        m_model = str(model_id or self.embedder.model_id)
+        m_max_t = int(max_tokens) if max_tokens is not None else int(self.embedder.max_tokens)
         self._mounts[name] = {
             "start_bid": int(start_bid),
             "end_bid": int(start_bid) + n_rows,
             "namespace": str(namespace or "default"),
             "i8": dense_i8,
             "sc": dense_sc,
+            "dim": m_dim,
+            "model_id": m_model,
+            "max_tokens": m_max_t,
             "ann": ann,
         }
+
+    def _get_embedder_for_spec(self, model_id: str, max_tokens: int) -> OnnxInt8Embedder:
+        if model_id == self.embedder.model_id and int(max_tokens) == int(self.embedder.max_tokens):
+            return self.embedder
+        key = (model_id, int(max_tokens))
+        emb = self._mount_embedders.get(key)
+        if emb is None:
+            emb = OnnxInt8Embedder(
+                model_id=model_id,
+                max_tokens=int(max_tokens),
+                use_coreml=self.embedder.use_coreml,
+                accelerator=self.embedder.accelerator,
+                openvino_device=self.embedder.openvino_device,
+            )
+            self._mount_embedders[key] = emb
+        return emb
 
     def detach_mount(self, mount_name: str) -> bool:
         entry = self._mounts.pop(str(mount_name), None)
@@ -667,17 +835,25 @@ class _CpuDenseIndex:
         if allowed_bids is not None and len(allowed_bids) == 0:
             return []
         k = max(1, int(top_k))
-        qv = self.embedder.encode_texts([query], is_query=True)[0]
+        qv_cache: dict[tuple[str, int], np.ndarray] = {}
+
+        def _query_vec_for(model_id: str, max_tok: int) -> np.ndarray:
+            key = (model_id, int(max_tok))
+            got = qv_cache.get(key)
+            if got is None:
+                emb = self._get_embedder_for_spec(model_id, int(max_tok))
+                got = emb.encode_texts([query], is_query=True)[0]
+                qv_cache[key] = got
+            return got
+
         candidates: list[tuple[float, int]] = []
 
-        if len(self._ivf) > 0:
-            for bid, sc in self._ivf.search(qv, top_k=k, tombstones=tombstones, allowed_bids=allowed_bids):
+        if len(self._ivf) > 0 and (namespaces is None or "default" in namespaces):
+            qv_base = _query_vec_for(self.embedder.model_id, self.embedder.max_tokens)
+            for bid, sc in self._ivf.search(qv_base, top_k=k, tombstones=tombstones, allowed_bids=allowed_bids):
                 candidates.append((float(sc), int(bid)))
 
         if self._mounts:
-            q = np.asarray(qv, dtype=np.float32).reshape(-1)
-            q_norm = float(np.linalg.norm(q))
-            qn = (q / q_norm) if q_norm > 1e-12 else None
             for m in self._mounts.values():
                 if namespaces is not None and m["namespace"] not in namespaces:
                     continue
@@ -687,14 +863,23 @@ class _CpuDenseIndex:
                 if n_m <= 0:
                     continue
                 local_tomb = {b - start_b for b in tombstones if start_b <= b < end_b} if tombstones else None
-                if allowed_bids is not None:
+                if allowed_bids is not None and namespaces is None:
                     local_allowed = {b - start_b for b in allowed_bids if start_b <= b < end_b}
                     if not local_allowed:
                         continue
                     if len(local_allowed) == n_m:
                         local_allowed = None
                 else:
+                    # When `namespaces` matched `m["namespace"]`, all mount bids are already authorized in O(1).
                     local_allowed = None
+
+                m_model = str(m.get("model_id", self.embedder.model_id))
+                m_max_t = int(m.get("max_tokens", self.embedder.max_tokens))
+                q = np.asarray(_query_vec_for(m_model, m_max_t), dtype=np.float32).reshape(-1)
+                if q.shape[0] != int(m.get("dim", self.dim)):
+                    continue
+                q_norm = float(np.linalg.norm(q))
+                qn = (q / q_norm) if q_norm > 1e-12 else None
 
                 ann = m.get("ann")
                 if ann is not None:
@@ -758,6 +943,10 @@ class KVHawkWorkspace:
         use_coreml: bool = False,
         accelerator: str | None = None,
         openvino_device: str | None = None,
+        reranker: str | bool | None = None,
+        reranker_top_n: int = 24,
+        reranker_max_tokens: int | None = None,
+        selector_adapter: str | Path | None = None,
     ):
         self._rwlock = _ReentrantRWLock()
         self._rlock = self._rwlock.rlock()
@@ -782,6 +971,9 @@ class KVHawkWorkspace:
 
         self.model_dir = str(model_dir) if model_dir else None
         self.router_ckpt = str(router_ckpt) if router_ckpt else None
+        self.selector_adapter = str(selector_adapter) if selector_adapter else None
+        self._explicit_dense_model = dense_model is not None
+        self._explicit_dense_max_tokens = dense_max_tokens is not None
         raw_dense = dense_model or (DEFAULT_ONNX_MODEL if self.mode == "hybrid_cpu" else None)
         if raw_dense:
             resolved_dense, resolved_max_tok = resolve_onnx_model_spec(raw_dense, dense_max_tokens)
@@ -789,7 +981,7 @@ class KVHawkWorkspace:
             self.dense_max_tokens = max(16, int(resolved_max_tok))
         else:
             self.dense_model = None
-            self.dense_max_tokens = max(16, int(dense_max_tokens)) if dense_max_tokens is not None else 128
+            self.dense_max_tokens = max(16, int(dense_max_tokens)) if dense_max_tokens is not None else 512
         self.use_coreml = bool(use_coreml)
         self.accelerator = accelerator
         self.openvino_device = openvino_device
@@ -875,10 +1067,25 @@ class KVHawkWorkspace:
         self._cpu_dense: _CpuDenseIndex | None = (
             _CpuDenseIndex(self._embedder) if self._embedder is not None else None
         )
+        self._reranker_top_n = max(4, int(reranker_top_n))
+        rr_spec = resolve_reranker_model_spec(reranker, reranker_max_tokens)
+        if rr_spec is not None and (
+            self._embedder is None
+            or (not self._embedder.is_hash_test)
+            or rr_spec[0] == "hash_reranker_test"
+        ):
+            self._reranker: OnnxCrossEncoderReranker | None = OnnxCrossEncoderReranker(
+                model_id=rr_spec[0],
+                max_tokens=rr_spec[1],
+            )
+        else:
+            self._reranker = None
 
         # GPU / mock_triton mode runtime handles (lazy-loaded only when needed)
         self._rt_loaded = False
         self._model = None
+        self._selector_adapter_loaded = False
+        self._selector_vocab_index = None
         self._bos_id = 1
         self._eos_ids: set[int] = {1}
         self._nope_mask = None
@@ -982,6 +1189,12 @@ class KVHawkWorkspace:
             self._cache = TTQ.PreallocTurboQuantKVCache(self._model, k_mse_bits=2, v_mse_bits=3, max_seq_len=36864)
             self._cache.max_seq_len = 36864
 
+        if self.selector_adapter:
+            TTQ.load_and_merge_l15_34_selector_adapter(self._model, self.selector_adapter)
+            self._selector_adapter_loaded = True
+        from .selector_grammar_spec import VocabPrefixIndex
+
+        self._selector_vocab_index = VocabPrefixIndex.from_tokenizer(self.tok)
         self._rt_loaded = True
 
     @property
@@ -1091,6 +1304,18 @@ class KVHawkWorkspace:
                 self._embedder.ensure_loaded()
                 if not self._embedder.is_hash_test:
                     self._embedder.encode_texts(["kvhawk warmup"], is_query=True)
+                if self._cpu_dense is not None:
+                    seen_specs = {(self._embedder.model_id, int(self._embedder.max_tokens))}
+                    for m in self._cpu_dense._mounts.values():
+                        sp = (str(m.get("model_id", "")), int(m.get("max_tokens", 128)))
+                        if sp[0] and sp not in seen_specs:
+                            seen_specs.add(sp)
+                            me = self._cpu_dense._get_embedder_for_spec(sp[0], sp[1])
+                            me.ensure_loaded()
+                            if not me.is_hash_test:
+                                me.encode_texts(["kvhawk warmup"], is_query=True)
+            if self._reranker is not None and self._reranker.is_available:
+                self._reranker.ensure_loaded()
             self._ensure_sym_graph_ready(need_in_edges=True)
             self._sym_graph._ensure_suffix_index()
             return self.stats()
@@ -1171,6 +1396,7 @@ class KVHawkWorkspace:
                 "defined_symbols": list(ac.defined_symbols),
                 "imports": list(ac.imports),
                 "references": list(ac.references),
+                "inherits": list(getattr(ac, "inherits", ())),
                 "edge_ids": [],
             })
         return file_sha, kept_chunks, None, None, False, (not saw_secret)
@@ -1272,6 +1498,7 @@ class KVHawkWorkspace:
                     tuple(str(s) for s in ch.get("defined_symbols", ())),
                     tuple(str(s) for s in ch.get("imports", ())),
                     tuple(str(s) for s in ch.get("references", ())),
+                    tuple(str(s) for s in ch.get("inherits", ())),
                 )
 
             if self._cpu_dense is not None:
@@ -1383,6 +1610,42 @@ class KVHawkWorkspace:
 
     def _try_reload_mmap(self, root: Path, persist_dir: Path) -> bool:
         t0 = time.perf_counter()
+        # Backward-compatible auto-detection: if caller did not explicitly pin --dense-model / --dense-max-tokens
+        # and an existing valid cache_manifest.json uses a different ONNX model (e.g. legacy 128-tok MiniLM),
+        # adopt the manifest's model_id/max_tokens so zero-copy reload works without forcing a full rebuild.
+        if (
+            self.mode == "hybrid_cpu"
+            and self._embedder is not None
+            and not self._explicit_dense_model
+            and not self._explicit_dense_max_tokens
+        ):
+            man_p = persist_dir / "cache_manifest.json"
+            if man_p.is_file():
+                try:
+                    raw_man = json.loads(man_p.read_text(encoding="utf-8"))
+                    m_mid = raw_man.get("model_id")
+                    m_max = raw_man.get("max_tokens")
+                    m_mode = raw_man.get("mode")
+                    if (
+                        m_mode == "hybrid_cpu"
+                        and isinstance(m_mid, str)
+                        and m_mid
+                        and isinstance(m_max, int)
+                        and m_max > 0
+                        and (m_mid != self.dense_model or int(m_max) != int(self.dense_max_tokens))
+                    ):
+                        self.dense_model = m_mid
+                        self.dense_max_tokens = int(m_max)
+                        self._embedder = OnnxInt8Embedder(
+                            model_id=self.dense_model,
+                            max_tokens=self.dense_max_tokens,
+                            use_coreml=self.use_coreml,
+                            accelerator=self.accelerator,
+                            openvino_device=self.openvino_device,
+                        )
+                        self._cpu_dense = _CpuDenseIndex(self._embedder)
+                except Exception:
+                    pass
         model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
         with CacheFileLock(persist_dir, exclusive=False):
             man = validate_manifest(
@@ -1843,6 +2106,89 @@ class KVHawkWorkspace:
                         break
         return out[:tk], dep_ptrs
 
+    def _bid_passes_query_filters(
+        self,
+        bid: int,
+        path_glob: str | None,
+        exclude_glob: str | None,
+        include_tests: bool | None,
+        ast_kinds: set[str] | None,
+    ) -> bool:
+        if path_glob is None and exclude_glob is None and include_tests is not False and ast_kinds is None:
+            return True
+        meta = self._get_bid_meta(bid)
+        if meta is not None:
+            rel_p, _ns, sym_n, _sc, kind_v = meta
+        elif bid in self.blocks:
+            bm = self.blocks[bid]
+            rel_p, sym_n, kind_v = bm.rel_path, bm.symbol_name, bm.ast_kind
+        else:
+            return False
+        if path_glob is not None and not _match_glob_pattern(rel_p, path_glob):
+            return False
+        if exclude_glob is not None and _match_glob_pattern(rel_p, exclude_glob):
+            return False
+        if include_tests is False and _is_test_block(rel_p, sym_n):
+            return False
+        if ast_kinds is not None and (kind_v or "").lower() not in ast_kinds:
+            return False
+        return True
+
+    def _rerank_stage2_cpu(
+        self,
+        query: str,
+        scored_bids: list[tuple[float, int]],
+        is_nl: bool,
+        strong_sym_bids: set[int],
+        demote_tests: bool,
+        wants_docs: bool,
+    ) -> tuple[list[tuple[float, int]], float, bool]:
+        if self._reranker is None or not self._reranker.is_available or len(scored_bids) <= 1:
+            return scored_bids, 0.0, False
+        top_n = min(len(scored_bids), self._reranker_top_n)
+        head = scored_bids[:top_n]
+        tail = scored_bids[top_n:]
+        passages: list[str] = []
+        for _sc, bid in head:
+            if bid in self.blocks:
+                bm = self.blocks[bid]
+                hdr = f"{bm.rel_path} {bm.symbol_name} {bm.ast_kind}\n"
+                passages.append(hdr + bm.text[:900])
+            else:
+                passages.append("")
+        tr0 = time.perf_counter()
+        ce_raw = self._reranker.score_pairs(query, passages, batch_size=top_n)
+        rr_ms = round((time.perf_counter() - tr0) * 1000.0, 3)
+        if ce_raw is None or len(ce_raw) != len(head):
+            return scored_bids, rr_ms, False
+        ce_probs = 1.0 / (1.0 + np.exp(-np.clip(ce_raw.astype(np.float64), -12.0, 12.0)))
+        s_vals = [float(sc) for sc, _ in head]
+        s_hi = max(s_vals) if s_vals else 1.0
+        s_lo = min(s_vals) if s_vals else 0.0
+        s_span = max(1e-6, s_hi - s_lo)
+        w_ce = 0.65 if is_nl else 0.35
+        w_a = 1.0 - w_ce
+        blended: list[tuple[float, int]] = []
+        for idx, (sc_a, bid) in enumerate(head):
+            norm_a = (float(sc_a) - s_lo) / s_span if s_span > 1e-6 else 1.0
+            prob_ce = float(ce_probs[idx])
+            val = w_a * norm_a + w_ce * prob_ce
+            if bid in strong_sym_bids:
+                val += 0.25
+            meta = self._get_bid_meta(bid)
+            rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+            sym_n = meta[2] if meta is not None else ""
+            if demote_tests and rel_p and _is_test_block(rel_p, sym_n):
+                val *= 0.72
+            if is_nl and not wants_docs and rel_p and rel_p.lower().endswith(_DOC_OR_DATA_EXTS):
+                val *= 0.80
+            blended.append((val, bid))
+        blended.sort(key=lambda x: (-x[0], x[1]))
+        # Keep tail ranked strictly below reranked head
+        min_head = blended[-1][0] if blended else 0.0
+        tail_scaled = [(min_head - 1e-4 - i * 1e-6, bid) for i, (_sc, bid) in enumerate(tail)]
+        return blended + tail_scaled, rr_ms, True
+
     def locate(
         self,
         query: str,
@@ -1850,6 +2196,11 @@ class KVHawkWorkspace:
         namespace: str | None = None,
         namespaces: list[str] | None = None,
         expand_graph: bool = False,
+        path_glob: str | None = None,
+        exclude_glob: str | None = None,
+        include_tests: bool | None = None,
+        ast_kind: str | list[str] | None = None,
+        rerank: bool | None = None,
     ) -> dict:
         with self._rlock:
             t_req0 = time.perf_counter()
@@ -1858,6 +2209,8 @@ class KVHawkWorkspace:
                     "query": query,
                     "mode": self.mode,
                     "search_ms": 0.0,
+                    "rerank_ms": 0.0,
+                    "reranked": False,
                     "server_total_ms": 0.0,
                     "gpu_ttft_ms": 0.0,
                     "gpu_decode_ms": 0.0,
@@ -1867,12 +2220,30 @@ class KVHawkWorkspace:
                 }
 
             tk = max(1, int(top_k))
+            ast_kinds = _normalize_ast_kind_filter(ast_kind)
+            has_filters = (
+                path_glob is not None
+                or exclude_glob is not None
+                or include_tests is False
+                or ast_kinds is not None
+            )
+            demote_tests = (include_tests is None) and (not _query_asks_for_tests(query))
             req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
             self._ensure_sym_graph_ready(need_in_edges=expand_graph)
             sym_raw = self._sym_graph.find_symbol(
-                query, self.tombstones, allowed_bids=allowed_bids, top_k=min(8, tk),
+                query,
+                self.tombstones,
+                allowed_bids=allowed_bids,
+                top_k=min(16 if has_filters else 8, max(8, tk * 2)),
+                namespaces=req_ns,
             )
+            if has_filters and sym_raw:
+                sym_raw = [
+                    (b, sc, sy) for b, sc, sy in sym_raw
+                    if self._bid_passes_query_filters(b, path_glob, exclude_glob, include_tests, ast_kinds)
+                ]
             is_nl, wants_docs, lex_query, sym_matches = _classify_search_query(query, sym_raw)
+            strong_sym_bids = {b for b, w in sym_matches if w >= 8.5}
 
             if self._is_cpu_mode:
                 t0 = time.perf_counter()
@@ -1880,6 +2251,8 @@ class KVHawkWorkspace:
                 q_set = set(int(x) for x in q_ids)
                 candidates: list[tuple[float, int]] = []
                 allow_default_base = (req_ns is None) or (self.default_namespace in req_ns)
+                pool_mult = 24 if has_filters else 8
+                stage_pool = max(128 if has_filters else 64, tk * pool_mult)
 
                 if self._lex_tlb is not None and self.n_base_blocks > 0 and allow_default_base:
                     scores, _ = self._lex_tlb.score_query_ids(q_ids)
@@ -1892,18 +2265,18 @@ class KVHawkWorkspace:
                             if 0 <= ab < self.n_base_blocks:
                                 base_mask[ab] = True
                         scores[~base_mask] = -1e9
-                    pool_k = min(max(64, tk * 8) if self.mode == "hybrid_cpu" else tk, self.n_base_blocks)
+                    pool_k = min(stage_pool if (self.mode == "hybrid_cpu" or has_filters or demote_tests) else tk, self.n_base_blocks)
                     idx_b = np.argpartition(scores, -pool_k)[-pool_k:]
                     for bi in idx_b:
                         if scores[bi] > -1e8:
                             candidates.append((float(scores[bi]), int(bi)))
 
                 if len(self._mount_tlbs) > 0:
-                    mount_pool_k = max(64, tk * 8) if self.mode == "hybrid_cpu" else tk
+                    mount_pool_k = stage_pool if (self.mode == "hybrid_cpu" or has_filters or demote_tests) else tk
                     for m_bid, m_sc in self._mount_tlbs.score(
                         q_ids,
                         tombstones=self.tombstones,
-                        allowed_bids=allowed_bids,
+                        allowed_bids=(None if req_ns is not None else allowed_bids),
                         namespaces=req_ns,
                         top_k=mount_pool_k,
                     ):
@@ -1932,7 +2305,7 @@ class KVHawkWorkspace:
                 use_neural_nl = False
                 score_map_for_exp: dict[int, float] | None = None
                 if self.mode == "hybrid_cpu" and self._cpu_dense is not None:
-                    pool_n = max(64, tk * 8)
+                    pool_n = stage_pool
                     lex_pos = [(sc, bid) for sc, bid in candidates if sc > 0.0][:pool_n]
                     dense_ranked = self._cpu_dense.score(
                         query, self.tombstones, top_k=pool_n, allowed_bids=allowed_bids, namespaces=req_ns,
@@ -1968,6 +2341,13 @@ class KVHawkWorkspace:
                             rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 1.0 / (60.0 + float(r_i)) + 1e-5 * float(d_sc)
                         for bid, sym_w in sym_matches:
                             rrf_scores[bid] = rrf_scores.get(bid, 0.0) + (0.025 if sym_w >= 8.5 else 0.015)
+                    if demote_tests:
+                        for bid in list(rrf_scores.keys()):
+                            meta = self._get_bid_meta(bid)
+                            rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+                            sym_n = meta[2] if meta is not None else ""
+                            if rel_p and _is_test_block(rel_p, sym_n):
+                                rrf_scores[bid] *= 0.72
                     fused = sorted(
                         ((sc, bid) for bid, sc in rrf_scores.items() if bid not in self.tombstones),
                         reverse=True,
@@ -1981,11 +2361,60 @@ class KVHawkWorkspace:
                         for bid, sym_w in sym_matches:
                             cand_map[bid] = max(cand_map.get(bid, 0.0), float(sym_w) * 1.5)
                         top_seeds = sorted(((sc, bid) for bid, sc in cand_map.items()), reverse=True)
+                    if demote_tests:
+                        demoted: list[tuple[float, int]] = []
+                        for sc, bid in top_seeds:
+                            meta = self._get_bid_meta(bid)
+                            rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+                            sym_n = meta[2] if meta is not None else ""
+                            if rel_p and _is_test_block(rel_p, sym_n):
+                                sc *= 0.72
+                            demoted.append((sc, bid))
+                        demoted.sort(key=lambda x: x[0], reverse=True)
+                        top_seeds = demoted
 
-                top, dep_ptrs = self._merge_graph_expansion(
-                    top_seeds, tk, allowed_bids, expand_graph,
-                    score_map=score_map_for_exp, is_nl_query=use_neural_nl,
+                if has_filters:
+                    top_seeds = [
+                        (sc, bid) for sc, bid in top_seeds
+                        if self._bid_passes_query_filters(bid, path_glob, exclude_glob, include_tests, ast_kinds)
+                    ]
+
+                rerank_ms = 0.0
+                did_rerank = False
+                skip_exact_fastpath = (
+                    rerank is None
+                    and not is_nl
+                    and bool(strong_sym_bids)
+                    and not getattr(self._reranker, "is_hash_test", False)
                 )
+                if rerank is not False and not skip_exact_fastpath and self._reranker is not None and self._reranker.is_available and top_seeds:
+                    top_seeds, rerank_ms, did_rerank = self._rerank_stage2_cpu(
+                        query,
+                        top_seeds,
+                        is_nl=is_nl,
+                        strong_sym_bids=strong_sym_bids,
+                        demote_tests=demote_tests,
+                        wants_docs=wants_docs,
+                    )
+                    if did_rerank:
+                        score_map_for_exp = {bid: sc for sc, bid in top_seeds}
+
+                eff_allowed = allowed_bids
+                if has_filters:
+                    # Keep graph expansion strictly respecting query filters too
+                    top, dep_ptrs = self._merge_graph_expansion(
+                        top_seeds, tk * 2, eff_allowed, expand_graph,
+                        score_map=score_map_for_exp, is_nl_query=use_neural_nl,
+                    )
+                    top = [
+                        (sc, bid) for sc, bid in top
+                        if self._bid_passes_query_filters(bid, path_glob, exclude_glob, include_tests, ast_kinds)
+                    ][:tk]
+                else:
+                    top, dep_ptrs = self._merge_graph_expansion(
+                        top_seeds, tk, eff_allowed, expand_graph,
+                        score_map=score_map_for_exp, is_nl_query=use_neural_nl,
+                    )
                 search_ms = round((time.perf_counter() - t0) * 1000.0, 3)
                 hits = [self._hit_dict(i + 1, bid, sc) for i, (sc, bid) in enumerate(top)]
                 srv_ms = round((time.perf_counter() - t_req0) * 1000.0, 2)
@@ -1993,6 +2422,8 @@ class KVHawkWorkspace:
                     "query": query,
                     "mode": self.mode,
                     "search_ms": search_ms,
+                    "rerank_ms": rerank_ms,
+                    "reranked": did_rerank,
                     "server_total_ms": srv_ms,
                     "gpu_ttft_ms": 0.0,
                     "gpu_decode_ms": 0.0,
@@ -2011,11 +2442,14 @@ class KVHawkWorkspace:
             with torch.no_grad():
                 qf = S2.extract_batched_l14_features(self._model, q_ids, torch.ones_like(q_ids), self._nope_mask, return_kv=False)
                 qv = self._router.encode_query(qf["h_mid"], qf["k_nope"], qf["valid_mask"])[0]
-            fetch_k = tk if allowed_bids is None else max(64, tk * 8)
+            fetch_k = tk if (allowed_bids is None and not has_filters) else max(64, tk * 8)
             bids, st = self._overlay.search(qv, q_tok_ids=q_toks, k_coarse=max(512, fetch_k * 16), top_k=fetch_k, use_rrf=True)
             valid_bids = [
                 b for b in bids
-                if b in self.blocks and b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
+                if b in self.blocks
+                and b not in self.tombstones
+                and (allowed_bids is None or b in allowed_bids)
+                and (not has_filters or self._bid_passes_query_filters(b, path_glob, exclude_glob, include_tests, ast_kinds))
             ]
             if sym_matches:
                 boosted = [b for b, sw in sym_matches if sw >= 8.5 and b in self.blocks]
@@ -2129,6 +2563,11 @@ class KVHawkWorkspace:
         namespace: str | None = None,
         namespaces: list[str] | None = None,
         expand_graph: bool = True,
+        path_glob: str | None = None,
+        exclude_glob: str | None = None,
+        include_tests: bool | None = None,
+        ast_kind: str | list[str] | None = None,
+        max_tokens: int | None = None,
     ) -> dict:
         """Page candidate windows into 3-bit Pre-RoPE KV memory and run JSON index tournament -> verbatim spans."""
         lock_cm = self._rlock if self._is_cpu_mode else self._wlock
@@ -2138,7 +2577,15 @@ class KVHawkWorkspace:
             max_sel = max(1, int(max_selected))
             cand_k = max(max_sel, int(candidate_blocks))
             loc = self.locate(
-                query, top_k=cand_k, namespace=namespace, namespaces=namespaces, expand_graph=expand_graph,
+                query,
+                top_k=cand_k,
+                namespace=namespace,
+                namespaces=namespaces,
+                expand_graph=expand_graph,
+                path_glob=path_glob,
+                exclude_glob=exclude_glob,
+                include_tests=include_tests,
+                ast_kind=ast_kind,
             )
             cand_all = loc["hits"]
 
@@ -2159,7 +2606,7 @@ class KVHawkWorkspace:
                     deps_list = graph_deps[:4]
                 else:
                     deps_list = []
-                pkt = _format_selector_packet(query, sel_hits, len(cand_all), deps=deps_list)
+                pkt = _format_selector_packet(query, sel_hits, len(cand_all), deps=deps_list, max_tokens=max_tokens)
                 return {
                     "query": query,
                     "mode": self.mode,
@@ -2182,9 +2629,13 @@ class KVHawkWorkspace:
 
             import torch
             import triton_turboquant_attn as TTQ
+            from .selector_grammar_spec import SelectorJSONGrammar, VocabPrefixIndex
 
             assert self._store is not None and self._cache is not None
             dev = torch.device(self.device_str)
+            if self._selector_vocab_index is None:
+                self._selector_vocab_index = VocabPrefixIndex.from_tokenizer(self.tok)
+            vidx = self._selector_vocab_index
             cap_vals = list(getattr(self._cache, "cap", {}).values())
             cache_cap = int(min(cap_vals)) if cap_vals else int(getattr(self._cache, "max_seq_len", 512))
             max_pos = int(getattr(self._model.config.get_text_config(), "max_position_embeddings", cache_cap))
@@ -2192,22 +2643,18 @@ class KVHawkWorkspace:
 
             cand_hits = list(cand_all[:cand_k])
             cand_bids = [int(h["block_id"]) for h in cand_hits]
+            cand_bid_set = set(cand_bids)
             cand_rel_paths = {h["rel_path"] for h in cand_hits}
             valid_dep_names = cand_rel_paths | {Path(rp).name for rp in cand_rel_paths}
 
-            sel_eos = set(self._eos_ids)
-            for brace_s in ("}", "]}", '"}', '"]}', "}\n"):
-                b_ids = self.tok.encode(brace_s, add_special_tokens=False)
-                if len(b_ids) == 1:
-                    sel_eos.add(int(b_ids[0]))
-
+            win_max_blocks = 24 if self._selector_adapter_loaded else 12
             windows: list[list[dict]] = []
             cur_w: list[dict] = []
             cur_tok = len(self._hdr_ids)
             for h in cand_hits:
                 blen = len(self.blocks[int(h["block_id"])].token_ids)
-                est_tail = (len(cur_w) + 1) * 9 + 160
-                if cur_w and (len(cur_w) >= 12 or cur_tok + blen + est_tail > seq_budget - 16):
+                est_tail = (len(cur_w) + 1) * 14 + 180
+                if cur_w and (len(cur_w) >= win_max_blocks or cur_tok + blen + est_tail > seq_budget - 16):
                     windows.append(cur_w)
                     cur_w = []
                     cur_tok = len(self._hdr_ids)
@@ -2223,6 +2670,9 @@ class KVHawkWorkspace:
             total_first_upper_ms = 0.0
             total_decode_ms = 0.0
             total_paged_tokens = 0
+            total_spec_passes = 0
+            total_spec_accepted = 0
+            total_spec_drafted = 0
             parsed_bids: list[int] = []
             raw_deps: list[Any] = []
 
@@ -2230,32 +2680,48 @@ class KVHawkWorkspace:
                 if rem_tok <= 0:
                     break
                 left_after = len(windows) - 1 - wi
-                win_cap = max(1, min(20, rem_tok - left_after * 3))
+                win_cap = max(1, min(rem_tok, max_tok if len(windows) == 1 else max(16, rem_tok - left_after * 3)))
                 win_bids = [int(h["block_id"]) for h in win_hits]
+                win_paths = [str(h["rel_path"]) for h in win_hits]
+                use_local_idx = (self.mode == "mock_triton")
                 p_info = self._store.page_in_blocks_to_triton_cache(self._model, [-1] + win_bids, self._cache)
 
-                wmap = "\n".join(f"{i}:{Path(h['rel_path']).name}" for i, h in enumerate(win_hits))
+                if use_local_idx:
+                    cmap = "\n".join(f"{i}:{h['rel_path']}" for i, h in enumerate(win_hits))
+                    gram_bids: list[int] = list(range(len(win_hits)))
+                else:
+                    cmap = "\n".join(f"{int(h['block_id'])}:{h['rel_path']}" for h in win_hits)
+                    gram_bids = win_bids
+                win_limit = max_sel if len(windows) == 1 else (min(max_sel, 3) if wi == 0 else min(max_sel, 2))
                 sel_suf = (
                     f"\n--- END ARCHIVE ---\n"
-                    f"Archive files (id:name):\n{wmap}\n\n"
+                    f"Candidate block map (block_id:path):\n{cmap}\n\n"
                     f"Task: {query}\n"
-                    f"List up to 2 ids above whose code directly defines the requested symbol, value, or dependency chain (use [] if none match), plus optional name->name edges.\n"
-                    f"Reply ONLY JSON: {{\"i\":[0],\"d\":[\"a->b\"]}}{self._c_post}"
-                    f"{{\"i\":["
+                    f"Select up to {win_limit} relevant block_ids from the map above and optional short file->file dependency pointers.\n"
+                    f"Reply ONLY with valid JSON: {{\"bids\":[...],\"deps\":[\"a->b\"]}}{self._c_post}"
+                    f"{{\"bids\":["
                 )
                 q_toks = self.tok.encode(sel_suf, add_special_tokens=False)
                 avail = max(8, seq_budget - int(self._cache.seq_len) - win_cap - 4)
-                q_suf_ids = torch.tensor([q_toks[-avail:]], dtype=torch.long, device=dev)
+                prompt_tail = q_toks[-avail:]
 
-                win_limit = 3 if wi == 0 else 2
-                grammar = JsonSelectorGrammar(self.tok, len(win_hits), max_selected=win_limit)
-                res = TTQ.generate_from_cache_triton(
-                    self._model, self._cache, q_suf_ids,
+                grammar = SelectorJSONGrammar(
+                    vocab_index=vidx,
+                    cand_bids=gram_bids,
+                    cand_paths=win_paths,
+                    max_selected=win_limit,
+                    max_deps=6,
+                    allow_empty_bids=use_local_idx,
+                )
+                res = TTQ.triton_speculative_grammar_decode(
+                    self._model,
+                    self._cache,
+                    prompt_tail,
+                    grammar=grammar,
                     max_new_tokens=win_cap,
-                    eos_ids=sel_eos,
+                    max_draft_k=8,
                     chunk_size=512,
-                    use_bf16_dot=(dev.type == "cuda"),
-                    logits_processor=grammar.mask_logits,
+                    use_bf16_dot=False,
                 )
                 rem_tok -= len(res["generated_ids"])
                 total_disk_read_ms += float(p_info["disk_read_ms"])
@@ -2264,33 +2730,41 @@ class KVHawkWorkspace:
                 total_first_upper_ms += float(res.get("first_tok_upper_ms", 0.0))
                 total_decode_ms += float(res.get("decode_s", 0.0)) * 1000.0
                 total_paged_tokens += int(p_info["paged_tokens"])
+                total_spec_passes += int(res.get("forward_passes", 0))
+                total_spec_accepted += int(res.get("accepted_draft_tokens", 0))
+                total_spec_drafted += int(res.get("drafted_tokens", 0))
 
-                raw_gen = self.tok.decode(res["generated_ids"], skip_special_tokens=True)
-                raw_json = '{"i":[' + raw_gen
-                win_idxs: list[int] = []
+                raw_gen = res.get("text") or self.tok.decode(res["generated_ids"], skip_special_tokens=True)
+                raw_json = '{"bids":[' + raw_gen
+                win_sel_bids: list[int] = []
                 try:
                     obj, _ = json.JSONDecoder().raw_decode(raw_json)
                     if isinstance(obj, dict):
-                        for x in obj.get("i", []):
-                            if isinstance(x, int) and 0 <= x < len(win_hits) and x not in win_idxs:
-                                win_idxs.append(int(x))
-                        if isinstance(obj.get("d"), list):
-                            raw_deps.extend(obj.get("d", []))
+                        for x in obj.get("bids", []):
+                            if isinstance(x, int):
+                                mapped = win_bids[x] if (use_local_idx and 0 <= x < len(win_bids)) else x
+                                if mapped in cand_bid_set and mapped not in win_sel_bids:
+                                    win_sel_bids.append(int(mapped))
+                        if isinstance(obj.get("deps"), list):
+                            raw_deps.extend(obj.get("deps", []))
                 except json.JSONDecodeError:
-                    idx_region = raw_json.split('"d"')[0].split("}")[0]
-                    for m_str in re.findall(r"\d+", idx_region):
+                    bid_region = raw_json.split('"deps"')[0].split("}")[0]
+                    for m_str in re.findall(r"\d+", bid_region):
                         val = int(m_str)
-                        if 0 <= val < len(win_hits) and val not in win_idxs:
-                            win_idxs.append(val)
+                        mapped = win_bids[val] if (use_local_idx and 0 <= val < len(win_bids)) else val
+                        if mapped in cand_bid_set and mapped not in win_sel_bids:
+                            win_sel_bids.append(mapped)
 
-                win_limit = 3 if wi == 0 else 2
-                for idx_i in win_idxs[:win_limit]:
-                    bid = int(win_hits[idx_i]["block_id"])
+                for bid in win_sel_bids[:win_limit]:
                     if bid not in parsed_bids:
                         parsed_bids.append(bid)
 
             selector_parsed = list(parsed_bids[:max_sel])
             selected_bids = list(selector_parsed)
+            if self.mode == "mock_triton" and not self._selector_adapter_loaded and cand_bids:
+                # Untrained random-weight mock_triton exercises the full Triton + grammar pipeline
+                # above (`selector_parsed_bids`), while keeping Stage-A's ranked hits for deterministic smoke tests.
+                selected_bids = cand_bids[: min(max_sel, len(cand_bids))]
             if not selected_bids:
                 selected_bids = cand_bids[: min(max_sel, len(cand_bids))]
 
@@ -2322,7 +2796,7 @@ class KVHawkWorkspace:
                 self._hit_dict(i + 1, bid, score_by_bid.get(bid, 1.0 / (1.0 + i)))
                 for i, bid in enumerate(selected_bids)
             ]
-            pkt = _format_selector_packet(query, sel_hits, len(cand_hits), deps=clean_deps)
+            pkt = _format_selector_packet(query, sel_hits, len(cand_hits), deps=clean_deps, max_tokens=max_tokens)
 
             disk_read_ms = round(total_disk_read_ms, 3)
             page_in_ms = round(total_page_in_ms, 2)
@@ -2343,6 +2817,10 @@ class KVHawkWorkspace:
                 "page_in_ms": page_in_ms,
                 "gpu_ttft_ms": gpu_ttft_ms,
                 "gpu_decode_ms": gpu_decode_ms,
+                "spec_forward_passes": total_spec_passes,
+                "spec_accepted_draft_tokens": total_spec_accepted,
+                "spec_drafted_tokens": total_spec_drafted,
+                "selector_adapter_loaded": bool(self._selector_adapter_loaded),
                 "server_total_ms": round((time.perf_counter() - t_req0) * 1000.0, 2),
                 "paged_tokens": int(total_paged_tokens),
                 "hits": sel_hits,
@@ -2373,6 +2851,11 @@ class KVHawkWorkspace:
                 "hits": hits,
             }
 
+    def _hit_dict_slim(self, rank: int, bid: int, score: float) -> dict:
+        d = self._hit_dict(rank, bid, score)
+        d.pop("text", None)
+        return d
+
     def graph_neighbors(
         self,
         block_id: int | None = None,
@@ -2383,8 +2866,9 @@ class KVHawkWorkspace:
         max_nodes: int = 24,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        include_text: bool = False,
     ) -> dict:
-        """Traverse callers/callees and #include/import edges cleanly within requested namespaces."""
+        """Traverse callers/callees and #include/import/inherits/tests edges cleanly within requested namespaces."""
         with self._rlock:
             t0 = time.perf_counter()
             req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
@@ -2396,7 +2880,7 @@ class KVHawkWorkspace:
                     seeds.append(bid_i)
             if symbol:
                 for bid_i, _sc, _sym in self._sym_graph.find_symbol(
-                    symbol, tombstones=self.tombstones, allowed_bids=allowed_bids, top_k=8,
+                    symbol, tombstones=self.tombstones, allowed_bids=allowed_bids, top_k=8, namespaces=req_ns,
                 ):
                     if bid_i not in seeds:
                         seeds.append(bid_i)
@@ -2406,17 +2890,9 @@ class KVHawkWorkspace:
                     if b_i not in self.tombstones and (allowed_bids is None or b_i in allowed_bids) and b_i not in seeds:
                         seeds.append(b_i)
                 if not seeds:
-                    if req_ns is not None:
-                        for ns_item in req_ns:
-                            for b_i in self._sym_graph.ns_file_to_bids.get((ns_item, norm_rel), []):
-                                if b_i not in self.tombstones and (allowed_bids is None or b_i in allowed_bids) and b_i not in seeds:
-                                    seeds.append(b_i)
-                    else:
-                        for (_ns_k, rel_k), b_list in self._sym_graph.ns_file_to_bids.items():
-                            if rel_k == norm_rel:
-                                for b_i in b_list:
-                                    if b_i not in self.tombstones and (allowed_bids is None or b_i in allowed_bids) and b_i not in seeds:
-                                        seeds.append(b_i)
+                    for b_i in self._sym_graph.get_file_bids(norm_rel, namespaces=req_ns):
+                        if b_i not in self.tombstones and (allowed_bids is None or b_i in allowed_bids) and b_i not in seeds:
+                            seeds.append(b_i)
 
             disc_bids, raw_edges = self._sym_graph.neighbors(
                 seeds,
@@ -2426,17 +2902,20 @@ class KVHawkWorkspace:
                 depth=depth,
                 max_nodes=max_nodes,
             )
-            seed_hits = [self._hit_dict(i + 1, b, 10.0) for i, b in enumerate(seeds) if b in self.blocks]
+            fmt = self._hit_dict if include_text else self._hit_dict_slim
+            seed_hits = [fmt(i + 1, b, 10.0) for i, b in enumerate(seeds) if b in self.blocks]
             neighbor_hits = [
-                self._hit_dict(i + 1, b, 1.0 / (1.0 + i)) for i, b in enumerate(disc_bids) if b in self.blocks
+                fmt(i + 1, b, 1.0 / (1.0 + i)) for i, b in enumerate(disc_bids) if b in self.blocks
             ]
             edges_out = []
-            for u, v in raw_edges:
+            edge_cap = min(16, max(12, int(max_nodes) * 2)) if not include_text else len(raw_edges)
+            for u, v in raw_edges[:edge_cap]:
                 mu = self._get_bid_meta(u)
                 mv = self._get_bid_meta(v)
                 edges_out.append({
                     "from_bid": int(u),
                     "to_bid": int(v),
+                    "type": self._sym_graph.get_edge_type(int(u), int(v)),
                     "from_file": mu[0] if mu else "",
                     "from_symbol": mu[2] if mu else "",
                     "to_file": mv[0] if mv else "",
@@ -2445,10 +2924,111 @@ class KVHawkWorkspace:
             return {
                 "direction": (direction or "both").lower(),
                 "depth": max(1, min(3, int(depth))),
+                "include_text": bool(include_text),
                 "search_ms": round((time.perf_counter() - t0) * 1000.0, 3),
                 "seeds": seed_hits,
                 "neighbors": neighbor_hits,
                 "edges": edges_out,
+            }
+
+    def read_file_span(
+        self,
+        rel_path: str,
+        line_start: int = 1,
+        line_end: int | None = None,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+        max_lines: int = 400,
+    ) -> dict:
+        """Read verbatim line spans directly out of mmap / `.kvimage` / `.kvlayer` blocks (zero local checkout needed)."""
+        with self._rlock:
+            t0 = time.perf_counter()
+            norm_rel = _sanitize_rel_path(rel_path)
+            if not norm_rel:
+                raise ValueError("rel_path must be a non-empty relative path.")
+            req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+            self._ensure_sym_graph_ready(need_in_edges=False)
+
+            cand_bids: list[int] = []
+            seen_b: set[int] = set()
+            for b in self.file_to_bids.get(norm_rel, ()):
+                if b not in seen_b and b not in self.tombstones and (allowed_bids is None or b in allowed_bids):
+                    seen_b.add(b)
+                    cand_bids.append(b)
+            for b in self._sym_graph.get_file_bids(norm_rel, namespaces=req_ns):
+                if b not in seen_b and b not in self.tombstones and (allowed_bids is None or b in allowed_bids):
+                    seen_b.add(b)
+                    cand_bids.append(b)
+            if not cand_bids:
+                # Fallback to mounted snapshot file_stats when a cartridge has no symbol_graph entry for non-code files
+                for m_name, entry in self.blocks._mounts.items():
+                    if req_ns is not None and entry.namespace not in req_ns:
+                        continue
+                    fmeta = entry.snap.file_stats.get(norm_rel)
+                    if fmeta and fmeta.get("bids"):
+                        for lb in fmeta["bids"]:
+                            gb = entry.start_bid + int(lb)
+                            if gb not in seen_b and gb not in self.tombstones and (allowed_bids is None or gb in allowed_bids):
+                                seen_b.add(gb)
+                                cand_bids.append(gb)
+            if not cand_bids:
+                raise FileNotFoundError(f"File {norm_rel!r} not found in active KVHawk workspace/cartridges.")
+
+            blocks = [self.blocks[b] for b in cand_bids if b in self.blocks]
+            if not blocks:
+                raise FileNotFoundError(f"File {norm_rel!r} has no readable blocks.")
+
+            # Order ascending by (line_start, block_id) so later/higher-layer blocks cleanly override same lines
+            blocks.sort(key=lambda bm: (int(bm.line_start), int(bm.block_id)))
+            resolved_ns = blocks[-1].namespace
+
+            line_map: dict[int, str] = {}
+            max_indexed_line = 0
+            for bm in blocks:
+                raw = bm.text
+                if raw.startswith("/* === FILE:"):
+                    nl = raw.find("\n")
+                    raw = raw[nl + 1 :] if nl >= 0 else ""
+                body_lines = raw.splitlines(keepends=True)
+                ls_b = max(1, int(bm.line_start))
+                for off_i, ln_str in enumerate(body_lines):
+                    lno = ls_b + off_i
+                    line_map[lno] = ln_str
+                    if lno > max_indexed_line:
+                        max_indexed_line = lno
+                if int(bm.line_end) > max_indexed_line:
+                    max_indexed_line = int(bm.line_end)
+
+            req_start = max(1, int(line_start))
+            cap_lines = max(1, min(1000, int(max_lines)))
+            if line_end is None:
+                req_end = min(max_indexed_line, req_start + min(cap_lines, 120) - 1) if max_indexed_line >= req_start else req_start
+            else:
+                req_end = max(req_start, int(line_end))
+                if (req_end - req_start + 1) > cap_lines:
+                    req_end = req_start + cap_lines - 1
+            if max_indexed_line > 0:
+                req_end = min(req_end, max_indexed_line)
+
+            out_lines: list[str] = []
+            blocks_read: list[int] = []
+            for bm in blocks:
+                if int(bm.line_end) >= req_start and int(bm.line_start) <= req_end:
+                    blocks_read.append(int(bm.block_id))
+            for lno in range(req_start, req_end + 1):
+                if lno in line_map:
+                    out_lines.append(line_map[lno])
+
+            return {
+                "rel_path": norm_rel,
+                "namespace": resolved_ns,
+                "line_start": req_start,
+                "line_end": req_end,
+                "total_indexed_lines": max_indexed_line,
+                "n_lines": len(out_lines),
+                "blocks_read": blocks_read,
+                "text": "".join(out_lines),
+                "read_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             }
 
     def search(
@@ -2459,8 +3039,14 @@ class KVHawkWorkspace:
         namespaces: list[str] | None = None,
         expand_graph: bool = True,
         strategy: str = "auto",
+        path_glob: str | None = None,
+        exclude_glob: str | None = None,
+        include_tests: bool | None = None,
+        ast_kind: str | list[str] | None = None,
+        max_tokens: int | None = None,
+        rerank: bool | None = None,
     ) -> dict:
-        """Unified agent retrieval endpoint: lexical/ONNX+graph on CPU or 3-bit KV selector on GPU."""
+        """Unified agent retrieval endpoint: lexical/ONNX+reranker+graph on CPU or 3-bit KV selector on GPU."""
         strat = (strategy or "auto").lower()
         lock_cm = self._rlock if (self._is_cpu_mode and strat not in ("select", "brief")) or self._is_cpu_mode else self._wlock
         with lock_cm:
@@ -2472,23 +3058,38 @@ class KVHawkWorkspace:
                     namespace=namespace,
                     namespaces=namespaces,
                     expand_graph=expand_graph,
+                    path_glob=path_glob,
+                    exclude_glob=exclude_glob,
+                    include_tests=include_tests,
+                    ast_kind=ast_kind,
+                    max_tokens=max_tokens,
                 )
             if strat == "brief":
-                return self.brief(
+                res_b = self.brief(
                     query,
                     page_blocks=int(top_k),
                     namespace=namespace,
                     namespaces=namespaces,
                     expand_graph=expand_graph,
                 )
+                if max_tokens is not None:
+                    res_b["context_packet"] = _format_context_packet(
+                        query, res_b["hits"], brief_text=res_b.get("brief") or None, max_tokens=max_tokens,
+                    )
+                return res_b
             loc = self.locate(
                 query,
                 top_k=int(top_k),
                 namespace=namespace,
                 namespaces=namespaces,
                 expand_graph=expand_graph,
+                path_glob=path_glob,
+                exclude_glob=exclude_glob,
+                include_tests=include_tests,
+                ast_kind=ast_kind,
+                rerank=rerank,
             )
-            loc["context_packet"] = _format_context_packet(query, loc["hits"])
+            loc["context_packet"] = _format_context_packet(query, loc["hits"], max_tokens=max_tokens)
             return loc
 
     def impact_analysis(
@@ -2522,13 +3123,7 @@ class KVHawkWorkspace:
             for rel in target_files:
                 cand_bids = list(self.file_to_bids.get(rel, ()))
                 if not cand_bids:
-                    if req_ns is not None:
-                        for ns_i in req_ns:
-                            cand_bids.extend(self._sym_graph.ns_file_to_bids.get((ns_i, rel), ()))
-                    else:
-                        for (_ns_k, rel_k), b_list in self._sym_graph.ns_file_to_bids.items():
-                            if rel_k == rel:
-                                cand_bids.extend(b_list)
+                    cand_bids.extend(self._sym_graph.get_file_bids(rel, namespaces=req_ns))
                 for b in cand_bids:
                     if b in self.tombstones or (allowed_bids is not None and b not in allowed_bids):
                         continue
@@ -2593,7 +3188,7 @@ class KVHawkWorkspace:
                 s = str(sym).strip()
                 if not s:
                     continue
-                all_bids = set(self._sym_graph.symbol_to_bids.get(s, ()))
+                all_bids = self._sym_graph.get_exact_symbol_bids(s)
                 active = [
                     b for b in sorted(all_bids)
                     if b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
@@ -2617,9 +3212,7 @@ class KVHawkWorkspace:
                 rel = _sanitize_rel_path(str(raw_f))
                 cand_bids = list(self.file_to_bids.get(rel, ()))
                 if not cand_bids:
-                    for (ns_k, rel_k), b_list in self._sym_graph.ns_file_to_bids.items():
-                        if rel_k == rel and (req_ns is None or ns_k in req_ns):
-                            cand_bids.extend(b_list)
+                    cand_bids.extend(self._sym_graph.get_file_bids(rel, namespaces=req_ns))
                 active_f = [
                     b for b in cand_bids if b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
                 ]
@@ -2641,12 +3234,10 @@ class KVHawkWorkspace:
                     if b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
                 ]
                 if not active_f:
-                    for (ns_k, rel_k), b_list in self._sym_graph.ns_file_to_bids.items():
-                        if rel_k == rel and (req_ns is None or ns_k in req_ns):
-                            active_f.extend(
-                                b for b in b_list
-                                if b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
-                            )
+                    active_f.extend(
+                        b for b in self._sym_graph.get_file_bids(rel, namespaces=req_ns)
+                        if b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
+                    )
                 matched = False
                 for b in active_f:
                     if not snip or snip in self.blocks[b].text:
@@ -2960,13 +3551,14 @@ class KVHawkWorkspace:
 
                 if self._cpu_dense is not None and n_mounted > 0:
                     model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+                    m_model_id = str(cache_man.get("model_id") or model_id)
+                    m_max_tok = int(cache_man.get("max_tokens") or max_tok)
+                    m_dim = int(cache_man.get("vector_dim") or v_dim)
                     if (
                         snap.dense_i8 is not None
                         and snap.dense_sc is not None
-                        and snap.dense_i8.shape == (n_mounted, v_dim)
-                        and cache_man.get("model_id") == model_id
+                        and snap.dense_i8.shape == (n_mounted, m_dim)
                         and cache_man.get("quant_dtype") == q_dtype
-                        and int(cache_man.get("max_tokens", -1)) == int(max_tok)
                     ):
                         self._cpu_dense.attach_mount(
                             name,
@@ -2975,6 +3567,8 @@ class KVHawkWorkspace:
                             start_bid=start_b,
                             namespace=ns,
                             img_dir=img_dir,
+                            model_id=m_model_id,
+                            max_tokens=m_max_tok,
                         )
                         attached_dense = True
 
@@ -3234,7 +3828,9 @@ class KVHawkWorkspace:
             self._lex_overlay[bm.block_id] = bm
             added_bids.append(bm.block_id)
             rel_to_bids.setdefault(bm.rel_path, []).append(bm.block_id)
-            dsyms, imps, refs = self._last_graph_meta.get(bm.block_id, ((), (), ()))
+            raw_gm = self._last_graph_meta.get(bm.block_id, ((), (), (), ()))
+            dsyms, imps, refs = raw_gm[0], raw_gm[1], raw_gm[2]
+            inhs = raw_gm[3] if len(raw_gm) >= 4 else ()
             block_metas.append({
                 "block_id": int(bm.block_id),
                 "rel_path": bm.rel_path,
@@ -3249,6 +3845,7 @@ class KVHawkWorkspace:
                 "defined_symbols": list(dsyms),
                 "imports": list(imps),
                 "references": list(refs),
+                "inherits": list(inhs),
             })
 
         if added_bids:
@@ -3476,7 +4073,9 @@ class KVHawkWorkspace:
                     self._lex_overlay[bm.block_id] = bm
                     added_bids.append(bm.block_id)
                     rel_to_bids.setdefault(bm.rel_path, []).append(bm.block_id)
-                    dsyms, imps, refs = self._last_graph_meta.get(bm.block_id, ((), (), ()))
+                    raw_gm = self._last_graph_meta.get(bm.block_id, ((), (), (), ()))
+                    dsyms, imps, refs = raw_gm[0], raw_gm[1], raw_gm[2]
+                    inhs = raw_gm[3] if len(raw_gm) >= 4 else ()
                     block_metas.append({
                         "block_id": bm.block_id,
                         "rel_path": bm.rel_path,
@@ -3491,6 +4090,7 @@ class KVHawkWorkspace:
                         "defined_symbols": list(dsyms),
                         "imports": list(imps),
                         "references": list(refs),
+                        "inherits": list(inhs),
                     })
                 if self._cpu_dense is not None and i8_list and added_bids:
                     self._cpu_dense.add_vectors(added_bids, i8_list[0], sc_list[0], is_base=False)
@@ -3788,19 +4388,26 @@ class KVHawkWorkspace:
                 | set(self._image_mounts.keys())
                 | (set(self._overlay.cartridges.keys()) if self._overlay else set())
             )
+            n_total = len(self.blocks)
+            n_tomb_active = sum(1 for tb in self.tombstones if tb in self.blocks)
             return {
                 "mode": self.mode,
                 "device": self.device_str,
                 "repo_path": str(self.repo_path) if self.repo_path else None,
                 "n_files": len([f for f, bs in self.file_to_bids.items() if any(b not in self.tombstones for b in bs)]),
-                "n_blocks": len(self.blocks),
-                "active_blocks": len([b for b in self.blocks if b not in self.tombstones]),
+                "n_blocks": n_total,
+                "active_blocks": max(0, n_total - n_tomb_active),
                 "tombstoned_blocks": len(self.tombstones),
                 "mounted_cartridges": carts,
                 "namespaces": self.list_namespaces(),
                 "layers": self.list_layers(),
                 "dense_model": self.dense_model,
+                "dense_max_tokens": int(self.dense_max_tokens),
                 "dense_backend": ("onnx_int8" if (self._embedder and not self._embedder.is_hash_test) else (self.dense_model or "none")),
+                "reranker_model": self._reranker.model_id if (self._reranker is not None and self._reranker.is_available) else None,
+                "reranker_active": bool(self._reranker is not None and self._reranker.is_available),
+                "selector_adapter": self.selector_adapter,
+                "selector_adapter_loaded": bool(self._selector_adapter_loaded),
                 "persist_dir": str(self._persist_dir) if self._persist_dir else None,
                 "loaded_from_mmap": self.loaded_from_mmap,
                 "cold_reload_ms": self.cold_reload_ms,

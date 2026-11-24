@@ -37,6 +37,7 @@ def _open_workspace(
     openvino_device: str | None = None,
     require_signature: bool = False,
     key_path: str | None = None,
+    reranker: str | bool | None = None,
 ):
     from .workspace import KVHawkWorkspace
 
@@ -53,6 +54,7 @@ def _open_workspace(
             use_coreml=use_coreml,
             accelerator=accelerator,
             openvino_device=openvino_device,
+            reranker=reranker,
         )
     else:
         ws = KVHawkWorkspace(
@@ -67,6 +69,7 @@ def _open_workspace(
             use_coreml=use_coreml,
             accelerator=accelerator,
             openvino_device=openvino_device,
+            reranker=reranker,
         )
         ws.mount_image(
             "root",
@@ -208,11 +211,13 @@ def main(argv: list[str] | None = None):
     p_init.add_argument("--write", action="store_true", help="Write/merge config files atomically")
 
     p_run = sub.add_parser("run", help="Launch kvhawk-mcp stdio server against a repo, .kvimage, or local UDS daemon")
-    p_run.add_argument("target", help="Repository directory or .kvimage ref/path")
+    p_run.add_argument("target", nargs="?", default=".", help="Repository directory or .kvimage ref/path (defaults to '.' or MCP roots)")
     p_run.add_argument("--mount", action="append", default=[], help="Extra [namespace=]<image_ref> to pre-mount")
     p_run.add_argument("--mode", default="hybrid_cpu", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
     p_run.add_argument("--dense-model", default=None)
     p_run.add_argument("--dense-max-tokens", type=int, default=None)
+    p_run.add_argument("--reranker", nargs="?", const="auto", default=None)
+    p_run.add_argument("--multi-workspace", action="store_true", help="Use roots-aware multi-workspace UDS multiplexer")
     p_run.add_argument("--profile", default="agent", choices=["agent", "full"])
     p_run.add_argument("--admin-tools", action="store_true")
     p_run.add_argument("--no-watch", action="store_true")
@@ -235,6 +240,13 @@ def main(argv: list[str] | None = None):
     p_srch.add_argument("--top-k", type=int, default=8)
     p_srch.add_argument("--no-expand-graph", action="store_true")
     p_srch.add_argument("--namespace", default=None)
+    p_srch.add_argument("--path-glob", default=None)
+    p_srch.add_argument("--exclude-glob", default=None)
+    p_srch.add_argument("--include-tests", action="store_true", default=None)
+    p_srch.add_argument("--exclude-tests", action="store_true")
+    p_srch.add_argument("--ast-kind", default=None)
+    p_srch.add_argument("--max-tokens", type=int, default=None)
+    p_srch.add_argument("--reranker", nargs="?", const="auto", default=None)
     p_srch.add_argument("--mode", default="hybrid_cpu", choices=["lexical", "hybrid_cpu"])
     p_srch.add_argument("--dense-model", default=None)
     p_srch.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"])
@@ -448,8 +460,14 @@ def main(argv: list[str] | None = None):
                     prewarm=(args.dense_model != "hash_int8_test"),
                     accelerator=acc,
                     openvino_device=ov_dev,
+                    reranker=args.reranker,
+                    multi_workspace=args.multi_workspace,
                 )
-            backend = _UnixMCPClient(sock_p, api_token=args.token)
+            backend = _UnixMCPClient(
+                sock_p,
+                api_token=args.token,
+                workspace_root=(str(Path(args.target).resolve()) if (args.multi_workspace and _is_repo_dir(args.target)) else None),
+            )
             sys.stderr.write(f"[kvhawk] MCP stdio UDS proxy profile={prof} -> {sock_p}\n")
             run_stdio(backend, profile=prof)
             return
@@ -471,6 +489,7 @@ def main(argv: list[str] | None = None):
             openvino_device=ov_dev,
             require_signature=args.require_signature,
             key_path=args.key,
+            reranker=args.reranker,
         )
         try:
             sys.stderr.write(f"[kvhawk] MCP stdio profile={prof} | stats={json.dumps(ws.stats())}\n")
@@ -504,6 +523,7 @@ def main(argv: list[str] | None = None):
                     openvino_device=ov_dev,
                 )
             client = UnixSocketKVHawkClient(sock_p, token=tok)
+            inc_tests = False if args.exclude_tests else args.include_tests
             payload: dict[str, Any] = {
                 "query": args.query,
                 "top_k": int(args.top_k),
@@ -511,9 +531,20 @@ def main(argv: list[str] | None = None):
             }
             if args.namespace is not None:
                 payload["namespace"] = args.namespace
+            if args.path_glob is not None:
+                payload["path_glob"] = args.path_glob
+            if args.exclude_glob is not None:
+                payload["exclude_glob"] = args.exclude_glob
+            if inc_tests is not None:
+                payload["include_tests"] = inc_tests
+            if args.ast_kind is not None:
+                payload["ast_kind"] = args.ast_kind
+            if args.max_tokens is not None:
+                payload["max_tokens"] = args.max_tokens
             _print_json(client.request("POST", "/v1/search", payload))
             return
 
+        inc_tests = False if args.exclude_tests else args.include_tests
         ws = _open_workspace(
             args.target,
             mode=args.mode,
@@ -524,9 +555,22 @@ def main(argv: list[str] | None = None):
             openvino_device=ov_dev,
             require_signature=args.require_signature,
             key_path=args.key,
+            reranker=args.reranker,
         )
         try:
-            _print_json(ws.search(args.query, top_k=args.top_k, namespace=args.namespace, expand_graph=not args.no_expand_graph))
+            _print_json(
+                ws.search(
+                    args.query,
+                    top_k=args.top_k,
+                    namespace=args.namespace,
+                    expand_graph=not args.no_expand_graph,
+                    path_glob=args.path_glob,
+                    exclude_glob=args.exclude_glob,
+                    include_tests=inc_tests,
+                    ast_kind=args.ast_kind,
+                    max_tokens=args.max_tokens,
+                )
+            )
         finally:
             ws.close()
         return

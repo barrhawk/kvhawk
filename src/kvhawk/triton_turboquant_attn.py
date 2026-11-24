@@ -823,6 +823,8 @@ def turboquant_attention_triton(
         part_l = torch.empty((H_kv, n_rep, num_splits), dtype=torch.float32, device=device)
         part_acc = torch.empty((H_kv, n_rep, num_splits, v_lanes, g_v), dtype=torch.float32, device=device)
 
+        dec_block_n = min(32, max(16, int(block_n))) if (not use_bf16 and D >= 512) else max(16, int(block_n))
+        dec_stages = 1 if (not use_bf16 and D >= 512) else 2
         grid = (H_kv * num_hg, num_splits)
         _tq_decode_splitk_kernel[grid](
             qr_planes, qj_planes, qj_sum,
@@ -843,13 +845,13 @@ def turboquant_attention_triton(
             part_m.stride(0), part_m.stride(1),
             part_acc.stride(0), part_acc.stride(1), part_acc.stride(2), part_acc.stride(3),
             *kc, *vc,
-            HEAD_DIM=D, BLOCK_H=block_h, BLOCK_N=max(16, int(block_n)),
+            HEAD_DIM=D, BLOCK_H=block_h, BLOCK_N=dec_block_n,
             K_BITS=k_bits, V_BITS=v_bits,
             G_K=g_k, G_K_PAD=g_k_pad,
             G_Q=g_q, G_Q_PAD=g_q_pad,
             G_V=g_v, G_V_PAD=g_v_pad,
             USE_BF16_DOT=use_bf16,
-            num_warps=4, num_stages=2,
+            num_warps=4, num_stages=dec_stages,
         )
 
         valid_sp = part_l > 0.0
@@ -1013,7 +1015,8 @@ def _run_chunk_lower_triton(
             ka, va = cache.update(li, k, v)
             sw = int(tc.sliding_window)
             if need_shared_kv and attn.store_full_length_kv:
-                shared_kv[ltype] = (ka[:, :, -sw:, :], va[:, :, -sw:, :])
+                win_len = sw if C == 1 else (sw + C - 1)
+                shared_kv[ltype] = (ka[:, :, -win_len:, :], va[:, :, -win_len:, :])
             ku, vu = (ka[:, :, -sw:, :], va[:, :, -sw:, :]) if C == 1 else (ka, va)
             attn_out = YD._tiled_online_attention(
                 q, ku, vu, scale=float(attn.scaling), causal_from_end=(C > 1), sliding_window=(sw if C > 1 else None)
@@ -1068,6 +1071,9 @@ def _run_upper_single_triton(
         q = apply_rotary_pos_emb(attn.q_norm(q), cos, sin, unsqueeze_dim=2).transpose(1, 2)
         if ltype == "sliding_attention":
             ka, va = shared_kv[ltype]
+            sw = int(tc.sliding_window)
+            if ka.shape[2] > sw:
+                ka, va = ka[:, :, -sw:, :], va[:, :, -sw:, :]
             attn_out = YD._tiled_online_attention(q, ka, va, scale=float(attn.scaling), causal_from_end=False)
         else:
             k_pkg, v_pkg, codec = shared_kv[ltype]
@@ -1265,3 +1271,290 @@ def chunked_prefill_and_generate_triton(
     )
     out["prefill_s"] = body_state["prefill_s"]
     return out
+
+
+def _compute_lm_logits(model: nn.Module, h_top: torch.Tensor, softcap: float | None) -> torch.Tensor:
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    head = base.get_output_embeddings() if hasattr(base, "get_output_embeddings") else getattr(base, "lm_head", None)
+    if head is not None:
+        logits = head(h_top)
+    else:
+        tm = YD.get_text_model(base)
+        logits = F.linear(h_top, tm.embed_tokens.weight)
+    logits = logits.float()
+    if softcap is not None:
+        sc = float(softcap)
+        logits = torch.tanh(logits / sc) * sc
+    return logits
+
+
+@torch.no_grad()
+def _run_upper_batch_triton(
+    tm: nn.Module,
+    tc,
+    kv_split: int,
+    n_layers: int,
+    h_batch: torch.Tensor,        # (1, C, D)
+    shared_kv,
+    pli_batch: torch.Tensor | None,
+    pe_batch: dict,
+    use_bf16_dot: bool | None = None,
+) -> torch.Tensor:
+    """Track 1A: Batched upper-layer (`L15..L34`) Triton verifier (`C = 1..K+1`) over shared donated KV."""
+    from transformers.models.gemma4.modeling_gemma4 import apply_rotary_pos_emb
+
+    C = int(h_batch.shape[1])
+    sw = int(tc.sliding_window)
+    h = h_batch
+    for li in range(kv_split, n_layers):
+        layer = tm.layers[li]
+        attn = layer.self_attn
+        ltype = tc.layer_types[li]
+        cos, sin = pe_batch[ltype]
+        residual = h
+        q = attn.q_proj(layer.input_layernorm(h)).view(1, C, -1, attn.head_dim)
+        q = apply_rotary_pos_emb(attn.q_norm(q), cos, sin, unsqueeze_dim=2).transpose(1, 2)
+        if ltype == "sliding_attention":
+            ka, va = shared_kv[ltype]
+            win_len = sw if C == 1 else (sw + C - 1)
+            if ka.shape[2] > win_len:
+                ka, va = ka[:, :, -win_len:, :], va[:, :, -win_len:, :]
+            attn_out = YD._tiled_online_attention(
+                q, ka, va, scale=float(attn.scaling), causal_from_end=(C > 1), sliding_window=(sw if C > 1 else None)
+            )
+        else:
+            k_pkg, v_pkg, codec = shared_kv[ltype]
+            attn_out = turboquant_attention_triton(
+                q, k_pkg, v_pkg, codec, scale=float(attn.scaling),
+                causal_from_end=(C > 1), use_bf16_dot=use_bf16_dot,
+            )
+        attn_out = attn_out.transpose(1, 2).contiguous().view(1, C, -1)
+        h = residual + layer.post_attention_layernorm(attn.o_proj(attn_out))
+        residual = h
+        h = residual + layer.post_feedforward_layernorm(layer.mlp(layer.pre_feedforward_layernorm(h)))
+        if pli_batch is not None and hasattr(layer, "per_layer_input_gate"):
+            residual = h
+            h = residual + layer.post_per_layer_input_norm(
+                layer.per_layer_projection(layer.act_fn(layer.per_layer_input_gate(h)) * pli_batch[:, :, li, :])
+            )
+        if hasattr(layer, "layer_scalar") and layer.layer_scalar is not None:
+            h = h * layer.layer_scalar
+    return tm.norm(h)
+
+
+@torch.no_grad()
+def triton_speculative_grammar_decode(
+    model: nn.Module,
+    cache: PreallocTurboQuantKVCache,
+    prompt_ids: list[int] | torch.LongTensor,
+    grammar,
+    max_new_tokens: int = 48,
+    max_draft_k: int = 8,
+    chunk_size: int = 2048,
+    use_bf16_dot: bool | None = False,
+) -> dict:
+    """Track 1A + 1B lossless grammar-constrained speculative batch-verify decode (`C = K+1`) over 3-bit KV.
+
+    Defaults `use_bf16_dot=False` for small-batch (`C <= 16`) verification so `C > 1` cuBLAS GEMMs keep FP32
+    attention logits matching `C == 1` Split-K decode with zero extra bandwidth cost.
+    """
+    tm = YD.get_text_model(model)
+    tc = tm.config
+    kv_split = YD.get_kv_split_index(model)
+    n_layers = int(tc.num_hidden_layers)
+    softcap = getattr(tc, "final_logit_softcapping", None)
+    device = cache.device
+    is_cuda = device.type == "cuda"
+
+    if isinstance(prompt_ids, torch.Tensor):
+        p_list = [int(x) for x in prompt_ids.reshape(-1).tolist()]
+    else:
+        p_list = [int(x) for x in prompt_ids]
+    assert len(p_list) >= 1, "prompt_ids must contain at least 1 token"
+
+    t_pref0 = time.perf_counter()
+    if len(p_list) > 1:
+        p_t = torch.tensor([p_list[:-1]], dtype=torch.long, device=device)
+        prefill_into_cache_triton(
+            model, p_t, cache, chunk_size=chunk_size, need_final_logits_state=False, use_bf16_dot=use_bf16_dot,
+        )
+    pending_tok = int(p_list[-1])
+    if is_cuda:
+        torch.cuda.synchronize()
+    q_pref_s = time.perf_counter() - t_pref0
+    t_dec0 = time.perf_counter()
+
+    eos_ids = set(getattr(grammar.vidx, "eos_ids", ()))
+    gen: list[int] = []
+    passes = 0
+    drafted_tot = 0
+    accepted_tot = 0
+    first_tok_upper_ms = 0.0
+
+    while len(gen) < max_new_tokens:
+        rem = max_new_tokens - len(gen)
+        draft = grammar.draft_speculative_tokens(max_k=min(max_draft_k, max(0, rem - 1)), speculate_close=True)
+        if draft and draft[-1] in eos_ids:
+            draft = draft[:-1]
+        drafted_tot += len(draft)
+
+        snap = cache.snapshot_state()
+        chunk = [pending_tok] + list(draft)
+        inp = torch.tensor([chunk], dtype=torch.long, device=device)
+        h_c, shared_kv, pli_c, pe_c = _run_chunk_lower_triton(
+            tm, tc, kv_split, cache, inp, start_pos=cache.seq_len, need_shared_kv=True, use_bf16_dot=use_bf16_dot,
+        )
+        t_u0 = time.perf_counter()
+        h_top = _run_upper_batch_triton(
+            tm, tc, kv_split, n_layers, h_c, shared_kv, pli_c, pe_c, use_bf16_dot=use_bf16_dot,
+        )
+        lg_batch = _compute_lm_logits(model, h_top, softcap)[0]  # (K+1, V)
+        if passes == 0:
+            if is_cuda:
+                torch.cuda.synchronize()
+            first_tok_upper_ms = (time.perf_counter() - t_u0) * 1000.0
+        passes += 1
+
+        all_ok = True
+        n_matched = 0
+        for j, d_tok in enumerate(draft):
+            pred = int(torch.argmax(grammar.mask_logits_torch(lg_batch[j])).item())
+            gen.append(pred)
+            grammar.advance_token(pred)
+            if pred == d_tok:
+                n_matched += 1
+                accepted_tot += 1
+                if pred in eos_ids or grammar.is_done() or len(gen) >= max_new_tokens:
+                    all_ok = False
+                    break
+            else:
+                all_ok = False
+                break
+
+        if all_ok and len(gen) < max_new_tokens:
+            bonus = int(torch.argmax(grammar.mask_logits_torch(lg_batch[len(draft)])).item())
+            gen.append(bonus)
+            grammar.advance_token(bonus)
+
+        if not gen or gen[-1] in eos_ids or grammar.is_done() or len(gen) >= max_new_tokens:
+            break
+
+        n_reject = len(draft) - n_matched
+        if n_reject > 0:
+            cache.restore_state(snap)
+            keep_chunk = torch.tensor([chunk[: 1 + n_matched]], dtype=torch.long, device=device)
+            _run_chunk_lower_triton(
+                tm, tc, kv_split, cache, keep_chunk, start_pos=cache.seq_len, need_shared_kv=False, use_bf16_dot=use_bf16_dot,
+            )
+
+        pending_tok = gen[-1]
+
+    if is_cuda:
+        torch.cuda.synchronize()
+    dec_s = time.perf_counter() - t_dec0
+    return {
+        "generated_ids": gen,
+        "text": getattr(grammar, "emitted_text", ""),
+        "query_prefill_s": round(q_pref_s, 4),
+        "first_tok_upper_ms": round(first_tok_upper_ms, 2),
+        "decode_s": round(dec_s, 4),
+        "decode_ms": round(dec_s * 1000.0, 2),
+        "forward_passes": passes,
+        "accepted_draft_tokens": accepted_tot,
+        "drafted_tokens": drafted_tot,
+    }
+
+
+def validate_l15_34_selector_adapter(adapter_path: str | Path, kv_split: int = 15) -> dict:
+    """Strictly verify a BF16 PEFT LoRA safetensors adapter touches ZERO `L0..L(kv_split-1)` keys."""
+    import json
+    from pathlib import Path
+
+    ap = Path(adapter_path)
+    sf_path = ap / "adapter_model.safetensors" if ap.is_dir() else ap
+    cfg_path = (ap / "adapter_config.json") if ap.is_dir() else (ap.parent / "adapter_config.json")
+    if not sf_path.is_file():
+        raise FileNotFoundError(f"Selector adapter safetensors not found: {sf_path}")
+
+    from safetensors import safe_open
+
+    with safe_open(str(sf_path), framework="pt") as fh:
+        keys = list(fh.keys())
+    if not keys:
+        raise ValueError(f"Empty selector adapter safetensors: {sf_path}")
+
+    leaked = [k for k in keys if any(f".layers.{i}." in k for i in range(0, int(kv_split)))]
+    if leaked:
+        raise ValueError(f"Selector adapter violates frozen L0..L{kv_split - 1} boundary: {leaked[:5]}")
+    mm_leaked = [k for k in keys if "vision_tower" in k or "audio_tower" in k]
+    if mm_leaked:
+        raise ValueError(f"Selector adapter contains non-text multimodal keys: {mm_leaked[:5]}")
+
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    return {
+        "safetensors_path": str(sf_path),
+        "config": cfg,
+        "n_tensors": len(keys),
+        "n_l0_14_keys": 0,
+    }
+
+
+@torch.no_grad()
+def load_and_merge_l15_34_selector_adapter(model: nn.Module, adapter_path: str | Path) -> dict:
+    """Validate and merge a strictly `L15..L34` BF16 LoRA safetensors adapter into `model` with zero runtime overhead."""
+    kv_split = int(YD.get_kv_split_index(model))
+    info = validate_l15_34_selector_adapter(adapter_path, kv_split=kv_split)
+    cfg = info["config"]
+    r = int(cfg.get("r", 16))
+    alpha = float(cfg.get("lora_alpha", 32.0))
+    scale = alpha / max(1, r)
+
+    from safetensors.torch import load_file
+
+    state = load_file(info["safetensors_path"], device="cpu")
+    pairs: dict[str, dict[str, torch.Tensor]] = {}
+    for k, t in state.items():
+        if ".lora_A." in k:
+            stem = k.split(".lora_A.", 1)[0]
+            pairs.setdefault(stem, {})["A"] = t
+        elif ".lora_B." in k:
+            stem = k.split(".lora_B.", 1)[0]
+            pairs.setdefault(stem, {})["B"] = t
+
+    tm = YD.get_text_model(model)
+    merged_modules = 0
+    for stem, ab in pairs.items():
+        if "A" not in ab or "B" not in ab:
+            continue
+        # Extract `layers.<li_str>.<subpath>` cleanly regardless of `base_model.model.` wrapper prefix
+        marker = ".layers."
+        pos = stem.find(marker)
+        if pos < 0:
+            raise ValueError(f"Unexpected selector adapter key without `.layers.`: {stem}")
+        rel = stem[pos + 1 :]  # e.g. layers.15.self_attn.q_proj[.linear]
+        parts = rel.split(".")
+        li = int(parts[1])
+        if li < kv_split:
+            raise ValueError(f"Refusing to merge adapter weight into frozen layer L{li} (< {kv_split})")
+        mod: nn.Module = tm.layers[li]
+        for attr in parts[2:]:
+            if hasattr(mod, attr):
+                mod = getattr(mod, attr)
+            elif attr == "linear" and hasattr(mod, "weight"):
+                break
+            else:
+                raise AttributeError(f"Target module attribute {attr!r} missing on layer {li} for key {stem}")
+        if hasattr(mod, "linear") and not hasattr(mod, "weight"):
+            mod = mod.linear
+        w = mod.weight
+        delta = (ab["B"].to(device=w.device, dtype=torch.float32) @ ab["A"].to(device=w.device, dtype=torch.float32)) * scale
+        w.data.add_(delta.to(dtype=w.dtype))
+        merged_modules += 1
+
+    return {
+        **info,
+        "merged_modules": merged_modules,
+        "lora_r": r,
+        "lora_alpha": alpha,
+        "kv_split": kv_split,
+    }

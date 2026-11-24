@@ -144,6 +144,7 @@ class AstChunk:
     defined_symbols: tuple[str, ...] = ()
     imports: tuple[str, ...] = ()
     references: tuple[str, ...] = ()
+    inherits: tuple[str, ...] = ()
 
 
 def detect_language(rel_path: str) -> str | None:
@@ -345,6 +346,70 @@ def _extract_file_imports(raw_bytes: bytes, root_node: Any) -> tuple[str, ...]:
         if nd.type in _TRANSPARENT_WRAPPERS or nd.type == "program" or nd.type == "module" or nd.type == "source_file":
             stack.extend(reversed(nd.children))
     return tuple(seen)
+
+
+_INHERIT_CLAUSE_TYPES = frozenset({
+    "argument_list",       # Python: class Child(Base1, Base2):
+    "superclass",          # Java/JS
+    "super_interfaces",    # Java implements
+    "class_heritage",      # JS/TS extends/implements
+    "extends_clause",      # TS/Java
+    "implements_clause",   # TS/Java
+    "base_class_clause",   # C++: class Child : public Base
+})
+
+
+def _extract_inherits_for_span(
+    raw_bytes: bytes,
+    root_node: Any,
+    start_byte: int,
+    end_byte: int,
+    defined_syms: set[str],
+    cap: int = 12,
+) -> tuple[str, ...]:
+    bases: list[str] = []
+    seen: set[str] = set()
+
+    def _collect_idents(clause_node: Any):
+        st = [clause_node]
+        while st:
+            n = st.pop()
+            if n.type in ("identifier", "type_identifier", "scoped_identifier") and n.child_count == 0:
+                ident = _node_text(raw_bytes, n).strip()
+                if (
+                    len(ident) >= 2
+                    and ident.lower() not in _SKIP_IDENTS
+                    and ident not in defined_syms
+                    and ident not in seen
+                    and (ident[0].isalpha() or ident[0] == "_")
+                ):
+                    seen.add(ident)
+                    bases.append(ident)
+                    if len(bases) >= cap:
+                        return
+                continue
+            if n.child_count > 0:
+                st.extend(reversed(n.children))
+
+    stack = [root_node]
+    while stack and len(bases) < cap:
+        nd = stack.pop()
+        if nd.end_byte <= start_byte or nd.start_byte >= end_byte:
+            continue
+        if nd.type in _CONTAINER_TYPES and nd.start_byte >= start_byte:
+            if nd.type == "impl_item":
+                tr = nd.child_by_field_name("trait")
+                if tr is not None:
+                    _collect_idents(tr)
+            else:
+                for ch in nd.named_children:
+                    if ch.type in _INHERIT_CLAUSE_TYPES:
+                        _collect_idents(ch)
+                    elif ch.type == "superclasses":
+                        _collect_idents(ch)
+        if nd.child_count > 0:
+            stack.extend(reversed(nd.children))
+    return tuple(bases)
 
 
 def _extract_references_for_span(
@@ -736,7 +801,9 @@ def chunk_file_ast(
         seq = (hdr_t + body_toks[:cap])[:block_size]
         b_start = line_byte_starts[l_start - 1]
         b_end = line_byte_starts[l_end]
-        refs = _extract_references_for_span(raw_bytes, root, b_start, b_end, set(def_syms))
+        def_set = set(def_syms)
+        refs = _extract_references_for_span(raw_bytes, root, b_start, b_end, def_set)
+        inherits = _extract_inherits_for_span(raw_bytes, root, b_start, b_end, def_set)
         chunks_out.append(
             AstChunk(
                 line_start=int(l_start),
@@ -750,6 +817,7 @@ def chunk_file_ast(
                 defined_symbols=def_syms,
                 imports=file_imports,
                 references=refs,
+                inherits=inherits,
             )
         )
 

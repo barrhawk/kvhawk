@@ -1,6 +1,9 @@
 """Local Unix Domain Socket (AF_UNIX) IPC server, client, and daemon lifecycle manager for KVHawk."""
 from __future__ import annotations
 
+import collections
+import gzip
+import hashlib
 import http.client
 import json
 import os
@@ -10,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -23,6 +27,112 @@ from .server import (
 from .workspace import KVHawkWorkspace
 
 DEFAULT_SOCKET_PATH: Path = Path.home() / ".kvhawk" / "kvhawkd.sock"
+DEFAULT_WORKSPACES_ROOT: Path = Path.home() / ".kvhawk" / "workspaces"
+
+
+def workspace_repo_hash(repo_path: str | Path) -> str:
+    resolved = str(Path(repo_path).expanduser().resolve())
+    return hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:16]
+
+
+class WorkspaceMultiplexer:
+    """LRU-capped multi-workspace router mapping `repo_path` -> `~/.kvhawk/workspaces/<repo_hash>/`."""
+
+    def __init__(
+        self,
+        default_workspace: KVHawkWorkspace | None = None,
+        cache_root: str | Path = DEFAULT_WORKSPACES_ROOT,
+        max_workspaces: int = 8,
+        ws_kwargs: dict[str, Any] | None = None,
+    ):
+        self._lock = threading.RLock()
+        self.default_workspace = default_workspace
+        self.cache_root = Path(cache_root).expanduser()
+        self.max_workspaces = max(1, int(max_workspaces))
+        self._ws_kwargs: dict[str, Any] = dict(ws_kwargs or {})
+        self._lru: collections.OrderedDict[str, tuple[KVHawkWorkspace, str, float]] = collections.OrderedDict()
+        if default_workspace is not None and default_workspace.repo_path is not None:
+            rhash = workspace_repo_hash(default_workspace.repo_path)
+            self._lru[rhash] = (default_workspace, str(default_workspace.repo_path.resolve()), time.monotonic())
+
+    def resolve(self, repo_path: str | Path | None = None) -> KVHawkWorkspace:
+        with self._lock:
+            if not repo_path:
+                if self.default_workspace is not None:
+                    return self.default_workspace
+                if self._lru:
+                    last_k = next(reversed(self._lru))
+                    ws, rpath, _ = self._lru[last_k]
+                    self._lru.move_to_end(last_k)
+                    self._lru[last_k] = (ws, rpath, time.monotonic())
+                    return ws
+                # Lazy empty workspace
+                ws = KVHawkWorkspace(repo_path=None, **self._ws_kwargs)
+                self.default_workspace = ws
+                return ws
+
+            root = Path(str(repo_path)).expanduser().resolve()
+            if not root.is_dir():
+                raise FileNotFoundError(f"Workspace root directory does not exist: {root}")
+            rhash = workspace_repo_hash(root)
+            hit = self._lru.get(rhash)
+            if hit is not None:
+                ws, rpath, _ = hit
+                self._lru.move_to_end(rhash)
+                self._lru[rhash] = (ws, rpath, time.monotonic())
+                return ws
+
+            # Evict LRU workspace if at capacity
+            while len(self._lru) >= self.max_workspaces:
+                evict_k, (evict_ws, _epath, _ets) = self._lru.popitem(last=False)
+                if evict_ws is not self.default_workspace:
+                    try:
+                        evict_ws.close()
+                    except Exception:
+                        pass
+
+            cdir = self.cache_root / rhash
+            cdir.mkdir(parents=True, exist_ok=True)
+            kw = dict(self._ws_kwargs)
+            kw["persist"] = True
+            kw["cache_dir"] = str(cdir)
+            ws = KVHawkWorkspace(repo_path=root, **kw)
+            self._lru[rhash] = (ws, str(root), time.monotonic())
+            if self.default_workspace is None:
+                self.default_workspace = ws
+            return ws
+
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        with self._lock:
+            now = time.monotonic()
+            out: list[dict[str, Any]] = []
+            for rhash, (ws, rpath, ts) in self._lru.items():
+                out.append({
+                    "repo_hash": rhash,
+                    "repo_path": rpath,
+                    "cache_dir": str(self.cache_root / rhash),
+                    "n_blocks": len(ws.blocks),
+                    "idle_s": round(max(0.0, now - ts), 2),
+                })
+            return out
+
+    def close_all(self) -> None:
+        with self._lock:
+            seen: set[int] = set()
+            for _k, (ws, _rp, _ts) in list(self._lru.items()):
+                if id(ws) not in seen:
+                    seen.add(id(ws))
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+            self._lru.clear()
+            if self.default_workspace is not None and id(self.default_workspace) not in seen:
+                try:
+                    self.default_workspace.close()
+                except Exception:
+                    pass
+                self.default_workspace = None
 
 
 class UnixDaemonHTTPError(RuntimeError):
@@ -102,8 +212,9 @@ def create_unix_server(
     request_timeout_s: float = DEFAULT_REQUEST_TIMEOUT_S,
     json_logs: bool = False,
     metrics: DaemonMetrics | None = None,
+    multiplexer: WorkspaceMultiplexer | None = None,
 ):
-    """Create a multi-threaded HTTP-over-AF_UNIX server bound to `workspace`."""
+    """Create a multi-threaded HTTP-over-AF_UNIX server bound to `workspace` (or `multiplexer`)."""
     _require_af_unix()
     sock_p = Path(socket_path).expanduser()
     sock_p.parent.mkdir(parents=True, exist_ok=True)
@@ -123,6 +234,7 @@ def create_unix_server(
         request_timeout_s=request_timeout_s,
         json_logs=json_logs,
         metrics=metrics_obj,
+        multiplexer=multiplexer,
     )
     return _KVHawkUnixHTTPServer(sock_p, handler_cls, metrics_obj)
 
@@ -156,15 +268,24 @@ class UnixSocketKVHawkClient:
         self.token = token
         self.timeout_s = float(timeout_s)
 
-    def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+    def request(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> Any:
         method_u = str(method).upper()
         req_path = path if str(path).startswith("/") else f"/{path}"
         headers: dict[str, str] = {
             "Host": "localhost",
             "Connection": "close",
+            "Accept-Encoding": "gzip",
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        if extra_headers:
+            headers.update(extra_headers)
 
         body_bytes: bytes | None = None
         if payload is not None:
@@ -177,6 +298,8 @@ class UnixSocketKVHawkClient:
             conn.request(method_u, req_path, body=body_bytes, headers=headers)
             resp = conn.getresponse()
             raw = resp.read()
+            if (resp.getheader("Content-Encoding") or "").lower().strip() == "gzip" and raw:
+                raw = gzip.decompress(raw)
             ctype = (resp.getheader("Content-Type") or "").lower()
             text = raw.decode("utf-8", errors="replace")
             parsed: Any = None
@@ -229,6 +352,8 @@ def ensure_local_daemon(
     prewarm: bool = False,
     accelerator: str | None = None,
     openvino_device: str | None = None,
+    reranker: str | None = None,
+    multi_workspace: bool = False,
     json_logs: bool = False,
     max_body_bytes: int | None = None,
     request_timeout_s: float | None = None,
@@ -283,6 +408,10 @@ def ensure_local_daemon(
         cmd.extend(["--accelerator", str(accelerator)])
     if openvino_device:
         cmd.extend(["--openvino-device", str(openvino_device)])
+    if reranker:
+        cmd.extend(["--reranker", str(reranker)])
+    if multi_workspace:
+        cmd.append("--multi-workspace")
     if json_logs:
         cmd.append("--json-logs")
     if max_body_bytes is not None:

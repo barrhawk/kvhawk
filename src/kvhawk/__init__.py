@@ -19,7 +19,15 @@ from .json_grammar import JsonSelectorGrammar
 from .layers import KVLAYER_SCHEMA, LayerRecord
 from .local_daemon import UnixSocketKVHawkClient, ensure_local_daemon
 from .mmap_store import CacheFileLock, safe_replace
-from .onnx_embedder import DEFAULT_ONNX_MODEL, ONNX_MODEL_PRESETS, OnnxInt8Embedder
+from .onnx_embedder import (
+    DEFAULT_ONNX_MAX_TOKENS,
+    DEFAULT_ONNX_MODEL,
+    DEFAULT_RERANKER_MODEL,
+    ONNX_MODEL_PRESETS,
+    RERANKER_MODEL_PRESETS,
+    OnnxCrossEncoderReranker,
+    OnnxInt8Embedder,
+)
 from .ops import init_mcp_config, pull_onnx_model, run_doctor
 from .symbol_graph import SymbolGraphIndex
 from .tlb import MultiMmapTLB, NumpyTokenTLB

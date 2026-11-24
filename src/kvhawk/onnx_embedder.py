@@ -12,24 +12,72 @@ from typing import Iterable
 
 import numpy as np
 
-DEFAULT_ONNX_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+DEFAULT_ONNX_MODEL = "Xenova/bge-small-en-v1.5"
+DEFAULT_ONNX_MAX_TOKENS = 512
+DEFAULT_RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
+DEFAULT_RERANKER_MAX_TOKENS = 256
 QUANT_DTYPE_INT8 = "int8_sym_f16scale"
 
 ONNX_MODEL_PRESETS: dict[str, tuple[str, int]] = {
-    "minilm": ("sentence-transformers/all-MiniLM-L6-v2", 128),
+    "bge-small": ("Xenova/bge-small-en-v1.5", 512),
     "arctic-xs": ("Snowflake/snowflake-arctic-embed-xs", 512),
     "arctic-s": ("Snowflake/snowflake-arctic-embed-s", 512),
-    "bge-small": ("Xenova/bge-small-en-v1.5", 512),
+    "minilm": ("sentence-transformers/all-MiniLM-L6-v2", 128),
+}
+
+_ONNX_REPO_DEFAULT_MAX_TOKENS: dict[str, int] = {
+    repo_id.lower(): max_t for repo_id, max_t in ONNX_MODEL_PRESETS.values()
+}
+_ONNX_REPO_DEFAULT_MAX_TOKENS["baai/bge-small-en-v1.5"] = 512
+
+RERANKER_MODEL_PRESETS: dict[str, tuple[str, int]] = {
+    "ms-marco-minilm": ("Xenova/ms-marco-MiniLM-L-6-v2", 256),
+    "ms-marco-minilm-l2": ("Xenova/ms-marco-MiniLM-L-2-v2", 96),
+    "fast-reranker": ("Xenova/ms-marco-MiniLM-L-2-v2", 96),
+    "minilm-reranker": ("Xenova/ms-marco-MiniLM-L-6-v2", 256),
+    "bge-reranker-base": ("Xenova/bge-reranker-base", 512),
 }
 
 
 def resolve_onnx_model_spec(model_id: str | None, max_tokens: int | None = None) -> tuple[str, int]:
     raw = str(model_id or DEFAULT_ONNX_MODEL).strip()
     key = raw.lower()
+    if key in ("default", "auto"):
+        return DEFAULT_ONNX_MODEL, int(max_tokens) if max_tokens is not None else DEFAULT_ONNX_MAX_TOKENS
     if key in ONNX_MODEL_PRESETS:
         repo_id, default_max = ONNX_MODEL_PRESETS[key]
         return repo_id, int(max_tokens) if max_tokens is not None else default_max
-    return raw, int(max_tokens) if max_tokens is not None else 128
+    if key in _ONNX_REPO_DEFAULT_MAX_TOKENS:
+        return raw, int(max_tokens) if max_tokens is not None else _ONNX_REPO_DEFAULT_MAX_TOKENS[key]
+    if max_tokens is not None:
+        return raw, int(max_tokens)
+    if any(tag in key for tag in ("bge", "arctic", "e5", "nomic", "gte", "jina", "coderank", "code")):
+        return raw, 512
+    return raw, 128
+
+
+def resolve_reranker_model_spec(
+    model_id: str | bool | None,
+    max_tokens: int | None = None,
+) -> tuple[str, int] | None:
+    if model_id is None or model_id is False:
+        return None
+    if model_id is True:
+        return DEFAULT_RERANKER_MODEL, int(max_tokens) if max_tokens is not None else DEFAULT_RERANKER_MAX_TOKENS
+    raw = str(model_id).strip()
+    key = raw.lower()
+    if not key or key in ("off", "none", "false", "0", "disabled"):
+        return None
+    if key in ("on", "true", "1", "auto", "default"):
+        return DEFAULT_RERANKER_MODEL, int(max_tokens) if max_tokens is not None else DEFAULT_RERANKER_MAX_TOKENS
+    if key == "cross-encoder/ms-marco-minilm-l-6-v2":
+        # Map PyTorch-only HF repo ID cleanly to its pre-exported zero-PyTorch ONNX INT8 mirror unless local dir.
+        if not Path(raw).is_dir():
+            return DEFAULT_RERANKER_MODEL, int(max_tokens) if max_tokens is not None else DEFAULT_RERANKER_MAX_TOKENS
+    if key in RERANKER_MODEL_PRESETS:
+        repo_id, default_max = RERANKER_MODEL_PRESETS[key]
+        return repo_id, int(max_tokens) if max_tokens is not None else default_max
+    return raw, int(max_tokens) if max_tokens is not None else DEFAULT_RERANKER_MAX_TOKENS
 
 
 def _physical_cpu_cores() -> int:
@@ -775,4 +823,189 @@ class CpuDenseInt8Store:
         idx = np.argpartition(sims, -k)[-k:]
         out = [(float(sims[i]), int(bids[i])) for i in idx if sims[i] > -1e8]
         out.sort(key=lambda x: x[0], reverse=True)
+        return out
+
+
+class OnnxCrossEncoderReranker:
+    """Zero-PyTorch INT8 ONNX cross-encoder reranker (Stage-2 top-N -> top-K) with offline graceful fallback."""
+
+    def __init__(
+        self,
+        model_id: str | bool | None = DEFAULT_RERANKER_MODEL,
+        max_tokens: int | None = None,
+        num_threads: int | None = None,
+    ):
+        spec = resolve_reranker_model_spec(model_id, max_tokens)
+        if spec is None:
+            self.model_id = ""
+            self.max_tokens = DEFAULT_RERANKER_MAX_TOKENS
+            self.disabled_reason: str | None = "disabled"
+        else:
+            self.model_id, resolved_max = spec
+            self.max_tokens = max(32, int(resolved_max))
+            self.disabled_reason = None
+        self.is_hash_test = self.model_id == "hash_reranker_test"
+        self._hw = detect_intel_hardware()
+        if num_threads is not None:
+            self.num_threads = int(num_threads)
+        elif self._hw.get("is_intel_hybrid") and int(self._hw.get("p_cores_physical", 0)) > 0:
+            # Small-batch cross-encoder matrices stall on mixed P/E-core thread barriers; pin to P-cores.
+            self.num_threads = int(self._hw["p_cores_physical"])
+        else:
+            self.num_threads = min(6, _recommended_cpu_threads(self._hw))
+        self.onnx_variant = "hash_reranker_test" if self.is_hash_test else "unloaded"
+        self._lock = threading.Lock()
+        self._tok = None
+        self._sess = None
+        self._input_names: set[str] = set()
+
+    @property
+    def is_available(self) -> bool:
+        return self.disabled_reason is None and bool(self.model_id)
+
+    def _resolve_files(self) -> tuple[Path, Path, str]:
+        local_root = Path(self.model_id)
+        cands = _select_onnx_candidates(prefer_fp16_gpu=False)
+        tok_path: Path | None = None
+        onnx_path: Path | None = None
+        selected = "local"
+
+        if local_root.is_dir():
+            for cand in cands:
+                if (local_root / cand).is_file():
+                    onnx_path = local_root / cand
+                    selected = cand
+                    break
+            if (local_root / "tokenizer.json").is_file():
+                tok_path = local_root / "tokenizer.json"
+        else:
+            from huggingface_hub import hf_hub_download
+
+            tok_path = Path(hf_hub_download(self.model_id, "tokenizer.json"))
+            for cand in cands:
+                try:
+                    onnx_path = Path(hf_hub_download(self.model_id, cand))
+                    selected = cand
+                    break
+                except Exception:
+                    continue
+
+        if tok_path is None or not tok_path.is_file():
+            raise FileNotFoundError(f"Could not resolve tokenizer.json for reranker {self.model_id!r}")
+        if onnx_path is None or not onnx_path.is_file():
+            raise FileNotFoundError(f"Could not resolve ONNX weights for reranker {self.model_id!r}")
+        return tok_path, onnx_path, selected
+
+    def ensure_loaded(self) -> bool:
+        if not self.is_available:
+            return False
+        if self.is_hash_test or self._sess is not None:
+            return True
+        with self._lock:
+            if not self.is_available:
+                return False
+            if self._sess is not None:
+                return True
+            try:
+                import onnxruntime as ort
+                from tokenizers import Tokenizer
+
+                tok_path, onnx_path, selected = self._resolve_files()
+                if selected.endswith("model.onnx"):
+                    cache_qdir = Path(os.environ.get("KVHAWK_ONNX_CACHE", Path.home() / ".cache" / "kvhawk_onnx_int8"))
+                    cache_qdir.mkdir(parents=True, exist_ok=True)
+                    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", self.model_id)
+                    q_out = cache_qdir / f"{safe_name}_rerank_quint8.onnx"
+                    if not q_out.is_file():
+                        try:
+                            from onnxruntime.quantization import QuantType, quantize_dynamic
+
+                            quantize_dynamic(str(onnx_path), str(q_out), weight_type=QuantType.QUInt8)
+                        except Exception:
+                            q_out = onnx_path
+                    if q_out.is_file() and q_out != onnx_path:
+                        onnx_path = q_out
+                        selected = f"{selected}->dynamic_quint8"
+
+                tok = Tokenizer.from_file(str(tok_path))
+                tok.enable_truncation(max_length=self.max_tokens)
+                tok.no_padding()
+
+                so = ort.SessionOptions()
+                so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                so.intra_op_num_threads = max(1, self.num_threads)
+                so.inter_op_num_threads = 1
+                try:
+                    so.add_session_config_entry("session.intra_op.allow_spinning", "1")
+                except Exception:
+                    pass
+                sess = ort.InferenceSession(str(onnx_path), sess_options=so, providers=["CPUExecutionProvider"])
+                self._tok = tok
+                self._sess = sess
+                self._input_names = {inp.name for inp in sess.get_inputs()}
+                self.onnx_variant = selected
+                return True
+            except Exception as exc:
+                self.disabled_reason = f"unavailable: {exc}"
+                return False
+
+    def _hash_score_pairs(self, query: str, passages: list[str]) -> np.ndarray:
+        q_toks = set(re.findall(r"[a-z0-9_]{2,}", query.lower()))
+        scores = np.zeros((len(passages),), dtype=np.float32)
+        if not q_toks:
+            return scores
+        for i, p in enumerate(passages):
+            p_low = p.lower()
+            p_toks = set(re.findall(r"[a-z0-9_]{2,}", p_low))
+            overlap = len(q_toks & p_toks)
+            exact_phrase = 2.0 if query.strip().lower() in p_low else 0.0
+            scores[i] = float(overlap) / max(1.0, float(len(q_toks))) * 4.0 + exact_phrase - 1.5
+        return scores
+
+    def score_pairs(self, query: str, passages: list[str], batch_size: int = 24) -> np.ndarray | None:
+        if not passages:
+            return np.zeros((0,), dtype=np.float32)
+        if not self.is_available:
+            return None
+        if self.is_hash_test:
+            return self._hash_score_pairs(query, passages)
+        if not self.ensure_loaded():
+            return None
+        assert self._tok is not None and self._sess is not None
+
+        bs = max(1, int(batch_size))
+        n = len(passages)
+        out = np.empty((n,), dtype=np.float32)
+        pad_id = self._tok.token_to_id("[PAD]")
+        pad_val = int(pad_id) if pad_id is not None else 0
+        # Trim very long passages before Rust tokenization so 24 pairs stay inside ~15-30ms CPU budget.
+        char_cap = max(512, self.max_tokens * 5)
+        pairs = [(query, p[:char_cap]) for p in passages]
+
+        for s0 in range(0, n, bs):
+            b_pairs = pairs[s0 : s0 + bs]
+            encs = self._tok.encode_batch(b_pairs)
+            max_l = max(1, max(len(e.ids) for e in encs))
+            cur_bs = len(encs)
+            ids = np.full((cur_bs, max_l), pad_val, dtype=np.int64)
+            mask = np.zeros((cur_bs, max_l), dtype=np.int64)
+            tids = np.zeros((cur_bs, max_l), dtype=np.int64) if "token_type_ids" in self._input_names else None
+            for ri, enc in enumerate(encs):
+                ln = len(enc.ids)
+                if ln:
+                    ids[ri, :ln] = enc.ids
+                    mask[ri, :ln] = enc.attention_mask
+                    if tids is not None and getattr(enc, "type_ids", None):
+                        tids[ri, :ln] = enc.type_ids
+            feed = {"input_ids": ids, "attention_mask": mask}
+            if tids is not None:
+                feed["token_type_ids"] = tids
+            logits = np.asarray(self._sess.run(None, feed)[0], dtype=np.float32)
+            if logits.ndim == 2 and logits.shape[1] == 1:
+                sc = logits[:, 0]
+            elif logits.ndim == 2 and logits.shape[1] >= 2:
+                sc = logits[:, 1] - logits[:, 0]
+            else:
+                sc = logits.reshape(-1)
+            out[s0 : s0 + cur_bs] = sc
         return out

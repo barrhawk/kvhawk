@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime
+import gzip
 import hmac
 import json
 import math
@@ -14,6 +15,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,14 +26,17 @@ DEFAULT_REQUEST_TIMEOUT_S = 30.0
 
 READ_ROUTES: frozenset[str] = frozenset({
     "/health",
+    "/v1/health",
     "/metrics",
     "/v1/layers",
+    "/v1/workspaces",
     "/v1/search",
     "/v1/locate",
     "/v1/brief",
     "/v1/select",
     "/v1/symbol",
     "/v1/graph",
+    "/v1/read",
     "/v1/impact",
     "/v1/verify",
 })
@@ -251,6 +256,7 @@ def _build_handler_class(
     request_timeout_s: float = DEFAULT_REQUEST_TIMEOUT_S,
     json_logs: bool = False,
     metrics: DaemonMetrics | None = None,
+    multiplexer: Any = None,
 ) -> type[BaseHTTPRequestHandler]:
     """Build an HTTP request handler class bound to `workspace` (reused by TCP and UDS servers)."""
     metrics_obj = metrics if metrics is not None else DaemonMetrics()
@@ -260,6 +266,16 @@ def _build_handler_class(
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         timeout = req_timeout
+
+        def _active_workspace(self, req: dict | None = None) -> KVHawkWorkspace:
+            if multiplexer is None:
+                return workspace
+            req_root = self.headers.get("X-KVHawk-Workspace")
+            if not req_root and isinstance(req, dict):
+                req_root = req.get("workspace_root") or req.get("repo_root")
+            if req_root:
+                return multiplexer.resolve(req_root)
+            return workspace
 
         def setup(self) -> None:
             super().setup()
@@ -312,13 +328,21 @@ def _build_handler_class(
                     bytes=len(raw),
                     latency_ms=round(lat_ms, 3),
                 )
+            ae = (self.headers.get("Accept-Encoding") or "").lower()
+            use_gzip = ("gzip" in ae) and len(raw) >= 512
+            payload_bytes = gzip.compress(raw, compresslevel=5) if use_gzip else raw
             self.send_response(status)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(raw)))
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Content-Length", str(len(payload_bytes)))
             if self.close_connection:
                 self.send_header("Connection", "close")
+            else:
+                self.send_header("Connection", "keep-alive")
             self.end_headers()
-            self.wfile.write(raw)
+            self.wfile.write(payload_bytes)
 
         def _send_json(self, status: int, payload: dict) -> None:
             raw = json.dumps(payload).encode("utf-8")
@@ -391,21 +415,33 @@ def _build_handler_class(
                 self.close_connection = True
                 self._send_json(401, {"error": "Unauthorized"})
                 return
-            if path == "/health":
-                self._send_json(200, {"ok": True, **workspace.stats()})
+            if path in ("/health", "/v1/health"):
+                ws_cur = self._active_workspace()
+                st = ws_cur.stats()
+                if multiplexer is not None:
+                    st["multi_workspace"] = True
+                    st["active_workspaces"] = len(multiplexer.list_workspaces())
+                self._send_json(200, {"ok": True, **st})
+            elif path == "/v1/workspaces":
+                if multiplexer is not None:
+                    self._send_json(200, {"multi_workspace": True, "workspaces": multiplexer.list_workspaces()})
+                else:
+                    self._send_json(200, {"multi_workspace": False, "workspaces": [{"repo_path": str(workspace.repo_path) if workspace.repo_path else None}]})
             elif path == "/metrics":
+                ws_cur = self._active_workspace()
                 qs = parse_qs(query_str)
                 fmt = (qs.get("format", [""])[0] or "").lower()
                 if fmt == "json":
-                    self._send_json(200, metrics_obj.snapshot(workspace))
+                    self._send_json(200, metrics_obj.snapshot(ws_cur))
                 else:
                     self._send_text(
                         200,
-                        metrics_obj.render_prometheus(workspace),
+                        metrics_obj.render_prometheus(ws_cur),
                         content_type="text/plain; version=0.0.4; charset=utf-8",
                     )
             elif path == "/v1/layers":
-                self._send_json(200, {"layers": workspace.list_layers()})
+                ws_cur = self._active_workspace()
+                self._send_json(200, {"layers": ws_cur.list_layers()})
             else:
                 self._send_json(404, {"error": f"Unknown route: {path}"})
 
@@ -422,25 +458,31 @@ def _build_handler_class(
                 return
             try:
                 req = self._read_json()
+                ws_cur = self._active_workspace(req)
                 if path == "/v1/index":
                     if "files" in req:
-                        out = workspace.index_files(
+                        out = ws_cur.index_files(
                             req["files"],
                             repo_label=req.get("repo_label", req.get("repo_path", "<remote>")),
                             max_blocks=int(req.get("max_blocks", 50000)),
                         )
                     else:
-                        out = workspace.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
+                        out = ws_cur.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
                 elif path == "/v1/locate":
-                    out = workspace.locate(
+                    out = ws_cur.locate(
                         req["query"],
                         top_k=int(req.get("top_k", 8)),
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
                         expand_graph=bool(req.get("expand_graph", False)),
+                        path_glob=req.get("path_glob"),
+                        exclude_glob=req.get("exclude_glob"),
+                        include_tests=req.get("include_tests"),
+                        ast_kind=req.get("ast_kind"),
+                        rerank=req.get("rerank"),
                     )
                 elif path == "/v1/brief":
-                    out = workspace.brief(
+                    out = ws_cur.brief(
                         req["query"],
                         page_blocks=int(req.get("page_blocks", 8)),
                         max_new_tokens=int(req.get("max_new_tokens", 128)),
@@ -449,7 +491,7 @@ def _build_handler_class(
                         expand_graph=bool(req.get("expand_graph", False)),
                     )
                 elif path == "/v1/select":
-                    out = workspace.select_blocks(
+                    out = ws_cur.select_blocks(
                         req["query"],
                         candidate_blocks=int(req.get("candidate_blocks", 40)),
                         max_selected=int(req.get("max_selected", 6)),
@@ -457,16 +499,21 @@ def _build_handler_class(
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
                         expand_graph=bool(req.get("expand_graph", True)),
+                        path_glob=req.get("path_glob"),
+                        exclude_glob=req.get("exclude_glob"),
+                        include_tests=req.get("include_tests"),
+                        ast_kind=req.get("ast_kind"),
+                        max_tokens=req.get("max_tokens"),
                     )
                 elif path == "/v1/symbol":
-                    out = workspace.find_symbol(
+                    out = ws_cur.find_symbol(
                         req["name"],
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
                         top_k=int(req.get("top_k", 16)),
                     )
                 elif path == "/v1/graph":
-                    out = workspace.graph_neighbors(
+                    out = ws_cur.graph_neighbors(
                         block_id=req.get("block_id"),
                         symbol=req.get("symbol"),
                         rel_path=req.get("rel_path"),
@@ -475,18 +522,33 @@ def _build_handler_class(
                         max_nodes=int(req.get("max_nodes", 24)),
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
+                        include_text=bool(req.get("include_text", False)),
+                    )
+                elif path == "/v1/read":
+                    out = ws_cur.read_file_span(
+                        req["rel_path"],
+                        line_start=int(req.get("line_start", 1)),
+                        line_end=int(req["line_end"]) if req.get("line_end") is not None else None,
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
                     )
                 elif path == "/v1/search":
-                    out = workspace.search(
+                    out = ws_cur.search(
                         req["query"],
                         top_k=int(req.get("top_k", 8)),
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
                         expand_graph=bool(req.get("expand_graph", True)),
                         strategy=str(req.get("strategy", "auto")),
+                        path_glob=req.get("path_glob"),
+                        exclude_glob=req.get("exclude_glob"),
+                        include_tests=req.get("include_tests"),
+                        ast_kind=req.get("ast_kind"),
+                        max_tokens=req.get("max_tokens"),
+                        rerank=req.get("rerank"),
                     )
                 elif path == "/v1/impact":
-                    out = workspace.impact_analysis(
+                    out = ws_cur.impact_analysis(
                         base_ref=req.get("base_ref"),
                         changed_files=req.get("changed_files"),
                         depth=int(req.get("depth", 2)),
@@ -495,7 +557,7 @@ def _build_handler_class(
                         namespaces=req.get("namespaces"),
                     )
                 elif path == "/v1/verify":
-                    out = workspace.verify_citations(
+                    out = ws_cur.verify_citations(
                         symbols=req.get("symbols"),
                         files=req.get("files"),
                         spans=req.get("spans"),
@@ -503,7 +565,7 @@ def _build_handler_class(
                         namespaces=req.get("namespaces"),
                     )
                 elif path == "/v1/mount_image":
-                    out = workspace.mount_image(
+                    out = ws_cur.mount_image(
                         req["name"],
                         req["image"],
                         namespace=req.get("namespace"),
@@ -512,19 +574,19 @@ def _build_handler_class(
                     )
                 elif path == "/v1/patch":
                     if "content" in req:
-                        out = workspace.patch_content(req["path"], req["content"])
+                        out = ws_cur.patch_content(req["path"], req["content"])
                     else:
-                        out = workspace.patch_file(req["path"])
+                        out = ws_cur.patch_file(req["path"])
                 elif path == "/v1/mount":
-                    out = workspace.mount_cartridge(
+                    out = ws_cur.mount_cartridge(
                         req["name"],
                         req["path"],
                         namespace=req.get("namespace"),
                     )
                 elif path == "/v1/unmount":
-                    out = workspace.unmount_cartridge(req["name"])
+                    out = ws_cur.unmount_cartridge(req["name"])
                 elif path == "/v1/layers/commit":
-                    out = workspace.commit_layer(
+                    out = ws_cur.commit_layer(
                         req["name"],
                         source_dir=req.get("source_dir"),
                         whiteout_paths=req.get("whiteout_paths"),
@@ -533,9 +595,9 @@ def _build_handler_class(
                         files=req.get("files"),
                     )
                 elif path == "/v1/layers/load":
-                    out = workspace.load_layer(req["layer_dir"], verify=bool(req.get("verify", True)))
+                    out = ws_cur.load_layer(req["layer_dir"], verify=bool(req.get("verify", True)))
                 elif path == "/v1/layers/pop":
-                    out = workspace.pop_layer(name=req.get("name"))
+                    out = ws_cur.pop_layer(name=req.get("name"))
                 else:
                     self._send_json(404, {"error": f"Unknown route: {path}"})
                     return
@@ -573,6 +635,7 @@ def create_server(
     json_logs: bool = False,
     tls_cert: str | None = None,
     tls_key: str | None = None,
+    multiplexer: Any = None,
 ) -> ThreadingHTTPServer:
     """Create a multi-threaded HTTP(S) server bound to `workspace`."""
     if bool(tls_cert) != bool(tls_key):
@@ -587,6 +650,7 @@ def create_server(
         request_timeout_s=request_timeout_s,
         json_logs=json_logs,
         metrics=metrics,
+        multiplexer=multiplexer,
     )
     srv = ThreadingHTTPServer((host, int(port)), handler_cls)
     srv.daemon_threads = True
@@ -608,8 +672,14 @@ def main():
     ap.add_argument("--unix-socket", default=None, help="Bind local Unix domain socket path instead of TCP host:port")
     ap.add_argument("--repo", default=None, help="Initial repository directory to index")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
-    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (minilm, arctic-xs, arctic-s, bge-small)")
+    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (bge-small, arctic-xs, arctic-s, minilm)")
     ap.add_argument("--dense-max-tokens", type=int, default=None, help="Max token length for CPU ONNX dense encoder")
+    ap.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 INT8 ONNX cross-encoder reranker (auto, ms-marco-minilm, off, or model path)")
+    ap.add_argument("--reranker-top-n", type=int, default=24, help="Candidate pool size sent to Stage-2 cross-encoder reranker")
+    ap.add_argument("--selector-adapter", default=None, help="Optional BF16 L15..L34 PEFT safetensors adapter path for Tier-2 GPU selector")
+    ap.add_argument("--multi-workspace", action="store_true", help="Enable roots-aware LRU multi-workspace UDS/HTTP multiplexer (~/.kvhawk/workspaces/<repo_hash>/)")
+    ap.add_argument("--workspace-cache-root", default=None, help="Override cache root for --multi-workspace (default: ~/.kvhawk/workspaces)")
+    ap.add_argument("--max-workspaces", type=int, default=8, help="Maximum LRU workspaces kept open in --multi-workspace mode")
     ap.add_argument("--use-coreml", action="store_true", help="Enable bucketed CoreML execution provider on macOS if available")
     ap.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"], help="ONNX execution accelerator (auto, cpu, openvino, coreml)")
     ap.add_argument("--iris-xe", action="store_true", help="Shortcut for --accelerator openvino --openvino-device GPU (Intel Iris Xe FP16)")
@@ -640,15 +710,13 @@ def main():
     ap.add_argument("--prewarm", action="store_true", help="Preload GPU model/router or CPU dense encoder before binding server")
     args = ap.parse_args()
 
-    ws = KVHawkWorkspace(
-        repo_path=args.repo,
+    ws_common_kwargs = dict(
         mode=args.mode,
         model_dir=args.model,
         router_ckpt=args.router,
         shard_dir=args.shard_dir,
         dense_model=args.dense_model,
         persist=args.persist,
-        cache_dir=args.cache_dir,
         watch=args.watch,
         debounce_ms=args.debounce_ms,
         git_layers=args.git_layers,
@@ -660,7 +728,25 @@ def main():
         use_coreml=args.use_coreml,
         accelerator="openvino" if args.iris_xe else args.accelerator,
         openvino_device=args.openvino_device or ("GPU" if args.iris_xe else None),
+        reranker=args.reranker,
+        reranker_top_n=args.reranker_top_n,
+        selector_adapter=args.selector_adapter,
     )
+    ws = KVHawkWorkspace(
+        repo_path=args.repo,
+        cache_dir=args.cache_dir,
+        **ws_common_kwargs,
+    )
+    mux = None
+    if args.multi_workspace:
+        from .local_daemon import DEFAULT_WORKSPACES_ROOT, WorkspaceMultiplexer
+
+        mux = WorkspaceMultiplexer(
+            default_workspace=ws,
+            cache_root=args.workspace_cache_root or DEFAULT_WORKSPACES_ROOT,
+            max_workspaces=args.max_workspaces,
+            ws_kwargs=ws_common_kwargs,
+        )
     for idx, m_spec in enumerate(args.mount_image or ()):
         if "=" in m_spec:
             ns_name, img_ref = m_spec.split("=", 1)
@@ -699,6 +785,7 @@ def main():
             max_body_bytes=args.max_body_bytes,
             request_timeout_s=args.request_timeout,
             json_logs=args.json_logs,
+            multiplexer=mux,
         )
         listen_desc = f"unix://{args.unix_socket}"
     else:
@@ -713,6 +800,7 @@ def main():
             json_logs=args.json_logs,
             tls_cert=args.tls_cert,
             tls_key=args.tls_key,
+            multiplexer=mux,
         )
         scheme = "https" if (args.tls_cert and args.tls_key) else "http"
         listen_desc = f"{scheme}://{args.host}:{args.port}"
@@ -740,7 +828,10 @@ def main():
         pass
     finally:
         srv.server_close()
-        ws.close()
+        if mux is not None:
+            mux.close_all()
+        else:
+            ws.close()
         _emit_log(args.json_logs, "stopped", f"Stopped {listen_desc}", listen=listen_desc)
 
 

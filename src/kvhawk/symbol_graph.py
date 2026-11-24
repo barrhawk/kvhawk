@@ -16,6 +16,37 @@ from .mmap_store import safe_replace
 
 SG_BINARY_MAGIC = b"KVHKSG01"
 SG_FORMAT_VERSION = 1
+_SG_FLAG_HAS_EDGE_TYPES = 1
+
+EDGE_CALLS = 1
+EDGE_IMPORTS = 2
+EDGE_INHERITS = 3
+EDGE_TESTS = 4
+
+EDGE_TYPE_TO_NAME: dict[int, str] = {
+    EDGE_CALLS: "calls",
+    EDGE_IMPORTS: "imports",
+    EDGE_INHERITS: "inherits",
+    EDGE_TESTS: "tests",
+}
+
+_TEST_PATH_TOKENS = ("/tests/", "/test/", "/__tests__/", "/spec/", "/specs/")
+
+
+def _is_test_block(rel_path: str, symbol_name: str = "") -> bool:
+    p = "/" + str(rel_path or "").replace("\\", "/").lstrip("./").lower()
+    base = p.rsplit("/", 1)[-1]
+    if any(tok in p for tok in _TEST_PATH_TOKENS):
+        return True
+    if base.startswith("test_") or base.endswith(("_test.py", "_test.go", "_test.rs", "_test.c", "_test.cc", "_test.cpp")):
+        return True
+    if ".test." in base or ".spec." in base:
+        return True
+    sym = str(symbol_name or "")
+    if sym.startswith(("test_", "Test")):
+        return True
+    return False
+
 
 # 100-byte header:
 # magic(8), version(u32), flags(u32), n_edges(u64),
@@ -27,6 +58,304 @@ SG_FORMAT_VERSION = 1
 # n_meta(u32), n_ref_nodes(u32), total_refs(u64)
 _SG_HEADER_STRUCT = struct.Struct("<8sIIQIQIQIQIQIQIIQ")
 assert _SG_HEADER_STRUCT.size == 100
+
+
+class _CompactGraphShard:
+    """Compact CSR + NumPy read-only graph shard for mounted `.kvimage` cartridges (10x lower RAM than Python dicts)."""
+
+    __slots__ = (
+        "mount_name",
+        "bid_offset",
+        "namespace",
+        "n_edges",
+        "strs",
+        "out_nodes",
+        "out_offs",
+        "out_edges",
+        "out_types",
+        "in_nodes",
+        "in_offs",
+        "in_edges",
+        "in_types",
+        "_in_built",
+        "meta_bids",
+        "meta_rel_sids",
+        "meta_ns_sids",
+        "meta_sym_sids",
+        "meta_scope_sids",
+        "meta_kind_sids",
+        "sym_bids_flat",
+        "sym_map",
+        "sym_lower_to_keys",
+        "nf_bids_flat",
+        "nf_map",
+        "fi_imp_sids",
+        "fi_map",
+        "suffix_to_rels",
+        "_suffixes_built",
+        "_min_bid",
+        "_max_bid",
+    )
+
+    def __init__(self, mount_name: str, bin_path: Path, bid_offset: int, override_namespace: str | None):
+        raw = bin_path.read_bytes()
+        if len(raw) < _SG_HEADER_STRUCT.size:
+            raise ValueError(f"Truncated symbol_graph binary header in {bin_path}")
+        (
+            magic,
+            ver,
+            flags,
+            n_edges_hdr,
+            n_strings,
+            str_bytes_len,
+            n_out_nodes,
+            total_out_edges,
+            n_sym_entries,
+            total_sym_bids,
+            n_ns_files,
+            total_nf_bids,
+            n_file_imps,
+            total_fi_imps,
+            n_meta,
+            n_ref_nodes,
+            total_refs,
+        ) = _SG_HEADER_STRUCT.unpack_from(raw, 0)
+        if magic != SG_BINARY_MAGIC or ver != SG_FORMAT_VERSION:
+            raise ValueError(f"Invalid symbol_graph binary magic={magic!r} version={ver}")
+
+        mv = memoryview(raw)
+        pos = _SG_HEADER_STRUCT.size
+
+        def _take_copy(dtype: Any, count: int) -> np.ndarray:
+            nonlocal pos
+            item_sz = np.dtype(dtype).itemsize
+            nbytes = int(count) * item_sz
+            if pos + nbytes > len(raw):
+                raise ValueError(f"Truncated symbol_graph binary payload in {bin_path}")
+            arr = np.frombuffer(mv, dtype=dtype, count=int(count), offset=pos).copy()
+            pos += nbytes
+            return arr
+
+        str_offs = _take_copy("<u8", n_strings + 1)
+        if pos + str_bytes_len > len(raw):
+            raise ValueError(f"Truncated string pool in {bin_path}")
+        str_pool_bytes = raw[pos : pos + str_bytes_len]
+        pos += str_bytes_len
+        strs = [
+            str_pool_bytes[int(s) : int(e)].decode("utf-8")
+            for s, e in zip(str_offs[:-1].tolist(), str_offs[1:].tolist())
+        ]
+
+        out_nodes = _take_copy("<i8", n_out_nodes)
+        out_offs = _take_copy("<i8", n_out_nodes + 1)
+        out_edges = _take_copy("<i8", total_out_edges)
+
+        sym_sids = _take_copy("<u4", n_sym_entries)
+        sym_offs = _take_copy("<u8", n_sym_entries + 1)
+        sym_bids_flat = _take_copy("<i8", total_sym_bids)
+
+        nf_ns_sids = _take_copy("<u4", n_ns_files)
+        nf_rel_sids = _take_copy("<u4", n_ns_files)
+        nf_offs = _take_copy("<u8", n_ns_files + 1)
+        nf_bids_flat = _take_copy("<i8", total_nf_bids)
+
+        fi_ns_sids = _take_copy("<u4", n_file_imps)
+        fi_rel_sids = _take_copy("<u4", n_file_imps)
+        fi_offs = _take_copy("<u8", n_file_imps + 1)
+        fi_imp_sids = _take_copy("<u4", total_fi_imps)
+
+        meta_bids = _take_copy("<i8", n_meta)
+        meta_rel_sids = _take_copy("<u4", n_meta)
+        meta_ns_sids = _take_copy("<u4", n_meta)
+        meta_sym_sids = _take_copy("<u4", n_meta)
+        meta_scope_sids = _take_copy("<u4", n_meta)
+        meta_kind_sids = _take_copy("<u4", n_meta)
+
+        # Skip ref_bids/ref_offs/ref_sids without allocating Python tuples (read-only mounted shard!)
+        pos += int(n_ref_nodes) * 8 + int(n_ref_nodes + 1) * 8 + int(total_refs) * 4
+        if pos > len(raw):
+            raise ValueError(f"Truncated symbol_graph refs section in {bin_path}")
+
+        if (flags & _SG_FLAG_HAS_EDGE_TYPES) and pos + int(total_out_edges) <= len(raw):
+            out_types = np.frombuffer(mv, dtype=np.uint8, count=int(total_out_edges), offset=pos).copy()
+        else:
+            out_types = np.full((int(total_out_edges),), EDGE_CALLS, dtype=np.uint8)
+
+        off = int(bid_offset)
+        if off:
+            if out_nodes.size:
+                out_nodes += off
+            if out_edges.size:
+                out_edges += off
+            if sym_bids_flat.size:
+                sym_bids_flat += off
+            if nf_bids_flat.size:
+                nf_bids_flat += off
+            if meta_bids.size:
+                meta_bids += off
+
+        self.mount_name = mount_name
+        self.bid_offset = off
+        self.namespace = str(override_namespace) if override_namespace else ""
+        self.n_edges = int(max(n_edges_hdr, total_out_edges))
+        self.strs = strs
+
+        self.out_nodes = out_nodes
+        self.out_offs = out_offs
+        self.out_edges = out_edges
+        self.out_types = out_types
+        self.in_nodes = np.zeros((0,), dtype=np.int64)
+        self.in_offs = np.zeros((1,), dtype=np.int64)
+        self.in_edges = np.zeros((0,), dtype=np.int64)
+        self.in_types = np.zeros((0,), dtype=np.uint8)
+        self._in_built = False
+
+        self.meta_bids = meta_bids
+        self.meta_rel_sids = meta_rel_sids
+        self.meta_ns_sids = meta_ns_sids
+        self.meta_sym_sids = meta_sym_sids
+        self.meta_scope_sids = meta_scope_sids
+        self.meta_kind_sids = meta_kind_sids
+
+        self.sym_bids_flat = sym_bids_flat
+        self.sym_map: dict[str, tuple[int, int]] = {}
+        self.sym_lower_to_keys: dict[str, list[str]] = {}
+        for sid, s0, e0 in zip(sym_sids.tolist(), sym_offs[:-1].tolist(), sym_offs[1:].tolist()):
+            if e0 <= s0:
+                continue
+            sym = strs[sid]
+            if not sym:
+                continue
+            self.sym_map[sym] = (int(s0), int(e0))
+            self.sym_lower_to_keys.setdefault(sym.lower(), []).append(sym)
+
+        self.nf_bids_flat = nf_bids_flat
+        self.nf_map: dict[tuple[str, str], tuple[int, int]] = {}
+        for ns_id, rel_id, s0, e0 in zip(
+            nf_ns_sids.tolist(), nf_rel_sids.tolist(), nf_offs[:-1].tolist(), nf_offs[1:].tolist()
+        ):
+            if e0 <= s0:
+                continue
+            ns = self.namespace if self.namespace else (strs[ns_id] or "default")
+            self.nf_map[(ns, strs[rel_id])] = (int(s0), int(e0))
+
+        self.fi_imp_sids = fi_imp_sids
+        self.fi_map: dict[tuple[str, str], tuple[int, int]] = {}
+        for ns_id, rel_id, s0, e0 in zip(
+            fi_ns_sids.tolist(), fi_rel_sids.tolist(), fi_offs[:-1].tolist(), fi_offs[1:].tolist()
+        ):
+            if e0 <= s0:
+                continue
+            ns = self.namespace if self.namespace else (strs[ns_id] or "default")
+            self.fi_map[(ns, strs[rel_id])] = (int(s0), int(e0))
+
+        self.suffix_to_rels: dict[tuple[str, str], list[str]] = {}
+        self._suffixes_built = False
+
+        lo = int(meta_bids[0]) if meta_bids.size else off
+        hi = int(meta_bids[-1]) if meta_bids.size else off - 1
+        if out_nodes.size:
+            lo = min(lo, int(out_nodes[0]))
+            hi = max(hi, int(out_nodes[-1]))
+        self._min_bid = lo
+        self._max_bid = hi
+
+    def contains_bid_range(self, bid: int) -> bool:
+        return self._min_bid <= bid <= self._max_bid
+
+    def ensure_in_edges(self) -> None:
+        if self._in_built:
+            return
+        self._in_built = True
+        total = int(self.out_edges.size)
+        if total == 0 or self.out_nodes.size == 0:
+            return
+        counts = np.diff(self.out_offs)
+        src_rep = np.repeat(self.out_nodes, counts)
+        order = np.argsort(self.out_edges, kind="mergesort")
+        dst_sorted = self.out_edges[order]
+        src_sorted = src_rep[order]
+        typ_sorted = self.out_types[order]
+        uniq_dst, first_idx = np.unique(dst_sorted, return_index=True)
+        in_offs = np.empty((uniq_dst.size + 1,), dtype=np.int64)
+        in_offs[:-1] = first_idx
+        in_offs[-1] = total
+        self.in_nodes = uniq_dst
+        self.in_offs = in_offs
+        self.in_edges = np.ascontiguousarray(src_sorted, dtype=np.int64)
+        self.in_types = np.ascontiguousarray(typ_sorted, dtype=np.uint8)
+
+    def get_bid_meta(self, bid: int) -> tuple[str, str, str, str, str] | None:
+        if not self.meta_bids.size or bid < self._min_bid or bid > self._max_bid:
+            return None
+        idx = int(np.searchsorted(self.meta_bids, bid))
+        if idx < self.meta_bids.size and int(self.meta_bids[idx]) == bid:
+            ns = self.namespace if self.namespace else (self.strs[int(self.meta_ns_sids[idx])] or "default")
+            return (
+                self.strs[int(self.meta_rel_sids[idx])],
+                ns,
+                self.strs[int(self.meta_sym_sids[idx])],
+                self.strs[int(self.meta_scope_sids[idx])],
+                self.strs[int(self.meta_kind_sids[idx])],
+            )
+        return None
+
+    def get_out_edges(self, bid: int) -> tuple[int, ...]:
+        if not self.out_nodes.size or bid < self._min_bid or bid > self._max_bid:
+            return ()
+        idx = int(np.searchsorted(self.out_nodes, bid))
+        if idx < self.out_nodes.size and int(self.out_nodes[idx]) == bid:
+            s0 = int(self.out_offs[idx])
+            e0 = int(self.out_offs[idx + 1])
+            return tuple(int(x) for x in self.out_edges[s0:e0].tolist())
+        return ()
+
+    def get_out_edge_type(self, u: int, v: int) -> int | None:
+        if not self.out_nodes.size or u < self._min_bid or u > self._max_bid:
+            return None
+        idx = int(np.searchsorted(self.out_nodes, u))
+        if idx < self.out_nodes.size and int(self.out_nodes[idx]) == u:
+            s0 = int(self.out_offs[idx])
+            e0 = int(self.out_offs[idx + 1])
+            seg = self.out_edges[s0:e0]
+            matches = np.flatnonzero(seg == v)
+            if matches.size:
+                return int(self.out_types[s0 + int(matches[0])])
+        return None
+
+    def get_in_edges(self, bid: int) -> tuple[int, ...]:
+        self.ensure_in_edges()
+        if not self.in_nodes.size:
+            return ()
+        idx = int(np.searchsorted(self.in_nodes, bid))
+        if idx < self.in_nodes.size and int(self.in_nodes[idx]) == bid:
+            s0 = int(self.in_offs[idx])
+            e0 = int(self.in_offs[idx + 1])
+            return tuple(int(x) for x in self.in_edges[s0:e0].tolist())
+        return ()
+
+    def get_file_imports(self, ns: str, rel: str) -> tuple[str, ...]:
+        span = self.fi_map.get((ns, rel))
+        if span is None:
+            return ()
+        s0, e0 = span
+        return tuple(self.strs[int(i)] for i in self.fi_imp_sids[s0:e0].tolist())
+
+    def get_file_bids(self, ns: str, rel: str) -> list[int]:
+        span = self.nf_map.get((ns, rel))
+        if span is None:
+            return []
+        return [int(b) for b in self.nf_bids_flat[span[0] : span[1]].tolist()]
+
+    def ensure_suffix_index(self) -> None:
+        if self._suffixes_built:
+            return
+        self._suffixes_built = True
+        for ns, rel in self.nf_map.keys():
+            for suf in _path_suffixes(rel):
+                lst = self.suffix_to_rels.setdefault((ns, suf), [])
+                if rel not in lst:
+                    lst.append(rel)
 
 _EXT_SUFFIX_CANDIDATES: tuple[str, ...] = (
     "",
@@ -123,15 +452,18 @@ class SymbolGraphIndex:
         self.bid_to_meta: dict[int, tuple[str, str, str, str, str]] = {}
         self.bid_to_symbols: dict[int, tuple[str, ...]] = {}
         self.bid_to_refs: dict[int, tuple[str, ...]] = {}
+        self.bid_to_inherits: dict[int, tuple[str, ...]] = {}
         self.file_imports: dict[tuple[str, str], tuple[str, ...]] = {}
         self.ns_file_to_bids: dict[tuple[str, str], list[int]] = {}
         self.ns_suffix_to_rels: dict[tuple[str, str], list[str]] = {}
         self.out_edges: dict[int, tuple[int, ...]] = {}
+        self.out_edge_types: dict[int, tuple[int, ...]] = {}
         self.in_edges: dict[int, set[int]] = {}
         self._in_edges_hydrated_from_snap = False
         self.n_edges = 0
         self._load_lock = threading.RLock()
         self._mounted_graphs: dict[str, dict[str, Any]] = {}
+        self._csr_shards: dict[str, _CompactGraphShard] = {}
         self._pending_mounts: dict[str, tuple[Path, int, str, int, int]] = {}
 
     def clear(self):
@@ -145,14 +477,17 @@ class SymbolGraphIndex:
         self.bid_to_meta.clear()
         self.bid_to_symbols.clear()
         self.bid_to_refs.clear()
+        self.bid_to_inherits.clear()
         self.file_imports.clear()
         self.ns_file_to_bids.clear()
         self.ns_suffix_to_rels.clear()
         self.out_edges.clear()
+        self.out_edge_types.clear()
         self.in_edges.clear()
         self._in_edges_hydrated_from_snap = False
         self.n_edges = 0
         self._mounted_graphs.clear()
+        self._csr_shards.clear()
         self._pending_mounts.clear()
 
     @property
@@ -162,9 +497,9 @@ class SymbolGraphIndex:
             if ((self._lazy_bin_path is not None or self._lazy_json_path is not None) and not self.symbol_to_bids)
             else len(self.symbol_to_bids)
         )
-        if self._pending_mounts:
-            return base_n + sum(int(v[3]) for v in self._pending_mounts.values())
-        return base_n
+        shard_n = sum(len(sh.sym_map) for sh in self._csr_shards.values())
+        pend_n = sum(int(v[3]) for v in self._pending_mounts.values()) if self._pending_mounts else 0
+        return base_n + shard_n + pend_n
 
     def _ensure_suffix_index(self):
         if self._suffixes_built:
@@ -201,7 +536,9 @@ class SymbolGraphIndex:
                         if not lset:
                             self.symbol_lower_to_keys.pop(sym.lower(), None)
         self.bid_to_refs.pop(bid, None)
+        self.bid_to_inherits.pop(bid, None)
         old_out = self.out_edges.pop(bid, None)
+        self.out_edge_types.pop(bid, None)
         if old_out is not None:
             for dst in old_out:
                 rev = self.in_edges.get(dst)
@@ -329,55 +666,99 @@ class SymbolGraphIndex:
         ns: str,
         tombstones: set[int],
         max_edges: int = 16,
-    ) -> tuple[int, ...]:
+    ) -> tuple[tuple[int, ...], tuple[int, ...]]:
         refs = self.bid_to_refs.get(bid, ())
+        inherits = self.bid_to_inherits.get(bid, ())
         imps = self.file_imports.get((ns, rel_path), ())
         imp_files = self._resolve_import_targets(ns, rel_path, imps)
         imp_file_set = set(imp_files)
         src_top = self._top_dir(rel_path)
         src_meta = self.get_bid_meta(bid) or (rel_path, ns, "", "", "")
+        src_is_test = _is_test_block(rel_path, src_meta[2])
 
         targets: list[int] = []
+        edge_types: list[int] = []
         seen: set[int] = {bid}
 
-        def _add_target(dst: int):
+        def _add_target(dst: int, etype: int, allow_same_file: bool = False):
             if dst in seen or dst in tombstones:
                 return
             dmeta = self.get_bid_meta(dst)
-            if dmeta is None or dmeta[1] != ns or dmeta[0] == rel_path:
+            if dmeta is None or dmeta[1] != ns:
+                return
+            if not allow_same_file and dmeta[0] == rel_path:
                 return
             seen.add(dst)
             targets.append(dst)
+            edge_types.append(int(etype))
 
-        # Priority 1: symbols defined in explicitly imported/included files within same namespace
-        # Priority 2: unique / low-ambiguity symbols defined anywhere in same namespace (same-subtree first)
-        low_priority_hits: list[int] = []
-        for ref in refs:
+        def _lookup_cands(sym_ref: str) -> set[int] | None:
+            cands = self.symbol_to_bids.get(sym_ref)
+            if not cands and "::" in sym_ref:
+                for part in sym_ref.split("::"):
+                    cands = self.symbol_to_bids.get(part)
+                    if cands:
+                        break
+            return cands
+
+        # Priority 0: Explicit inheritance / trait implementation edges (`inherits`)
+        for base_sym in inherits:
             if len(targets) >= max_edges:
                 break
-            cands = self.symbol_to_bids.get(ref)
+            cands = _lookup_cands(base_sym)
             if not cands:
-                # Fallback for Rust/C++ module->symbol suffix (e.g., Socket::new -> new / Socket)
-                if "::" in ref:
-                    for part in ref.split("::"):
-                        cands = self.symbol_to_bids.get(part)
-                        if cands:
-                            break
-                if not cands:
-                    continue
+                continue
             ns_active: list[int] = []
             for d in cands:
                 if d == bid or d in tombstones:
                     continue
                 dm = self.get_bid_meta(d)
-                if dm is not None and dm[1] == ns and dm[0] != rel_path:
+                if dm is not None and dm[1] == ns:
                     ns_active.append(d)
+            if not ns_active:
+                continue
+            same_or_imp = [
+                d for d in ns_active
+                if (self.get_bid_meta(d) or ("",))[0] == rel_path
+                or (self.get_bid_meta(d) or ("",))[0] in imp_file_set
+            ]
+            chosen = sorted(same_or_imp)[:2] if same_or_imp else (sorted(ns_active)[:2] if len(ns_active) <= 3 else [])
+            for d in chosen:
+                _add_target(d, EDGE_INHERITS, allow_same_file=True)
+                if len(targets) >= max_edges:
+                    break
+
+        # Priority 1: symbols defined in explicitly imported/included files or same-file definitions
+        # Priority 2: unique / low-ambiguity symbols defined anywhere in same namespace (same-subtree first)
+        call_etype = EDGE_TESTS if src_is_test else EDGE_CALLS
+        same_file_hits: list[int] = []
+        low_priority_hits: list[int] = []
+        for ref in refs:
+            if len(targets) >= max_edges:
+                break
+            cands = _lookup_cands(ref)
+            if not cands:
+                continue
+            ns_active = []
+            sf_cands = []
+            for d in cands:
+                if d == bid or d in tombstones:
+                    continue
+                dm = self.get_bid_meta(d)
+                if dm is None or dm[1] != ns:
+                    continue
+                if dm[0] == rel_path:
+                    sf_cands.append(d)
+                else:
+                    ns_active.append(d)
+            if sf_cands and len(sf_cands) <= 2:
+                same_file_hits.extend(sorted(sf_cands)[:2])
             if not ns_active:
                 continue
             imp_hits = [d for d in ns_active if (self.get_bid_meta(d) or ("",))[0] in imp_file_set]
             if imp_hits:
                 for d in sorted(imp_hits)[:2]:
-                    _add_target(d)
+                    _add_target(d, call_etype, allow_same_file=False)
                     if len(targets) >= max_edges:
                         break
             else:
@@ -394,10 +775,16 @@ class SymbolGraphIndex:
                             continue
                         low_priority_hits.append(d)
 
+        # Add same-file helper/exception definition edges cleanly (e.g. handler -> helper/exception in same file)
+        for d in same_file_hits:
+            if len(targets) >= max_edges:
+                break
+            _add_target(d, call_etype, allow_same_file=True)
+
         for d in low_priority_hits:
             if len(targets) >= max_edges:
                 break
-            _add_target(d)
+            _add_target(d, call_etype, allow_same_file=False)
 
         # Priority 3: connect #include / import file entry blocks so file-level dependency traversal works cleanly
         if len(targets) < max_edges and imp_files:
@@ -410,11 +797,11 @@ class SymbolGraphIndex:
                     tbids = [b for b in self.ns_file_to_bids.get((ns, target_rel), ()) if b not in tombstones]
                     if tbids:
                         best_t = next((b for b in tbids if self._is_named_code_block(b)), tbids[0])
-                        _add_target(best_t)
+                        _add_target(best_t, EDGE_IMPORTS, allow_same_file=False)
 
-        return tuple(targets[:max_edges])
+        return tuple(targets[:max_edges]), tuple(edge_types[:max_edges])
 
-    def _set_out_edges(self, bid: int, edges: tuple[int, ...]):
+    def _set_out_edges(self, bid: int, edges: tuple[int, ...], edge_types: tuple[int, ...] | None = None):
         old = self.out_edges.get(bid, ())
         if old:
             for d in old:
@@ -423,11 +810,15 @@ class SymbolGraphIndex:
                     rev.discard(bid)
             self.n_edges = max(0, self.n_edges - len(old))
         self.out_edges[bid] = edges
+        if edge_types is not None and len(edge_types) == len(edges):
+            self.out_edge_types[bid] = tuple(int(t) for t in edge_types)
+        else:
+            self.out_edge_types[bid] = (EDGE_CALLS,) * len(edges)
         for d in edges:
             self.in_edges.setdefault(d, set()).add(bid)
         self.n_edges += len(edges)
 
-    def _ingest_metadata(self, blocks: list[Any], extra_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]]):
+    def _ingest_metadata(self, blocks: list[Any], extra_meta: dict[int, tuple[Any, ...]]):
         for bm in blocks:
             bid = int(bm.block_id)
             rel_path = str(bm.rel_path)
@@ -442,7 +833,14 @@ class SymbolGraphIndex:
                 lst.append(bid)
             self._register_file_suffixes(ns, rel_path)
 
-            def_syms, imps, refs = extra_meta.get(bid, ((sym,) if sym else (), (), ()))
+            raw_em = extra_meta.get(bid)
+            if raw_em is None:
+                def_syms, imps, refs, inherits = ((sym,) if sym else ()), (), (), ()
+            elif len(raw_em) >= 4:
+                def_syms, imps, refs, inherits = raw_em[0], raw_em[1], raw_em[2], raw_em[3]
+            else:
+                def_syms, imps, refs = raw_em[0], raw_em[1], raw_em[2]
+                inherits = ()
             norm_syms = tuple(dict.fromkeys(s for s in ((sym,) + tuple(def_syms)) if s))
             if norm_syms:
                 self.bid_to_symbols[bid] = norm_syms
@@ -457,11 +855,13 @@ class SymbolGraphIndex:
                     self.file_imports[(ns, rel_path)] = merged
             if refs:
                 self.bid_to_refs[bid] = tuple(refs)
+            if inherits:
+                self.bid_to_inherits[bid] = tuple(inherits)
 
     def build_base(
         self,
         blocks: list[Any],
-        extra_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]],
+        extra_meta: dict[int, tuple[Any, ...]],
     ):
         self.clear()
         self._suffixes_built = True
@@ -471,18 +871,19 @@ class SymbolGraphIndex:
         empty_tomb: set[int] = set()
         for bm in blocks:
             bid = int(bm.block_id)
-            edges = self._compute_edges_for_bid(bid, bm.rel_path, getattr(bm, "namespace", "default"), empty_tomb)
+            edges, etypes = self._compute_edges_for_bid(bid, bm.rel_path, getattr(bm, "namespace", "default"), empty_tomb)
             if edges:
                 bm.edge_ids = edges
-                self._set_out_edges(bid, edges)
+                self._set_out_edges(bid, edges, etypes)
             else:
                 bm.edge_ids = ()
                 self.out_edges[bid] = ()
+                self.out_edge_types[bid] = ()
 
     def add_blocks(
         self,
         blocks: list[Any],
-        extra_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]],
+        extra_meta: dict[int, tuple[Any, ...]],
         tombstones: set[int],
     ):
         if not blocks:
@@ -493,9 +894,9 @@ class SymbolGraphIndex:
         new_syms: set[str] = set()
         for bm in blocks:
             bid = int(bm.block_id)
-            edges = self._compute_edges_for_bid(bid, bm.rel_path, getattr(bm, "namespace", "default"), tombstones)
+            edges, etypes = self._compute_edges_for_bid(bid, bm.rel_path, getattr(bm, "namespace", "default"), tombstones)
             bm.edge_ids = edges
-            self._set_out_edges(bid, edges)
+            self._set_out_edges(bid, edges, etypes)
             for s in self.bid_to_symbols.get(bid, ()):
                 new_syms.add(s)
 
@@ -517,15 +918,22 @@ class SymbolGraphIndex:
                     continue
                 u_rel, u_ns = u_meta[0], u_meta[1]
                 cur = list(self.get_out_edges(u_bid))
+                cur_t = list(self.out_edge_types.get(u_bid, (EDGE_CALLS,) * len(cur)))
+                if len(cur_t) < len(cur):
+                    cur_t.extend([EDGE_CALLS] * (len(cur) - len(cur_t)))
+                u_is_test = _is_test_block(u_rel, u_meta[2])
+                u_inh = set(self.bid_to_inherits.get(u_bid, ()))
                 changed = False
                 for r in refs:
                     for dst in new_ns_by_sym.get(r, ()):
                         dm = self.get_bid_meta(dst)
-                        if dm is not None and dm[1] == u_ns and dm[0] != u_rel and dst not in cur and len(cur) < 16:
+                        if dm is not None and dm[1] == u_ns and dst != u_bid and dst not in cur and len(cur) < 16:
                             cur.append(dst)
+                            et = EDGE_INHERITS if r in u_inh else (EDGE_TESTS if u_is_test else EDGE_CALLS)
+                            cur_t.append(et)
                             changed = True
                 if changed:
-                    self._set_out_edges(u_bid, tuple(cur))
+                    self._set_out_edges(u_bid, tuple(cur), tuple(cur_t))
 
     def remove_bids(self, bids: Iterable[int]):
         self._ensure_loaded()
@@ -538,11 +946,21 @@ class SymbolGraphIndex:
             return m
         if self._snap is not None and 0 <= bid < self._snap.n_records:
             return self._snap.get_block_meta_tuple(bid)
+        for sh in self._csr_shards.values():
+            if sh.contains_bid_range(bid):
+                m = sh.get_bid_meta(bid)
+                if m is not None:
+                    return m
         if self._pending_mounts:
             self._ensure_loaded()
             m = self.bid_to_meta.get(bid)
             if m is not None:
                 return m
+            for sh in self._csr_shards.values():
+                if sh.contains_bid_range(bid):
+                    m = sh.get_bid_meta(bid)
+                    if m is not None:
+                        return m
         return None
 
     def get_out_edges(self, bid: int) -> tuple[int, ...]:
@@ -550,20 +968,111 @@ class SymbolGraphIndex:
             return self.out_edges[bid]
         if self._snap is not None and 0 <= bid < self._snap.n_records:
             return self._snap.get_edge_ids(bid)
+        for sh in self._csr_shards.values():
+            if sh.contains_bid_range(bid):
+                out = sh.get_out_edges(bid)
+                if out:
+                    return out
         if self._pending_mounts:
             self._ensure_loaded()
             if bid in self.out_edges:
                 return self.out_edges[bid]
+            for sh in self._csr_shards.values():
+                if sh.contains_bid_range(bid):
+                    out = sh.get_out_edges(bid)
+                    if out:
+                        return out
         return ()
+
+    def get_edge_type(self, u: int, v: int) -> str:
+        """Return typed edge label (`calls`, `imports`, `inherits`, `tests`) for directed edge u -> v."""
+        if u in self.out_edges:
+            edges = self.out_edges[u]
+            etypes = self.out_edge_types.get(u)
+            if etypes is not None and len(etypes) == len(edges):
+                for dst, et in zip(edges, etypes):
+                    if dst == v:
+                        return EDGE_TYPE_TO_NAME.get(int(et), "calls")
+        for sh in self._csr_shards.values():
+            if sh.contains_bid_range(u):
+                et_code = sh.get_out_edge_type(u, v)
+                if et_code is not None:
+                    return EDGE_TYPE_TO_NAME.get(et_code, "calls")
+        mu = self.get_bid_meta(u)
+        if mu is not None and _is_test_block(mu[0], mu[2]):
+            return "tests"
+        return "calls"
+
+    def get_file_bids(self, rel_path: str, namespaces: set[str] | None = None) -> list[int]:
+        """Return all block IDs for `rel_path` across both base/overlay and compact mounted CSR shards."""
+        self._ensure_loaded()
+        out: list[int] = []
+        seen: set[int] = set()
+        if namespaces is not None:
+            for ns_i in namespaces:
+                for b in self.ns_file_to_bids.get((ns_i, rel_path), ()):
+                    if b not in seen:
+                        seen.add(b)
+                        out.append(b)
+                for sh in self._csr_shards.values():
+                    for b in sh.get_file_bids(ns_i, rel_path):
+                        if b not in seen:
+                            seen.add(b)
+                            out.append(b)
+        else:
+            for (_ns_k, rel_k), blist in self.ns_file_to_bids.items():
+                if rel_k == rel_path:
+                    for b in blist:
+                        if b not in seen:
+                            seen.add(b)
+                            out.append(b)
+            for sh in self._csr_shards.values():
+                if sh.namespace:
+                    for b in sh.get_file_bids(sh.namespace, rel_path):
+                        if b not in seen:
+                            seen.add(b)
+                            out.append(b)
+                else:
+                    for (_ns_k, rel_k), (s0, e0) in sh.nf_map.items():
+                        if rel_k == rel_path:
+                            for b in sh.nf_bids_flat[s0:e0].tolist():
+                                ib = int(b)
+                                if ib not in seen:
+                                    seen.add(ib)
+                                    out.append(ib)
+        return out
+
+    def get_exact_symbol_bids(self, sym: str) -> set[int]:
+        """Return exact-match block IDs for `sym` across base/overlay and compact mounted CSR shards."""
+        self._ensure_loaded()
+        out: set[int] = set(self.symbol_to_bids.get(sym, ()))
+        for sh in self._csr_shards.values():
+            span = sh.sym_map.get(sym)
+            if span is not None:
+                out.update(int(b) for b in sh.sym_bids_flat[span[0] : span[1]].tolist())
+        return out
+
+    def _get_in_edges_for_bid(self, bid: int) -> list[int]:
+        out: list[int] = []
+        base_in = self.in_edges.get(bid)
+        if base_in:
+            out.extend(base_in)
+        for sh in self._csr_shards.values():
+            if sh.contains_bid_range(bid):
+                sh_in = sh.get_in_edges(bid)
+                if sh_in:
+                    out.extend(sh_in)
+        return out
 
     def _ensure_in_edges(self):
         with self._load_lock:
-            if self._in_edges_hydrated_from_snap or self._snap is None:
-                return
-            for src, dsts in self._snap.iter_base_edges():
-                for d in dsts:
-                    self.in_edges.setdefault(d, set()).add(src)
-            self._in_edges_hydrated_from_snap = True
+            if not self._in_edges_hydrated_from_snap and self._snap is not None:
+                for src, dsts in self._snap.iter_base_edges():
+                    for d in dsts:
+                        self.in_edges.setdefault(d, set()).add(src)
+                self._in_edges_hydrated_from_snap = True
+            for sh in self._csr_shards.values():
+                sh.ensure_in_edges()
 
     @staticmethod
     def _resolve_bin_path(path: str | Path) -> Path:
@@ -607,9 +1116,14 @@ class SymbolGraphIndex:
         out_nodes = sorted(out_map.keys())
         out_offs: list[int] = [0]
         out_edges_flat: list[int] = []
+        out_types_flat: list[int] = []
         for u in out_nodes:
             dsts = out_map[u]
+            etypes = self.out_edge_types.get(u)
+            if etypes is None or len(etypes) != len(dsts):
+                etypes = (EDGE_CALLS,) * len(dsts)
             out_edges_flat.extend(int(d) for d in dsts)
+            out_types_flat.extend(int(t) for t in etypes)
             out_offs.append(len(out_edges_flat))
 
         sym_items = [(sym, sorted(bids)) for sym, bids in self.symbol_to_bids.items() if bids]
@@ -674,7 +1188,7 @@ class SymbolGraphIndex:
         hdr = _SG_HEADER_STRUCT.pack(
             SG_BINARY_MAGIC,
             SG_FORMAT_VERSION,
-            0,
+            _SG_FLAG_HAS_EDGE_TYPES,
             int(max(self.n_edges, len(out_edges_flat))),
             len(str_to_id),
             len(str_pool_bytes),
@@ -727,6 +1241,8 @@ class SymbolGraphIndex:
                 fh.write(np.asarray(ref_bids, dtype="<i8").tobytes())
                 fh.write(np.asarray(ref_offs, dtype="<u8").tobytes())
                 fh.write(np.asarray(ref_sids, dtype="<u4").tobytes())
+                if out_types_flat:
+                    fh.write(np.asarray(out_types_flat, dtype=np.uint8).tobytes())
             safe_replace(tmp, target)
         except Exception:
             tmp.unlink(missing_ok=True)
@@ -820,6 +1336,11 @@ class SymbolGraphIndex:
         ref_offs = _take_arr("<u8", n_ref_nodes + 1)
         ref_sids = _take_arr("<u4", total_refs)
 
+        if (_flags & _SG_FLAG_HAS_EDGE_TYPES) and pos + int(total_out_edges) <= len(raw):
+            out_types_flat = _take_arr(np.uint8, total_out_edges)
+        else:
+            out_types_flat = None
+
         if clear_first:
             self.clear()
 
@@ -910,10 +1431,12 @@ class SymbolGraphIndex:
 
         # 6) CSR out_edges & in_edges
         oe_list = out_edges_flat.tolist()
+        ot_list = out_types_flat.tolist() if out_types_flat is not None else None
         for u_raw, s0, e0 in zip(out_nodes.tolist(), out_offs[:-1].tolist(), out_offs[1:].tolist()):
             u = int(u_raw) + off
             dsts = tuple(int(d) + off for d in oe_list[int(s0) : int(e0)])
-            self._set_out_edges(u, dsts)
+            etypes = tuple(int(t) for t in ot_list[int(s0) : int(e0)]) if ot_list is not None else None
+            self._set_out_edges(u, dsts, etypes)
             if mount_tracker is not None:
                 mount_tracker["bids"].add(u)
 
@@ -1047,6 +1570,17 @@ class SymbolGraphIndex:
                 return True
 
             self._ensure_loaded()
+            if bin_p.is_file():
+                shard = _CompactGraphShard(name, bin_p, bid_offset=int(bid_offset), override_namespace=ns)
+                self._csr_shards[name] = shard
+                self._mounted_graphs[name] = {
+                    "compact_shard": True,
+                    "bid_offset": int(bid_offset),
+                    "namespace": ns,
+                    "n_edges": shard.n_edges,
+                }
+                self.n_edges += int(shard.n_edges)
+                return True
             tracker: dict[str, Any] = {
                 "bids": set(),
                 "ns_file_keys": set(),
@@ -1054,21 +1588,12 @@ class SymbolGraphIndex:
                 "bid_offset": int(bid_offset),
                 "namespace": ns,
             }
-            if bin_p.is_file():
-                ok = self._read_binary_into(
-                    bin_p,
-                    clear_first=False,
-                    bid_offset=int(bid_offset),
-                    override_namespace=ns,
-                    mount_tracker=tracker,
-                )
-            else:
-                ok = self._read_json_into(
-                    json_p,
-                    bid_offset=int(bid_offset),
-                    override_namespace=ns,
-                    mount_tracker=tracker,
-                )
+            ok = self._read_json_into(
+                json_p,
+                bid_offset=int(bid_offset),
+                override_namespace=ns,
+                mount_tracker=tracker,
+            )
             if ok:
                 self._mounted_graphs[name] = tracker
             return ok
@@ -1081,7 +1606,11 @@ class SymbolGraphIndex:
             if pend is not None:
                 self.n_edges = max(0, self.n_edges - int(pend[4]))
                 return True
+            shard = self._csr_shards.pop(name, None)
             tracker = self._mounted_graphs.pop(name, None)
+            if shard is not None:
+                self.n_edges = max(0, self.n_edges - int(shard.n_edges))
+                return True
             if tracker is None:
                 return False
             self._ensure_loaded()
@@ -1169,6 +1698,20 @@ class SymbolGraphIndex:
                     self.n_edges = max(0, self.n_edges - int(est_edges))
                     bin_p = mdir / "symbol_graph.bin"
                     json_p = mdir / "symbol_graph.json"
+                    try:
+                        if bin_p.is_file():
+                            shard = _CompactGraphShard(m_name, bin_p, bid_offset=int(bid_off), override_namespace=ns)
+                            self._csr_shards[m_name] = shard
+                            self._mounted_graphs[m_name] = {
+                                "compact_shard": True,
+                                "bid_offset": int(bid_off),
+                                "namespace": ns,
+                                "n_edges": shard.n_edges,
+                            }
+                            self.n_edges += int(shard.n_edges)
+                            continue
+                    except Exception:
+                        pass
                     tracker: dict[str, Any] = {
                         "bids": set(),
                         "ns_file_keys": set(),
@@ -1178,15 +1721,7 @@ class SymbolGraphIndex:
                     }
                     ok = False
                     try:
-                        if bin_p.is_file():
-                            ok = self._read_binary_into(
-                                bin_p,
-                                clear_first=False,
-                                bid_offset=int(bid_off),
-                                override_namespace=ns,
-                                mount_tracker=tracker,
-                            )
-                        elif json_p.is_file():
+                        if json_p.is_file():
                             ok = self._read_json_into(
                                 json_p,
                                 bid_offset=int(bid_off),
@@ -1198,20 +1733,101 @@ class SymbolGraphIndex:
                     if ok:
                         self._mounted_graphs[m_name] = tracker
 
+    def _get_file_imports(self, ns: str, rel: str) -> tuple[str, ...]:
+        imps = self.file_imports.get((ns, rel))
+        if imps:
+            return imps
+        for sh in self._csr_shards.values():
+            if not sh.namespace or sh.namespace == ns:
+                sh_imps = sh.get_file_imports(ns, rel)
+                if sh_imps:
+                    return sh_imps
+        return ()
+
+    def _resolve_import_targets_any(self, ns: str, src_rel: str, imps: tuple[str, ...]) -> list[str]:
+        if not imps:
+            return []
+        res = self._resolve_import_targets(ns, src_rel, imps)
+        if res or not self._csr_shards:
+            return res
+        # Check compact shards for matching namespace
+        src_dir = posixpath.dirname(src_rel)
+        src_top = self._top_dir(src_rel)
+        src_is_nested_subproj = bool(src_top and src_top.lower() not in self._STD_REPO_TOP_DIRS and src_rel.count("/") >= 2)
+        src_ext = posixpath.splitext(src_rel)[1].lower()
+        src_lang = self._EXT_LANG_FAMILY.get(src_ext)
+        resolved: list[str] = []
+        seen: set[str] = set()
+        for sh in self._csr_shards.values():
+            if sh.namespace and sh.namespace != ns:
+                continue
+            sh.ensure_suffix_index()
+
+            def _valid(hit_rel: str) -> bool:
+                if hit_rel == src_rel or hit_rel in seen:
+                    return False
+                if src_lang is not None:
+                    hit_lang = self._EXT_LANG_FAMILY.get(posixpath.splitext(hit_rel)[1].lower())
+                    if hit_lang is not None and hit_lang != src_lang:
+                        return False
+                if src_is_nested_subproj:
+                    hit_top = self._top_dir(hit_rel)
+                    if hit_top and hit_top != src_top and hit_top.lower() not in self._STD_REPO_TOP_DIRS:
+                        return False
+                return True
+
+            def _probe(cand: str):
+                norm = posixpath.normpath(cand.replace("\\", "/")).lstrip("/")
+                if norm.startswith("../"):
+                    return
+                for suf_ext in _EXT_SUFFIX_CANDIDATES:
+                    probe = f"{norm}{suf_ext}"
+                    if (ns, probe) in sh.nf_map and _valid(probe):
+                        seen.add(probe)
+                        resolved.append(probe)
+                        return
+                    for hit_rel in sh.suffix_to_rels.get((ns, probe), ()):
+                        if _valid(hit_rel):
+                            seen.add(hit_rel)
+                            resolved.append(hit_rel)
+                    low = probe.lower()
+                    if low != probe:
+                        for hit_rel in sh.suffix_to_rels.get((ns, low), ()):
+                            if _valid(hit_rel):
+                                seen.add(hit_rel)
+                                resolved.append(hit_rel)
+
+            for imp in imps:
+                c = imp.strip()
+                if not c:
+                    continue
+                if c.startswith(".") and src_dir:
+                    _probe(posixpath.join(src_dir, c))
+                _probe(c)
+                if "." in c and "/" not in c:
+                    _probe(c.replace(".", "/"))
+        return resolved
+
     def find_symbol(
         self,
         query: str,
         tombstones: set[int],
         allowed_bids: set[int] | None = None,
         top_k: int = 16,
+        namespaces: set[str] | None = None,
     ) -> list[tuple[int, float, str]]:
         """Find block IDs defining exact or matching symbols for query tokens."""
         self._ensure_loaded()
         q = str(query).strip()
-        if not q or not self.symbol_to_bids:
+        if not q or (not self.symbol_to_bids and not self._csr_shards):
             return []
         candidates: list[tuple[float, int, str]] = []
         seen_bids: set[int] = set()
+        active_shards = [
+            sh for sh in self._csr_shards.values()
+            if namespaces is None or not sh.namespace or sh.namespace in namespaces
+        ]
+        is_single_sym = (" " not in q and "\t" not in q and "\n" not in q and len(q) <= 80)
 
         def _score_key(sym: str, weight: float):
             for bid in self.symbol_to_bids.get(sym, ()):
@@ -1221,16 +1837,35 @@ class SymbolGraphIndex:
                     continue
                 seen_bids.add(bid)
                 candidates.append((weight, bid, sym))
+            for sh in active_shards:
+                span = sh.sym_map.get(sym)
+                if span is None:
+                    continue
+                for b_raw in sh.sym_bids_flat[span[0] : span[1]].tolist():
+                    bid = int(b_raw)
+                    if bid in seen_bids or bid in tombstones:
+                        continue
+                    if allowed_bids is not None and bid not in allowed_bids:
+                        continue
+                    seen_bids.add(bid)
+                    candidates.append((weight, bid, sym))
+
+        def _lower_keys(low_q: str) -> list[str]:
+            out_k: list[str] = list(self.symbol_lower_to_keys.get(low_q, ()))
+            for sh in active_shards:
+                ks = sh.sym_lower_to_keys.get(low_q)
+                if ks:
+                    out_k.extend(ks)
+            return out_k
 
         # 1) Exact match
-        if q in self.symbol_to_bids:
-            _score_key(q, 10.0)
+        _score_key(q, 10.0)
         # 2) Case-insensitive exact match
-        for exact_k in self.symbol_lower_to_keys.get(q.lower(), ()):
+        for exact_k in _lower_keys(q.lower()):
             if exact_k != q:
                 _score_key(exact_k, 8.5)
-        # 2.5) Container enclosing_scope fallback (e.g. classes/structs indexed on older snapshots without header symbol)
-        if not any(sc >= 8.0 for sc, _, _ in candidates) and len(q) >= 3:
+        # 2.5) Container enclosing_scope fallback (only for single-identifier queries, never NL sentences!)
+        if is_single_sym and not any(sc >= 8.0 for sc, _, _ in candidates) and len(q) >= 3:
             ql = q.lower()
             scope_best: dict[tuple[str, str], tuple[float, int, int, str]] = {}
             for bid_m, (rel_m, ns_m, sym_m, sc_m, _kd_m) in self.bid_to_meta.items():
@@ -1251,6 +1886,38 @@ class SymbolGraphIndex:
                 prev = scope_best.get(k_file)
                 if prev is None or (-cand_tup[0], cand_tup[1], cand_tup[2]) < (-prev[0], prev[1], prev[2]):
                     scope_best[k_file] = cand_tup
+            for sh in active_shards:
+                # Fast string-pool filter before scanning meta_scope_sids!
+                match_sids: dict[int, float] = {}
+                for sid, s_val in enumerate(sh.strs):
+                    if not s_val:
+                        continue
+                    s_low = s_val.lower()
+                    if s_val == q or s_val.endswith(f"::{q}"):
+                        match_sids[sid] = 8.0
+                    elif s_low == ql or s_low.endswith(f"::{ql}"):
+                        match_sids[sid] = 7.5
+                if match_sids and sh.meta_scope_sids.size:
+                    sid_arr = np.fromiter(match_sids.keys(), dtype=np.uint32)
+                    hit_idxs = np.flatnonzero(np.isin(sh.meta_scope_sids, sid_arr))
+                    for idx_i in hit_idxs.tolist():
+                        bid_m = int(sh.meta_bids[idx_i])
+                        if bid_m in seen_bids or bid_m in tombstones:
+                            continue
+                        if allowed_bids is not None and bid_m not in allowed_bids:
+                            continue
+                        sc_sid = int(sh.meta_scope_sids[idx_i])
+                        w = match_sids[sc_sid]
+                        sc_m = sh.strs[sc_sid]
+                        rel_m = sh.strs[int(sh.meta_rel_sids[idx_i])]
+                        ns_m = sh.namespace if sh.namespace else (sh.strs[int(sh.meta_ns_sids[idx_i])] or "default")
+                        sym_m = sh.strs[int(sh.meta_sym_sids[idx_i])]
+                        is_init = 0 if sym_m == "__init__" else 1
+                        cand_tup = (w, is_init, bid_m, sc_m)
+                        k_file = (ns_m, rel_m)
+                        prev = scope_best.get(k_file)
+                        if prev is None or (-cand_tup[0], cand_tup[1], cand_tup[2]) < (-prev[0], prev[1], prev[2]):
+                            scope_best[k_file] = cand_tup
             for w, _is_init, bid_m, sc_m in scope_best.values():
                 if bid_m not in seen_bids:
                     seen_bids.add(bid_m)
@@ -1259,18 +1926,23 @@ class SymbolGraphIndex:
         parts = [p for p in q.replace("::", " ").replace(".", " ").split() if len(p) >= 3]
         for tok_s in parts:
             clean = tok_s.strip("()[]{}.,:;\"'`")
-            if clean in self.symbol_to_bids:
-                _score_key(clean, 7.0)
-            for k in self.symbol_lower_to_keys.get(clean.lower(), ()):
+            _score_key(clean, 7.0)
+            for k in _lower_keys(clean.lower()):
                 _score_key(k, 6.0)
-        # 4) Substring prefix/contains match if still short
-        if len(candidates) < top_k and len(q) >= 3:
+        # 4) Substring prefix/contains match if still short (single-identifier queries only — avoids O(N_syms) scan on NL!)
+        if is_single_sym and len(candidates) < top_k and len(q) >= 3:
             ql = q.lower()
             for sym_low, keys in self.symbol_lower_to_keys.items():
                 if sym_low.startswith(ql) or (len(ql) >= 4 and ql in sym_low):
                     w = 4.5 if sym_low.startswith(ql) else 3.0
                     for k in keys:
                         _score_key(k, w)
+            for sh in active_shards:
+                for sym_low, keys in sh.sym_lower_to_keys.items():
+                    if sym_low.startswith(ql) or (len(ql) >= 4 and ql in sym_low):
+                        w = 4.5 if sym_low.startswith(ql) else 3.0
+                        for k in keys:
+                            _score_key(k, w)
 
         candidates.sort(key=lambda x: (-x[0], x[1]))
         return [(bid, sc, sym) for sc, bid, sym in candidates[: max(1, int(top_k))]]
@@ -1310,7 +1982,7 @@ class SymbolGraphIndex:
             ck = (ns_k, rel_k)
             got = imp_cache.get(ck)
             if got is None:
-                got = set(self._resolve_import_targets(ns_k, rel_k, self.file_imports.get(ck, ())))
+                got = set(self._resolve_import_targets_any(ns_k, rel_k, self._get_file_imports(ns_k, rel_k)))
                 imp_cache[ck] = got
             return got
 
@@ -1358,7 +2030,7 @@ class SymbolGraphIndex:
                             if len(discovered) >= max_n:
                                 break
                 if dir_norm in ("in", "both") and len(discovered) < max_n:
-                    in_cands = [v for v in self.in_edges.get(u, ()) if _allow_neighbor(v)]
+                    in_cands = [v for v in self._get_in_edges_for_bid(u) if _allow_neighbor(v)]
                     in_cands.sort(key=_nbr_rank)
                     for v in in_cands:
                         if (v, u) not in edge_seen:

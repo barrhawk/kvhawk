@@ -148,12 +148,13 @@ class IvfInt8Index:
             out[s0:e0] = blk
         return out
 
-    def _train_kmeans_pp(self, vecs_norm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def _train_kmeans_pp(self, vecs_norm: np.ndarray, total_n: int | None = None) -> tuple[np.ndarray, np.ndarray]:
         n = int(vecs_norm.shape[0])
+        eff_n = int(total_n) if total_n is not None else n
         if self._nlist_override is not None:
             k = min(max(1, self._nlist_override), n)
         else:
-            k = min(256, max(16, int(round(math.sqrt(n)))), n)
+            k = min(1024, max(16, int(round(math.sqrt(eff_n)))), n)
 
         rng = np.random.default_rng(self.seed)
         chosen: list[int] = [int(rng.integers(0, n))]
@@ -223,6 +224,18 @@ class IvfInt8Index:
             assign[s0:e0] = np.argmax(vecs_norm[s0:e0] @ c_t, axis=1).astype(np.int32)
         return centroids, assign
 
+    def _assign_chunks(self, vecs_i8: np.ndarray, scales_f16: np.ndarray, centroids: np.ndarray) -> np.ndarray:
+        """Assign all N quantized vectors to centroids in bounded-RAM 8192-row chunks."""
+        n = int(vecs_i8.shape[0])
+        assign = np.empty(n, dtype=np.int32)
+        c_t = np.ascontiguousarray(centroids.T, dtype=np.float32)
+        chunk = 8192
+        for s0 in range(0, n, chunk):
+            e0 = min(n, s0 + chunk)
+            blk = self._dequant_normalize(vecs_i8[s0:e0], scales_f16[s0:e0])
+            assign[s0:e0] = np.argmax(blk @ c_t, axis=1).astype(np.int32)
+        return assign
+
     def build(
         self,
         vecs_i8: np.ndarray,
@@ -249,7 +262,7 @@ class IvfInt8Index:
             n = int(v.shape[0])
 
         self._n_base = n
-        self._base_bid_set = {int(x) for x in b.tolist()}
+        self._base_bid_set = None  # Lazily populated only if remove_bids() is called (saves ~40MB at 500k)
 
         if n < self.ivf_threshold:
             self._use_ivf = False
@@ -261,8 +274,16 @@ class IvfInt8Index:
             self.base_bids = b
             return
 
-        vecs_norm = self._dequant_normalize(v, s)
-        centroids, assign = self._train_kmeans_pp(vecs_norm)
+        max_train = 65536
+        if n > max_train:
+            rng = np.random.default_rng(self.seed)
+            sample_idx = np.sort(rng.choice(n, size=max_train, replace=False))
+            vecs_norm = self._dequant_normalize(v[sample_idx], s[sample_idx])
+            centroids, _ = self._train_kmeans_pp(vecs_norm, total_n=n)
+            assign = self._assign_chunks(v, s, centroids)
+        else:
+            vecs_norm = self._dequant_normalize(v, s)
+            centroids, assign = self._train_kmeans_pp(vecs_norm, total_n=n)
         k = int(centroids.shape[0])
         order = np.argsort(assign, kind="stable")
 
@@ -386,7 +407,7 @@ class IvfInt8Index:
             all_i8, all_sc, all_b = self._materialize_active()
             self.build(all_i8, all_sc, all_b)
 
-    def _score_slice(
+    def _score_slice_arrays(
         self,
         q: np.ndarray,
         i8_mat: np.ndarray,
@@ -394,27 +415,43 @@ class IvfInt8Index:
         bids_arr: np.ndarray,
         tomb: set[int] | None,
         allowed_bids: set[int] | None,
-        out: list[tuple[int, float]],
+        sims_parts: list[np.ndarray],
+        bids_parts: list[np.ndarray],
     ) -> None:
         n = int(i8_mat.shape[0])
         if n == 0:
             return
         sims = (i8_mat.astype(np.float32) @ q) * sc_arr.astype(np.float32)
-        b_list = bids_arr.tolist()
-        s_list = sims.tolist()
         del_b = self._deleted_bids
-        if not del_b and tomb is None and allowed_bids is None:
-            out.extend((int(bid), float(sc)) for bid, sc in zip(b_list, s_list))
+        if not del_b and not tomb and allowed_bids is None:
+            sims_parts.append(sims)
+            bids_parts.append(bids_arr)
             return
-        for bid, sc in zip(b_list, s_list):
-            ib = int(bid)
-            if ib in del_b:
-                continue
-            if tomb is not None and ib in tomb:
-                continue
-            if allowed_bids is not None and ib not in allowed_bids:
-                continue
-            out.append((ib, float(sc)))
+        # Fast filter path: only inspect rows when filters exist
+        keep = np.ones((n,), dtype=bool)
+        if del_b or tomb:
+            b_list = bids_arr.tolist()
+            if del_b and tomb:
+                for i, ib in enumerate(b_list):
+                    if ib in del_b or ib in tomb:
+                        keep[i] = False
+            elif del_b:
+                for i, ib in enumerate(b_list):
+                    if ib in del_b:
+                        keep[i] = False
+            else:
+                assert tomb is not None
+                for i, ib in enumerate(b_list):
+                    if ib in tomb:
+                        keep[i] = False
+        if allowed_bids is not None:
+            b_list = bids_arr.tolist()
+            for i, ib in enumerate(b_list):
+                if keep[i] and ib not in allowed_bids:
+                    keep[i] = False
+        if np.any(keep):
+            sims_parts.append(sims[keep])
+            bids_parts.append(bids_arr[keep])
 
     def search(
         self,
@@ -438,7 +475,8 @@ class IvfInt8Index:
             return []
         q = q / q_norm
 
-        candidates: list[tuple[int, float]] = []
+        sims_parts: list[np.ndarray] = []
+        bids_parts: list[np.ndarray] = []
 
         if self._n_base > 0:
             if self._use_ivf and self.nlist > 0:
@@ -452,40 +490,65 @@ class IvfInt8Index:
                     s = int(self.offsets[cid])
                     e = int(self.offsets[cid + 1])
                     if e > s:
-                        self._score_slice(
+                        self._score_slice_arrays(
                             q,
                             self.base_i8[s:e],
                             self.base_sc[s:e],
                             self.base_bids[s:e],
                             tombstones,
                             allowed_bids,
-                            candidates,
+                            sims_parts,
+                            bids_parts,
                         )
             else:
                 chunk = 4096
                 for s0 in range(0, self._n_base, chunk):
                     e0 = min(self._n_base, s0 + chunk)
-                    self._score_slice(
+                    self._score_slice_arrays(
                         q,
                         self.base_i8[s0:e0],
                         self.base_sc[s0:e0],
                         self.base_bids[s0:e0],
                         tombstones,
                         allowed_bids,
-                        candidates,
+                        sims_parts,
+                        bids_parts,
                     )
 
         if self._ov_bids:
             ov_sims = (self._ov_i8.astype(np.float32) @ q) * self._ov_sc.astype(np.float32)
-            for bid, sc in zip(self._ov_bids, ov_sims.tolist()):
-                if tombstones is not None and bid in tombstones:
-                    continue
-                if allowed_bids is not None and bid not in allowed_bids:
-                    continue
-                candidates.append((int(bid), float(sc)))
+            ov_bids_arr = np.asarray(self._ov_bids, dtype=np.int64)
+            if not tombstones and allowed_bids is None:
+                sims_parts.append(ov_sims)
+                bids_parts.append(ov_bids_arr)
+            else:
+                keep_ov = [
+                    i
+                    for i, bid in enumerate(self._ov_bids)
+                    if (tombstones is None or bid not in tombstones)
+                    and (allowed_bids is None or bid in allowed_bids)
+                ]
+                if keep_ov:
+                    idx_ov = np.asarray(keep_ov, dtype=np.int64)
+                    sims_parts.append(ov_sims[idx_ov])
+                    bids_parts.append(ov_bids_arr[idx_ov])
 
-        candidates.sort(key=lambda x: (-x[1], x[0]))
-        return candidates[:k]
+        if not sims_parts:
+            return []
+        all_sims = sims_parts[0] if len(sims_parts) == 1 else np.concatenate(sims_parts)
+        all_bids = bids_parts[0] if len(bids_parts) == 1 else np.concatenate(bids_parts)
+        total = int(all_sims.size)
+        if total == 0:
+            return []
+        if total > k:
+            # Take slightly extra if ties could exist, then exact deterministic sort on (-score, bid)
+            k_sel = min(total, k + 8)
+            top_idx = np.argpartition(-all_sims, k_sel - 1)[:k_sel]
+            cands = [(int(all_bids[i]), float(all_sims[i])) for i in top_idx.tolist()]
+        else:
+            cands = [(int(b), float(s)) for b, s in zip(all_bids.tolist(), all_sims.tolist())]
+        cands.sort(key=lambda x: (-x[1], x[0]))
+        return cands[:k]
 
     def save_mmap(self, cache_dir: str | Path) -> Path:
         """Atomically persist `KVHKIVF1` binary header + centroids/offsets/ids/vectors/scales to `cache_dir`."""

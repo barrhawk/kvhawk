@@ -1,0 +1,902 @@
+{
+  "benchmark": "kvhawk_100m_mcp_frontier_v1",
+  "generated_utc": "2026-11-24T23:01:59Z",
+  "archive_verification": {
+    "actual_unique_tokens": 138494217,
+    "meets_100m_gate": true,
+    "active_blocks": 432035,
+    "meets_400k_blocks_gate": true,
+    "tier1_server_rss_gib": 2.272,
+    "meets_ram_gate_lt_2p5_gib": true,
+    "namespaces": [
+      "ai-infra",
+      "databases-core",
+      "default",
+      "kubernetes",
+      "linux-core",
+      "polyglot-stdlib"
+    ]
+  },
+  "arms": {
+    "arm1_lexical_bm25": {
+      "arm": "lexical_bm25",
+      "url": "http://100.68.108.31:8421",
+      "status_snapshot": {
+        "mode": "lexical",
+        "active_blocks": 432035,
+        "n_blocks": 432035,
+        "n_symbols": 298801,
+        "n_graph_edges": 3270336,
+        "dense_model": null,
+        "reranker_model": null,
+        "namespaces": [
+          "ai-infra",
+          "databases-core",
+          "default",
+          "kubernetes",
+          "linux-core",
+          "polyglot-stdlib"
+        ]
+      },
+      "n_queries_total": 64,
+      "latency_ms": {
+        "server_p50_ms": 11.17,
+        "server_p95_ms": 26.37,
+        "client_mcp_p50_ms": 30.3
+      },
+      "class_A_exact_needle": {
+        "n": 16,
+        "recall_at_5": 1.0,
+        "mrr_at_5": 0.8958,
+        "kvhawk_read_verbatim_rate": 0.875,
+        "details": [
+          {
+            "id": "A01",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 313.48,
+            "top1": "fs/btrfs/inode.c"
+          },
+          {
+            "id": "A02",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 12.23,
+            "top1": "fs/btrfs/transaction.c"
+          },
+          {
+            "id": "A03",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 13.03,
+            "top1": "fs/bcachefs/fs.c"
+          },
+          {
+            "id": "A04",
+            "rank": 3,
+            "read_ok": true,
+            "server_ms": 12.17,
+            "top1": "vllm/vllm/model_executor/models/gemma4.py"
+          },
+          {
+            "id": "A05",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 9.34,
+            "top1": "vllm/vllm/model_executor/layers/quantization/mxfp4.py"
+          },
+          {
+            "id": "A06",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 8.91,
+            "top1": "vllm/vllm/model_executor/models/gemma3n_mm.py"
+          },
+          {
+            "id": "A07",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 9.52,
+            "top1": "vllm/vllm/models/deepseek_v41/nvidia/ops/candidate_indexer.py"
+          },
+          {
+            "id": "A08",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 13.15,
+            "top1": "cpython/Python/gc_free_threading.c"
+          },
+          {
+            "id": "A09",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 10.17,
+            "top1": "cpython/Include/cpython/descrobject.h"
+          },
+          {
+            "id": "A10",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 2.52,
+            "top1": "go/src/cmd/vendor/golang.org/x/sys/unix/zsyscall_linux_mips64le.go"
+          },
+          {
+            "id": "A11",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 9.58,
+            "top1": "pkg/controller/deployment/deployment_controller.go"
+          },
+          {
+            "id": "A12",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 75.83,
+            "top1": "staging/src/k8s.io/client-go/util/workqueue/queue.go"
+          },
+          {
+            "id": "A13",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 7.65,
+            "top1": "cmd/kube-apiserver/app/options/validation.go"
+          },
+          {
+            "id": "A14",
+            "rank": 2,
+            "read_ok": true,
+            "server_ms": 13.01,
+            "top1": "postgres/src/include/access/xloginsert.h"
+          },
+          {
+            "id": "A15",
+            "rank": 2,
+            "read_ok": false,
+            "server_ms": 6.08,
+            "top1": "postgres/src/include/storage/procarray.h"
+          },
+          {
+            "id": "A16",
+            "rank": 1,
+            "read_ok": false,
+            "server_ms": 2.44,
+            "top1": "sqlite/src/btree.c"
+          }
+        ]
+      },
+      "class_B_conceptual_nl": {
+        "n": 20,
+        "zero_identifier_guard_passed": true,
+        "recall_at_5": 0.65,
+        "mrr_at_5": 0.4867,
+        "details": [
+          {
+            "id": "B01",
+            "rank": 2,
+            "server_ms": 15.96,
+            "reranked": false,
+            "top3": [
+              "fs/btrfs/scrub.c",
+              "fs/btrfs/transaction.c",
+              "fs/btrfs/transaction.c"
+            ]
+          },
+          {
+            "id": "B02",
+            "rank": 0,
+            "server_ms": 8.24,
+            "reranked": false,
+            "top3": [
+              "Documentation/core-api/dma-api.rst",
+              "Documentation/driver-api/scsi.rst",
+              "fs/btrfs/free-space-cache.c"
+            ]
+          },
+          {
+            "id": "B03",
+            "rank": 0,
+            "server_ms": 7.73,
+            "reranked": false,
+            "top3": [
+              "Documentation/filesystems/fscrypt.rst",
+              "crypto/hctr2.c",
+              "Documentation/filesystems/ubifs-authentication.rst"
+            ]
+          },
+          {
+            "id": "B04",
+            "rank": 2,
+            "server_ms": 7.94,
+            "reranked": false,
+            "top3": [
+              "Documentation/admin-guide/LSM/apparmor.rst",
+              "fs/bcachefs/acl.c",
+              "fs/bcachefs/fs.c"
+            ]
+          },
+          {
+            "id": "B05",
+            "rank": 0,
+            "server_ms": 21.82,
+            "reranked": false,
+            "top3": [
+              "vllm/vllm/entrypoints/openai/chat_completion/batch_serving.py",
+              "vllm/vllm/entrypoints/pooling/base/serving.py",
+              "vllm/vllm/entrypoints/pooling/base/serving.py"
+            ]
+          },
+          {
+            "id": "B06",
+            "rank": 0,
+            "server_ms": 24.75,
+            "reranked": false,
+            "top3": [
+              "triton/python/triton/tools/mxfp.py",
+              "triton/python/triton/tools/mxfp.py",
+              "llama.cpp/ggml/src/ggml-cann/aclnn_ops.cpp"
+            ]
+          },
+          {
+            "id": "B07",
+            "rank": 0,
+            "server_ms": 26.37,
+            "reranked": false,
+            "top3": [
+              "vllm/vllm/models/hy_v4/nvidia/dfly_speculator.py",
+              "vllm/vllm/model_executor/layers/attention/mm_encoder_attention.py",
+              "vllm/vllm/model_executor/models/transformers/base.py"
+            ]
+          },
+          {
+            "id": "B08",
+            "rank": 0,
+            "server_ms": 25.16,
+            "reranked": false,
+            "top3": [
+              "vllm/vllm/model_executor/models/zamba2.py",
+              "vllm/vllm/model_executor/models/glmasr.py",
+              "vllm/vllm/model_executor/models/interns1_vit.py"
+            ]
+          },
+          {
+            "id": "B09",
+            "rank": 5,
+            "server_ms": 15.5,
+            "reranked": false,
+            "top3": [
+              "cpython/Lib/pydoc_data/topics.py",
+              "cpython/Include/internal/pycore_obmalloc.h",
+              "cpython/Lib/optparse.py"
+            ]
+          },
+          {
+            "id": "B10",
+            "rank": 1,
+            "server_ms": 16.36,
+            "reranked": false,
+            "top3": [
+              "cpython/Lib/asyncio/tasks.py",
+              "cpython/Lib/asyncio/tasks.py",
+              "cpython/Lib/asyncio/taskgroups.py"
+            ]
+          },
+          {
+            "id": "B11",
+            "rank": 1,
+            "server_ms": 17.19,
+            "reranked": false,
+            "top3": [
+              "go/src/cmd/compile/internal/ssa/README.md",
+              "go/src/cmd/compile/README.md",
+              "go/src/cmd/compile/internal/noder/README.md"
+            ]
+          },
+          {
+            "id": "B12",
+            "rank": 1,
+            "server_ms": 16.44,
+            "reranked": false,
+            "top3": [
+              "go/src/archive/zip/reader.go",
+              "cpython/Lib/zipimport.py",
+              "go/src/archive/zip/reader.go"
+            ]
+          },
+          {
+            "id": "B13",
+            "rank": 1,
+            "server_ms": 39.49,
+            "reranked": false,
+            "top3": [
+              "pkg/controller/podautoscaler/horizontal.go",
+              "pkg/registry/apps/deployment/strategy.go",
+              "pkg/controller/podautoscaler/replica_calculator.go"
+            ]
+          },
+          {
+            "id": "B14",
+            "rank": 1,
+            "server_ms": 21.99,
+            "reranked": false,
+            "top3": [
+              "pkg/scheduler/algorithm_podgroup.go",
+              "pkg/scheduler/algorithm_podgroup.go",
+              "pkg/scheduler/algorithm.go"
+            ]
+          },
+          {
+            "id": "B15",
+            "rank": 0,
+            "server_ms": 19.81,
+            "reranked": false,
+            "top3": [
+              "pkg/kubelet/pluginmanager/reconciler/reconciler.go",
+              "pkg/controller/cronjob/cronjob_controllerv2.go",
+              "pkg/kubelet/kubelet.go"
+            ]
+          },
+          {
+            "id": "B16",
+            "rank": 1,
+            "server_ms": 22.28,
+            "reranked": false,
+            "top3": [
+              "staging/src/k8s.io/apiserver/pkg/server/filters/priority-and-fairness.go",
+              "staging/src/k8s.io/apiserver/pkg/util/flowcontrol/apf_context.go",
+              "pkg/registry/flowcontrol/rest/storage_flowcontrol.go"
+            ]
+          },
+          {
+            "id": "B17",
+            "rank": 1,
+            "server_ms": 20.69,
+            "reranked": false,
+            "top3": [
+              "duckdb/src/storage/write_ahead_log.cpp",
+              "duckdb/src/include/duckdb/storage/write_ahead_log.hpp",
+              "postgres/src/backend/storage/buffer/bufmgr.c"
+            ]
+          },
+          {
+            "id": "B18",
+            "rank": 3,
+            "server_ms": 20.34,
+            "reranked": false,
+            "top3": [
+              "postgres/src/include/utils/snapshot.h",
+              "postgres/src/backend/regex/regexec.c",
+              "duckdb/src/transaction/duck_transaction_manager.cpp"
+            ]
+          },
+          {
+            "id": "B19",
+            "rank": 1,
+            "server_ms": 24.34,
+            "reranked": false,
+            "top3": [
+              "postgres/src/backend/access/nbtree/nbtsplitloc.c",
+              "postgres/src/backend/access/gin/ginbtree.c",
+              "sqlite/src/dbstat.c"
+            ]
+          },
+          {
+            "id": "B20",
+            "rank": 5,
+            "server_ms": 25.15,
+            "reranked": false,
+            "top3": [
+              "duckdb/src/README.md",
+              "duckdb/src/include/duckdb/catalog/dependency_manager.hpp",
+              "duckdb/src/include/duckdb/catalog/duck_catalog.hpp"
+            ]
+          }
+        ]
+      },
+      "class_C_multihop_graph_impact": {
+        "n": 16,
+        "dep_f1": 1.0,
+        "graph_connected_rate": 1.0,
+        "impact_resolved_rate": 0.9375,
+        "cross_repo_bleed_errors": 0,
+        "graph_payload_max_bytes": 12623,
+        "graph_payload_median_bytes": 8181,
+        "typed_edges_observed": [
+          "calls",
+          "imports"
+        ]
+      },
+      "class_D_kvlayer_conflict": {
+        "n": 12,
+        "stale_hits": 0,
+        "override_hit_rate": 1.0,
+        "rollback_verified": "4/4"
+      }
+    },
+    "arm2_tier1_cpu_hybrid": {
+      "arm": "tier1_cpu_hybrid",
+      "url": "http://100.68.108.31:8420",
+      "status_snapshot": {
+        "mode": "hybrid_cpu",
+        "active_blocks": 432035,
+        "n_blocks": 432951,
+        "n_symbols": 298801,
+        "n_graph_edges": 3285331,
+        "dense_model": "Xenova/bge-small-en-v1.5",
+        "reranker_model": "Xenova/ms-marco-MiniLM-L-2-v2",
+        "namespaces": [
+          "ai-infra",
+          "databases-core",
+          "default",
+          "kubernetes",
+          "linux-core",
+          "polyglot-stdlib"
+        ]
+      },
+      "n_queries_total": 64,
+      "latency_ms": {
+        "server_p50_ms": 87.69,
+        "server_p95_ms": 180.5,
+        "client_mcp_p50_ms": 77.08
+      },
+      "class_A_exact_needle": {
+        "n": 16,
+        "recall_at_5": 1.0,
+        "mrr_at_5": 1.0,
+        "kvhawk_read_verbatim_rate": 0.8125,
+        "details": [
+          {
+            "id": "A01",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 170.92,
+            "top1": "fs/btrfs/inode.c"
+          },
+          {
+            "id": "A02",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 52.77,
+            "top1": "fs/btrfs/transaction.c"
+          },
+          {
+            "id": "A03",
+            "rank": 1,
+            "read_ok": false,
+            "server_ms": 31.82,
+            "top1": "fs/bcachefs/fs.c"
+          },
+          {
+            "id": "A04",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 33.94,
+            "top1": "transformers/src/transformers/models/gemma4/modeling_gemma4.py"
+          },
+          {
+            "id": "A05",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 29.58,
+            "top1": "vllm/vllm/model_executor/layers/quantization/mxfp4.py"
+          },
+          {
+            "id": "A06",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 37.04,
+            "top1": "vllm/vllm/model_executor/models/gemma3n_mm.py"
+          },
+          {
+            "id": "A07",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 35.01,
+            "top1": "vllm/vllm/models/deepseek_v41/nvidia/ops/candidate_indexer.py"
+          },
+          {
+            "id": "A08",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 61.24,
+            "top1": "cpython/Python/gc_free_threading.c"
+          },
+          {
+            "id": "A09",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 47.27,
+            "top1": "cpython/Include/cpython/descrobject.h"
+          },
+          {
+            "id": "A10",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 22.73,
+            "top1": "go/src/cmd/vendor/golang.org/x/sys/unix/zsyscall_linux_386.go"
+          },
+          {
+            "id": "A11",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 43.77,
+            "top1": "pkg/controller/deployment/deployment_controller.go"
+          },
+          {
+            "id": "A12",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 25.41,
+            "top1": "staging/src/k8s.io/client-go/util/workqueue/queue.go"
+          },
+          {
+            "id": "A13",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 37.62,
+            "top1": "cmd/kube-apiserver/app/options/validation.go"
+          },
+          {
+            "id": "A14",
+            "rank": 1,
+            "read_ok": true,
+            "server_ms": 51.21,
+            "top1": "postgres/src/backend/access/transam/xloginsert.c"
+          },
+          {
+            "id": "A15",
+            "rank": 1,
+            "read_ok": false,
+            "server_ms": 24.91,
+            "top1": "postgres/src/backend/storage/ipc/procarray.c"
+          },
+          {
+            "id": "A16",
+            "rank": 1,
+            "read_ok": false,
+            "server_ms": 30.74,
+            "top1": "sqlite/src/btree.c"
+          }
+        ]
+      },
+      "class_B_conceptual_nl": {
+        "n": 20,
+        "zero_identifier_guard_passed": true,
+        "recall_at_5": 0.8,
+        "mrr_at_5": 0.6542,
+        "details": [
+          {
+            "id": "B01",
+            "rank": 1,
+            "server_ms": 91.88,
+            "reranked": true,
+            "top3": [
+              "fs/btrfs/transaction.c",
+              "fs/btrfs/transaction.c",
+              "fs/btrfs/scrub.c"
+            ]
+          },
+          {
+            "id": "B02",
+            "rank": 3,
+            "server_ms": 62.94,
+            "reranked": true,
+            "top3": [
+              "Documentation/ABI/stable/sysfs-block",
+              "Documentation/ABI/stable/sysfs-block",
+              "Documentation/block/stat.rst"
+            ]
+          },
+          {
+            "id": "B03",
+            "rank": 0,
+            "server_ms": 67.26,
+            "reranked": true,
+            "top3": [
+              "Documentation/security/keys/core.rst",
+              "Documentation/crypto/intro.rst",
+              "Documentation/crypto/architecture.rst"
+            ]
+          },
+          {
+            "id": "B04",
+            "rank": 0,
+            "server_ms": 67.59,
+            "reranked": true,
+            "top3": [
+              "Documentation/filesystems/adfs.rst",
+              "Documentation/filesystems/overlayfs.rst",
+              "Documentation/filesystems/adfs.rst"
+            ]
+          },
+          {
+            "id": "B05",
+            "rank": 1,
+            "server_ms": 88.59,
+            "reranked": true,
+            "top3": [
+              "transformers/src/transformers/generation/continuous_batching/input_outputs.py",
+              "transformers/src/transformers/generation/configuration_utils.py",
+              "transformers/src/transformers/generation/continuous_batching/input_outputs.py"
+            ]
+          },
+          {
+            "id": "B06",
+            "rank": 0,
+            "server_ms": 93.0,
+            "reranked": true,
+            "top3": [
+              "triton/python/tutorials/gluon/11-tcgen05-mma-scaled.py",
+              "triton/python/tutorials/10-block-scaled-matmul.py",
+              "transformers/src/transformers/integrations/compressed_tensors.py"
+            ]
+          },
+          {
+            "id": "B07",
+            "rank": 2,
+            "server_ms": 106.34,
+            "reranked": true,
+            "top3": [
+              "vllm/vllm/models/hy_v4/nvidia/dfly_speculator.py",
+              "vllm/vllm/models/deepseek_v41/nvidia/decoder_replay_cudagraph.py",
+              "vllm/vllm/model_executor/layers/mamba/ops/cpu/gdn_attention.py"
+            ]
+          },
+          {
+            "id": "B08",
+            "rank": 1,
+            "server_ms": 99.48,
+            "reranked": true,
+            "top3": [
+              "transformers/src/transformers/models/gemma2/modeling_gemma2.py",
+              "transformers/src/transformers/models/deepseek_v3/modular_deepseek_v3.py",
+              "transformers/src/transformers/models/deepseek_v3/modeling_deepseek_v3.py"
+            ]
+          },
+          {
+            "id": "B09",
+            "rank": 4,
+            "server_ms": 95.24,
+            "reranked": true,
+            "top3": [
+              "cpython/Lib/pydoc_data/topics.py",
+              "cpython/Include/internal/pycore_gc.h",
+              "cpython/Lib/pydoc_data/topics.py"
+            ]
+          },
+          {
+            "id": "B10",
+            "rank": 1,
+            "server_ms": 102.97,
+            "reranked": true,
+            "top3": [
+              "cpython/Lib/asyncio/taskgroups.py",
+              "cpython/Lib/asyncio/base_events.py",
+              "cpython/Lib/asyncio/base_events.py"
+            ]
+          },
+          {
+            "id": "B11",
+            "rank": 1,
+            "server_ms": 79.86,
+            "reranked": true,
+            "top3": [
+              "go/src/cmd/compile/internal/ssa/_gen/S390XOps.go",
+              "go/src/cmd/compile/internal/ssa/_gen/S390XOps.go",
+              "go/src/cmd/internal/obj/riscv/obj.go"
+            ]
+          },
+          {
+            "id": "B12",
+            "rank": 2,
+            "server_ms": 76.08,
+            "reranked": true,
+            "top3": [
+              "cpython/Lib/zipimport.py",
+              "go/src/archive/zip/reader.go",
+              "cpython/Lib/zipimport.py"
+            ]
+          },
+          {
+            "id": "B13",
+            "rank": 1,
+            "server_ms": 100.18,
+            "reranked": true,
+            "top3": [
+              "pkg/controller/deployment/sync.go",
+              "pkg/controller/replicaset/replica_set.go",
+              "pkg/controller/deployment/sync.go"
+            ]
+          },
+          {
+            "id": "B14",
+            "rank": 1,
+            "server_ms": 108.0,
+            "reranked": true,
+            "top3": [
+              "pkg/scheduler/algorithm_podgroup.go",
+              "pkg/scheduler/framework/plugins/interpodaffinity/filtering.go",
+              "pkg/scheduler/framework/plugins/interpodaffinity/filtering.go"
+            ]
+          },
+          {
+            "id": "B15",
+            "rank": 2,
+            "server_ms": 102.72,
+            "reranked": true,
+            "top3": [
+              "staging/src/k8s.io/apiserver/pkg/util/flowcontrol/fairqueuing/queueset/types.go",
+              "staging/src/k8s.io/client-go/util/workqueue/default_rate_limiters.go",
+              "staging/src/k8s.io/client-go/ARCHITECTURE.md"
+            ]
+          },
+          {
+            "id": "B16",
+            "rank": 1,
+            "server_ms": 82.35,
+            "reranked": true,
+            "top3": [
+              "staging/src/k8s.io/apiserver/pkg/server/filters/priority-and-fairness.go",
+              "staging/src/k8s.io/api/flowcontrol/v1beta2/types_swagger_doc_generated.go",
+              "staging/src/k8s.io/api/flowcontrol/v1beta1/types_swagger_doc_generated.go"
+            ]
+          },
+          {
+            "id": "B17",
+            "rank": 0,
+            "server_ms": 83.97,
+            "reranked": true,
+            "top3": [
+              "postgres/src/backend/storage/buffer/bufmgr.c",
+              "postgres/src/backend/storage/buffer/bufmgr.c",
+              "postgres/src/backend/storage/buffer/bufmgr.c"
+            ]
+          },
+          {
+            "id": "B18",
+            "rank": 1,
+            "server_ms": 86.78,
+            "reranked": true,
+            "top3": [
+              "postgres/src/backend/utils/time/snapmgr.c",
+              "postgres/src/backend/access/transam/README",
+              "postgres/src/include/utils/snapshot.h"
+            ]
+          },
+          {
+            "id": "B19",
+            "rank": 1,
+            "server_ms": 85.5,
+            "reranked": true,
+            "top3": [
+              "postgres/src/backend/access/nbtree/README",
+              "postgres/src/backend/access/nbtree/README",
+              "postgres/src/backend/utils/mmgr/freepage.c"
+            ]
+          },
+          {
+            "id": "B20",
+            "rank": 1,
+            "server_ms": 114.57,
+            "reranked": true,
+            "top3": [
+              "postgres/src/backend/catalog/catalog.c",
+              "postgres/src/include/catalog/indexing.h",
+              "postgres/src/backend/catalog/dependency.c"
+            ]
+          }
+        ]
+      },
+      "class_C_multihop_graph_impact": {
+        "n": 16,
+        "dep_f1": 1.0,
+        "graph_connected_rate": 1.0,
+        "impact_resolved_rate": 0.9375,
+        "cross_repo_bleed_errors": 0,
+        "graph_payload_max_bytes": 12623,
+        "graph_payload_median_bytes": 8182,
+        "typed_edges_observed": [
+          "calls",
+          "imports"
+        ]
+      },
+      "class_D_kvlayer_conflict": {
+        "n": 12,
+        "stale_hits": 0,
+        "override_hit_rate": 1.0,
+        "rollback_verified": "4/4"
+      }
+    },
+    "arm3_tier2_gpu_3bit_kv_selector": {
+      "arm": "tier2_gpu_3bit_kv_selector",
+      "gpu": "NVIDIA L4",
+      "adapter": "adapter_kvhawk_l15_34_orpo_r16_0p7x",
+      "merge_info": {
+        "safetensors_path": "/content/kvhawk_f2/out_f1/adapter_kvhawk_l15_34_orpo_r16_0p7x/adapter_model.safetensors",
+        "n_tensors": 200,
+        "n_l0_14_keys": 0,
+        "merged_modules": 100,
+        "lora_r": 16,
+        "lora_alpha": 32.0,
+        "kv_split": 15
+      },
+      "zero_drift_proof": {
+        "k14_max_abs_diff": 0.0,
+        "v14_max_abs_diff": 0.0,
+        "passed": true
+      },
+      "frontier2_unseen_64_selector": {
+        "n": 64,
+        "valid_json": 1.0,
+        "bid_recall": 0.6354,
+        "bid_precision": 0.6276,
+        "bid_f1": 0.6302,
+        "exact_bids": 0.5469,
+        "hallucinated_bid_rate": 0.0,
+        "dep_f1": 0.4,
+        "by_arch": {
+          "exact_needle_precision": 0.9375,
+          "kvlayer_override_conflict": 0.4375,
+          "multi_hop_chain": 0.6458,
+          "zero_stem_semantic": 0.5
+        },
+        "med_spec_c8_ms": 601.5,
+        "spec_fp32_vs_serial_split_bit_exact": "63/64",
+        "spec_fp32_vs_serial_orig_bit_exact": "44/64",
+        "spec_bf16_vs_serial_split_bit_exact": "53/64",
+        "spec_wall_speedup_fp32": 1.8,
+        "spec_draft_accept_rate_fp32": 0.9309,
+        "invalids_debug": []
+      },
+      "bench_b_qa_40_unseen": {
+        "tag": "winner_orpo_r16_0p7x",
+        "n": 40,
+        "paged_3bit_kv_em": 0.975,
+        "paged_3bit_kv_sub": 0.975,
+        "sec": 41.7
+      },
+      "live_100m_mcp_pools_eval": {
+        "n_pools": 48,
+        "valid_json": 0.9375,
+        "hallucinated_bid_rate": 0.0,
+        "med_spec_c8_decode_ms": 302.4,
+        "class_A_exact_needle": {
+          "n": 16,
+          "recall_at_5": 0.5,
+          "mrr_at_5": 0.5
+        },
+        "class_B_conceptual_nl": {
+          "n": 20,
+          "recall_at_5": 0.7,
+          "mrr_at_5": 0.65
+        },
+        "class_D_kvlayer_conflict": {
+          "n": 12,
+          "stale_hits": 0,
+          "override_hit_rate": 1.0
+        }
+      },
+      "wall_s": 223.8
+    }
+  },
+  "head_to_head_deltas": {
+    "conceptual_nl_recall_at_5_gain": 0.15,
+    "conceptual_nl_mrr_at_5_gain": 0.1675,
+    "exact_needle_recall_at_5_delta": 0.0
+  },
+  "wall_s": 15.0,
+  "exit_gates": {
+    "actual_unique_tokens_ge_100m": true,
+    "active_blocks_ge_400k": true,
+    "tier1_server_p50_lt_100ms": true,
+    "tier1_rss_lt_2p5_gib": true,
+    "tier1_beats_bm25_conceptual_nl": true,
+    "tier1_multihop_zero_bleed": true,
+    "tier1_kvlayer_zero_stale": true,
+    "tier2_bid_f1_ge_62pct": true,
+    "tier2_valid_json_100pct": true,
+    "tier2_hallucinated_bids_0pct": true,
+    "tier2_zero_l0_14_drift": true,
+    "tier2_bench_b_qa_ge_92p5pct": true,
+    "tier2_spec_c8_median_lt_650ms": true
+  }
+}
