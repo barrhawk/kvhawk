@@ -67,7 +67,7 @@ def test_ci_workflow_structure_matrix_sha256_and_packaging_hygiene():
         ]
         assert matrix_jobs, "Expected a multi-OS matrix job in ci.yml"
         matrix = matrix_jobs[0]["strategy"]["matrix"]
-        assert set(matrix["os"]) >= {"ubuntu-latest", "macos-14", "windows-latest"}
+        assert set(matrix["os"]) >= {"ubuntu-latest", "macos-latest", "windows-latest"}
         py_vers = {str(v) for v in matrix["python-version"]}
         assert {"3.11", "3.12"}.issubset(py_vers)
 
@@ -94,7 +94,7 @@ def test_ci_workflow_structure_matrix_sha256_and_packaging_hygiene():
 
     for token in (
         "ubuntu-latest",
-        "macos-14",
+        "macos-latest",
         "windows-latest",
         "3.11",
         "3.12",

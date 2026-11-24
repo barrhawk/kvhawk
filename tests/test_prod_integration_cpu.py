@@ -555,9 +555,11 @@ print("AUTO_HYBRID_ZERO_TORCH_OK")
                 srv_m.server_close()
                 ws_live.close()
 
-    # 5) Windows file:// URI drive letter handling & init_mcp_config remote/resolved modes
+    # 5) Windows file:// URI drive letter handling (forward & backslash) & init_mcp_config remote/resolved modes
     win_reg = OCIRegistryClient("file://C:/temp/kvhawk_reg")
-    assert "C:" in str(win_reg._file_root) or win_reg._is_file is True
+    assert win_reg._is_file is True and str(win_reg._file_root).replace("\\", "/").endswith("C:/temp/kvhawk_reg")
+    win_reg_bs = OCIRegistryClient(r"file://C:\temp\kvhawk_reg_bs")
+    assert win_reg_bs._is_file is True and str(win_reg_bs._file_root).replace("\\", "/").endswith("C:/temp/kvhawk_reg_bs")
 
     init_dir = tmp_path / "init_opts"
     init_dir.mkdir()

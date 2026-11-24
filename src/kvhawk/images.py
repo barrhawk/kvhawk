@@ -768,7 +768,8 @@ class OCIRegistryClient:
         raw_url = str(registry_url or "").strip()
         if not raw_url:
             raise ValueError("registry_url cannot be empty.")
-        parsed = urllib.parse.urlparse(raw_url)
+        norm_url = raw_url.replace("\\", "/") if raw_url.lower().startswith("file://") else raw_url
+        parsed = urllib.parse.urlparse(norm_url)
         if parsed.scheme == "file":
             self._is_file = True
             if len(parsed.netloc) == 2 and parsed.netloc[1] == ":" and parsed.netloc[0].isalpha():
