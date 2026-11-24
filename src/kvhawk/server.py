@@ -144,6 +144,40 @@ def create_server(
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
                     )
+                elif path == "/v1/search":
+                    out = workspace.search(
+                        req["query"],
+                        top_k=int(req.get("top_k", 8)),
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
+                        expand_graph=bool(req.get("expand_graph", True)),
+                        strategy=str(req.get("strategy", "auto")),
+                    )
+                elif path == "/v1/impact":
+                    out = workspace.impact_analysis(
+                        base_ref=req.get("base_ref"),
+                        changed_files=req.get("changed_files"),
+                        depth=int(req.get("depth", 2)),
+                        max_nodes=int(req.get("max_nodes", 32)),
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
+                    )
+                elif path == "/v1/verify":
+                    out = workspace.verify_citations(
+                        symbols=req.get("symbols"),
+                        files=req.get("files"),
+                        spans=req.get("spans"),
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
+                    )
+                elif path == "/v1/mount_image":
+                    out = workspace.mount_image(
+                        req["name"],
+                        req["image"],
+                        namespace=req.get("namespace"),
+                        verify=bool(req.get("verify", True)),
+                        store_dir=req.get("store_dir"),
+                    )
                 elif path == "/v1/patch":
                     if "content" in req:
                         out = workspace.patch_content(req["path"], req["content"])
@@ -192,8 +226,9 @@ def main():
     ap.add_argument("--port", type=int, default=8420)
     ap.add_argument("--repo", default=None, help="Initial repository directory to index")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
-    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID (hybrid_cpu mode)")
-    ap.add_argument("--dense-max-tokens", type=int, default=128, help="Max token length for CPU ONNX dense encoder")
+    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (minilm, arctic-xs, arctic-s, bge-small)")
+    ap.add_argument("--dense-max-tokens", type=int, default=None, help="Max token length for CPU ONNX dense encoder")
+    ap.add_argument("--use-coreml", action="store_true", help="Enable bucketed CoreML execution provider on macOS if available")
     ap.add_argument("--model", default=None, help="Path/repo id for Gemma-4-E2B weights (gpu mode)")
     ap.add_argument("--router", default=None, help="Path to router checkpoint (.pt)")
     ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
@@ -227,6 +262,7 @@ def main():
         dense_max_tokens=args.dense_max_tokens,
         namespace=args.namespace,
         ast_chunking=not args.no_ast,
+        use_coreml=args.use_coreml,
     )
     if args.prewarm:
         ws.warmup()

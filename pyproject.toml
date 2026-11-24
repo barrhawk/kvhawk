@@ -20,6 +20,7 @@ dependencies = [
 ]
 
 [project.scripts]
+kvhawk = "kvhawk.cli:main"
 kvhawk-mcp = "kvhawk.mcp_server:main"
 kvhawkd = "kvhawk.server:main"
 

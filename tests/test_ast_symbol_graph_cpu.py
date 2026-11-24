@@ -343,8 +343,7 @@ def test_namespace_graph_isolation_mcp_http_and_zero_torch(tmp_path: Path):
         remote = _RemoteKVHawkClient(f"http://127.0.0.1:{port}", api_token="ast-token-123")
         mcp = MCPServer(remote)
         tools = {t["name"] for t in mcp.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
-        assert len(tools) == 14
-        assert "kvhawk_symbol" in tools and "kvhawk_graph" in tools
+        assert {"kvhawk_symbol", "kvhawk_graph", "kvhawk_search", "kvhawk_status"} <= tools
 
         r_sym = mcp.handle_message({
             "jsonrpc": "2.0", "id": 2, "method": "tools/call",

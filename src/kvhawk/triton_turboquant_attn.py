@@ -1148,6 +1148,7 @@ def _decode_from_last_state(
     max_new_tokens: int,
     eos_ids: set[int] | None,
     use_bf16_dot: bool | None,
+    logits_processor=None,
 ) -> dict:
     eos_set = eos_ids or set()
     is_cuda = cache.device.type == "cuda"
@@ -1159,7 +1160,10 @@ def _decode_from_last_state(
         last_state["h_last"], last_state["shared_kv"], last_state["pli_last"], last_state["pe_last"],
         use_bf16_dot=use_bf16_dot,
     )
-    next_tok = model.lm_head(h_top[:, -1, :]).argmax(dim=-1, keepdim=True)
+    first_logits = model.lm_head(h_top[:, -1, :])
+    if logits_processor is not None:
+        first_logits = logits_processor([], first_logits)
+    next_tok = first_logits.argmax(dim=-1, keepdim=True)
     generated = [int(next_tok.item())]
     if is_cuda:
         torch.cuda.synchronize()
@@ -1177,7 +1181,10 @@ def _decode_from_last_state(
             tm, tc, kv_split, n_layers,
             h_d, skv_d, pli_d, pe_d, use_bf16_dot=use_bf16_dot,
         )
-        next_tok = model.lm_head(h_top[:, -1, :]).argmax(dim=-1, keepdim=True)
+        step_logits = model.lm_head(h_top[:, -1, :])
+        if logits_processor is not None:
+            step_logits = logits_processor(generated, step_logits)
+        next_tok = step_logits.argmax(dim=-1, keepdim=True)
         generated.append(int(next_tok.item()))
     if is_cuda:
         torch.cuda.synchronize()
@@ -1204,6 +1211,7 @@ def generate_from_cache_triton(
     eos_ids: set[int] | None = None,
     chunk_size: int = 4096,
     use_bf16_dot: bool | None = None,
+    logits_processor=None,
 ) -> dict:
     """Append `query_ids` onto `cache` (prefilled haystack), run Last-Token Upper Prefill, and greedy decode."""
     tm = YD.get_text_model(model)
@@ -1218,6 +1226,7 @@ def generate_from_cache_triton(
     out = _decode_from_last_state(
         model, tm, tc, kv_split, n_layers, cache, q_state,
         max_new_tokens=max_new_tokens, eos_ids=eos_ids, use_bf16_dot=use_bf16_dot,
+        logits_processor=logits_processor,
     )
     out["query_prefill_s"] = q_state["prefill_s"]
     return out

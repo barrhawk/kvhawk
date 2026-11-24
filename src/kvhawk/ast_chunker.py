@@ -376,6 +376,127 @@ def _extract_references_for_span(
     return tuple(refs)
 
 
+def _chunk_markdown_sections(
+    rel_path: str,
+    content: str,
+    tok,
+    block_size: int,
+) -> list[AstChunk]:
+    """Chunk Markdown/Obsidian notes along ATX headings while linking [md](...) & [[WikiLinks]]."""
+    lines = content.splitlines(keepends=True)
+    if not lines:
+        return []
+    n_lines = len(lines)
+    md_link_re = re.compile(r"\[[^\]]+\]\(([^)#?\s]+)")
+    wiki_re = re.compile(r"\[\[([^\]|#]+)")
+    heading_re = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
+
+    # Identify top-level heading sections while skipping fenced code blocks (``` / ~~~).
+    sections: list[tuple[int, int, str, str]] = []  # (ls, le, heading, enclosing_scope)
+    stack: list[tuple[int, str]] = []
+    in_fence = False
+    cur_start = 1
+    cur_heading = Path(rel_path).stem if False else rel_path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    cur_scope = ""
+    saw_heading = False
+
+    for idx, ln in enumerate(lines, start=1):
+        stripped = ln.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = heading_re.match(ln.rstrip("\r\n"))
+        if m:
+            level = len(m.group(1))
+            title = m.group(2).strip()
+            if idx > cur_start:
+                sections.append((cur_start, idx - 1, cur_heading, cur_scope))
+            elif saw_heading and idx == cur_start:
+                pass
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            parent_scope = "::".join(t for _, t in stack)
+            stack.append((level, title))
+            cur_start = idx
+            cur_heading = title
+            cur_scope = parent_scope
+            saw_heading = True
+    if cur_start <= n_lines:
+        sections.append((cur_start, n_lines, cur_heading, cur_scope))
+
+    all_imps: list[str] = []
+    seen_imp: set[str] = set()
+    for ln in lines:
+        for m in md_link_re.finditer(ln):
+            tgt = m.group(1).strip()
+            if tgt and "://" not in tgt and tgt not in seen_imp:
+                seen_imp.add(tgt)
+                all_imps.append(tgt)
+        for m in wiki_re.finditer(ln):
+            tgt = m.group(1).strip()
+            if tgt and tgt not in seen_imp:
+                seen_imp.add(tgt)
+                all_imps.append(tgt)
+    file_imports = tuple(all_imps)
+
+    hdr_reserve = max(12, block_size // 4)
+    pay_budget = max(16, block_size - hdr_reserve)
+    line_toks = [tok.encode(ln, add_special_tokens=False) or tok.encode(ln.strip() or " ", add_special_tokens=False) for ln in lines]
+
+    chunks_out: list[AstChunk] = []
+
+    def _emit_md(l_start: int, l_end: int, heading: str, scope: str, body_toks: list[int]):
+        raw_body = "".join(lines[l_start - 1 : l_end])
+        hdr = format_chunk_header(rel_path, l_start, l_end, symbol_name=heading, enclosing_scope=scope, ast_kind="markdown_section")
+        hdr_t = tok.encode(hdr, add_special_tokens=False)[: max(4, block_size // 3)]
+        cap = max(8, block_size - len(hdr_t))
+        seq = (hdr_t + body_toks[:cap])[:block_size]
+        refs: list[str] = []
+        for m in wiki_re.finditer(raw_body):
+            w = m.group(1).strip().rsplit("/", 1)[-1]
+            if w and w not in refs:
+                refs.append(w)
+        chunks_out.append(AstChunk(
+            line_start=l_start,
+            line_end=l_end,
+            text=f"{hdr}{raw_body}",
+            text_body=raw_body,
+            token_ids=seq,
+            symbol_name=heading,
+            enclosing_scope=scope,
+            ast_kind="markdown_section",
+            defined_symbols=(heading,) if heading else (),
+            imports=file_imports,
+            references=tuple(refs[:32]),
+        ))
+
+    for ls, le, heading, scope in sections:
+        cur_ls = ls
+        cur_t: list[int] = []
+        for ln_i in range(ls, le + 1):
+            lt = line_toks[ln_i - 1]
+            if len(lt) > pay_budget:
+                if cur_t:
+                    _emit_md(cur_ls, ln_i - 1, heading, scope, cur_t)
+                    cur_t = []
+                step = max(8, pay_budget - 8)
+                for s0 in range(0, len(lt), step):
+                    _emit_md(ln_i, ln_i, heading, scope, lt[s0 : s0 + step])
+                cur_ls = ln_i + 1
+                continue
+            if cur_t and len(cur_t) + len(lt) > pay_budget:
+                _emit_md(cur_ls, ln_i - 1, heading, scope, cur_t)
+                cur_t = list(lt)
+                cur_ls = ln_i
+            else:
+                cur_t.extend(lt)
+        if cur_t and cur_ls <= le:
+            _emit_md(cur_ls, le, heading, scope, cur_t)
+    return chunks_out
+
+
 def chunk_file_ast(
     rel_path: str,
     content: str,
@@ -387,6 +508,10 @@ def chunk_file_ast(
     lines = content.splitlines(keepends=True)
     if not lines:
         return [], False
+
+    norm_low = str(rel_path).replace("\\", "/").lower()
+    if norm_low.endswith((".md", ".mdx", ".markdown")):
+        return _chunk_markdown_sections(rel_path, content, tok, block_size), True
 
     lang = detect_language(rel_path)
     parser = _get_parser(lang) if lang is not None else None

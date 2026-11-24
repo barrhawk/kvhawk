@@ -18,7 +18,9 @@ import numpy as np
 
 from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast, format_chunk_header
 from .firewall import IgnoreFirewall, InlineSecretScanner
-from .git_layers import GitLayerManager, git_head_sha, is_git_repo
+from .git_layers import GitLayerManager, git_diff_since, git_head_sha, git_worktree_status, is_git_repo
+from .images import KVImageStore
+from .json_grammar import JsonSelectorGrammar
 from .layers import KVLAYER_SCHEMA, LayerRecord, compute_layer_digest, layer_base_bid
 from .mmap_store import (
     ContentBlobCache,
@@ -29,7 +31,14 @@ from .mmap_store import (
     sha256_bytes,
     validate_manifest,
 )
-from .onnx_embedder import DEFAULT_ONNX_MODEL, QUANT_DTYPE_INT8, CpuDenseInt8Store, OnnxInt8Embedder
+from .onnx_embedder import (
+    DEFAULT_ONNX_MODEL,
+    ONNX_MODEL_PRESETS,
+    QUANT_DTYPE_INT8,
+    CpuDenseInt8Store,
+    OnnxInt8Embedder,
+    resolve_onnx_model_spec,
+)
 from .symbol_graph import SymbolGraphIndex
 from .tlb import NumpyTokenTLB
 from .watcher import WorkspaceWatcher
@@ -388,12 +397,13 @@ class KVHawkWorkspace:
         git_layers: bool = False,
         secret_firewall: bool = True,
         secret_policy: str = "block",
-        dense_max_tokens: int = 128,
+        dense_max_tokens: int | None = None,
         compact_tombstone_ratio: float = 0.25,
         compact_diff_ratio: float = 0.25,
         compact_min_delta_files: int = 32,
         namespace: str = "default",
         ast_chunking: bool = True,
+        use_coreml: bool = False,
     ):
         self._lock = threading.RLock()
         req_mode = (mode or "auto").lower()
@@ -406,8 +416,15 @@ class KVHawkWorkspace:
 
         self.model_dir = str(model_dir) if model_dir else None
         self.router_ckpt = str(router_ckpt) if router_ckpt else None
-        self.dense_model = dense_model or (DEFAULT_ONNX_MODEL if self.mode == "hybrid_cpu" else None)
-        self.dense_max_tokens = max(16, int(dense_max_tokens))
+        raw_dense = dense_model or (DEFAULT_ONNX_MODEL if self.mode == "hybrid_cpu" else None)
+        if raw_dense:
+            resolved_dense, resolved_max_tok = resolve_onnx_model_spec(raw_dense, dense_max_tokens)
+            self.dense_model: str | None = resolved_dense
+            self.dense_max_tokens = max(16, int(resolved_max_tok))
+        else:
+            self.dense_model = None
+            self.dense_max_tokens = max(16, int(dense_max_tokens)) if dense_max_tokens is not None else 128
+        self.use_coreml = bool(use_coreml)
         self._owns_shard_dir = shard_dir is None
         self._shard_root = Path(shard_dir) if shard_dir else Path(tempfile.mkdtemp(prefix="kvhawk_ws_"))
         self._temp_dirs: list[Path] = []
@@ -475,7 +492,11 @@ class KVHawkWorkspace:
         self._max_idf_fallback = 12.0
 
         self._embedder: OnnxInt8Embedder | None = (
-            OnnxInt8Embedder(model_id=self.dense_model, max_tokens=self.dense_max_tokens)
+            OnnxInt8Embedder(
+                model_id=self.dense_model,
+                max_tokens=self.dense_max_tokens,
+                use_coreml=self.use_coreml,
+            )
             if self.mode == "hybrid_cpu"
             else None
         )
@@ -1702,12 +1723,15 @@ class KVHawkWorkspace:
                 avail = max(8, seq_budget - int(self._cache.seq_len) - win_cap - 4)
                 q_suf_ids = torch.tensor([q_toks[-avail:]], dtype=torch.long, device=dev)
 
+                win_limit = 3 if wi == 0 else 2
+                grammar = JsonSelectorGrammar(self.tok, len(win_hits), max_selected=win_limit)
                 res = TTQ.generate_from_cache_triton(
                     self._model, self._cache, q_suf_ids,
                     max_new_tokens=win_cap,
                     eos_ids=sel_eos,
                     chunk_size=512,
                     use_bf16_dot=(dev.type == "cuda"),
+                    logits_processor=grammar.mask_logits,
                 )
                 rem_tok -= len(res["generated_ids"])
                 total_disk_read_ms += float(p_info["disk_read_ms"])
@@ -1892,6 +1916,209 @@ class KVHawkWorkspace:
                 "seeds": seed_hits,
                 "neighbors": neighbor_hits,
                 "edges": edges_out,
+            }
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 8,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+        expand_graph: bool = True,
+        strategy: str = "auto",
+    ) -> dict:
+        """Unified agent retrieval endpoint: lexical/ONNX+graph on CPU or 3-bit KV selector on GPU."""
+        strat = (strategy or "auto").lower()
+        if strat == "select" or (strat == "auto" and not self._is_cpu_mode):
+            return self.select_blocks(
+                query,
+                candidate_blocks=max(24, int(top_k) * 5),
+                max_selected=int(top_k),
+                namespace=namespace,
+                namespaces=namespaces,
+                expand_graph=expand_graph,
+            )
+        if strat == "brief":
+            return self.brief(
+                query,
+                page_blocks=int(top_k),
+                namespace=namespace,
+                namespaces=namespaces,
+                expand_graph=expand_graph,
+            )
+        loc = self.locate(
+            query,
+            top_k=int(top_k),
+            namespace=namespace,
+            namespaces=namespaces,
+            expand_graph=expand_graph,
+        )
+        loc["context_packet"] = _format_context_packet(query, loc["hits"])
+        return loc
+
+    def impact_analysis(
+        self,
+        base_ref: str | None = None,
+        changed_files: list[str] | None = None,
+        depth: int = 2,
+        max_nodes: int = 32,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        """Compute transitive callers/importers and affected test targets for modified files."""
+        with self._lock:
+            t0 = time.perf_counter()
+            req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+            target_files: list[str] = []
+            if changed_files:
+                target_files = [_sanitize_rel_path(f) for f in changed_files if str(f).strip()]
+            elif self.repo_path is not None and is_git_repo(self.repo_path):
+                if base_ref:
+                    head_sha = git_head_sha(self.repo_path) or "HEAD"
+                    c_paths, d_paths = git_diff_since(self.repo_path, str(base_ref), head_sha)
+                    target_files = sorted(set(c_paths) | set(d_paths))
+                else:
+                    w_chg, w_del = git_worktree_status(self.repo_path)
+                    target_files = sorted(set(w_chg) | set(w_del))
+
+            self._sym_graph._ensure_loaded()
+            seed_bids: list[int] = []
+            changed_symbols: list[str] = []
+            for rel in target_files:
+                cand_bids = list(self.file_to_bids.get(rel, ()))
+                if not cand_bids:
+                    search_ns = req_ns if req_ns is not None else {self.default_namespace}
+                    for ns_i in search_ns:
+                        cand_bids.extend(self._sym_graph.ns_file_to_bids.get((ns_i, rel), ()))
+                for b in cand_bids:
+                    if b in self.tombstones or (allowed_bids is not None and b not in allowed_bids):
+                        continue
+                    if b not in seed_bids:
+                        seed_bids.append(b)
+                    bm = self.blocks.get(b)
+                    if bm is not None and bm.symbol_name and bm.symbol_name not in changed_symbols:
+                        changed_symbols.append(bm.symbol_name)
+
+            disc_bids, raw_edges = self._sym_graph.neighbors(
+                seed_bids,
+                tombstones=self.tombstones,
+                allowed_bids=allowed_bids,
+                direction="in",
+                depth=depth,
+                max_nodes=max_nodes,
+            )
+            impacted_hits = [self._hit_dict(i + 1, b, 1.0 / (1.0 + i)) for i, b in enumerate(disc_bids) if b in self.blocks]
+            impacted_files = sorted({h["rel_path"] for h in impacted_hits})
+            suggested_tests = [
+                f for f in sorted(set(impacted_files) | set(target_files))
+                if "/tests/" in f or f.startswith("tests/") or Path(f).name.startswith("test_") or "_test." in Path(f).name
+            ]
+            edges_out = []
+            for u, v in raw_edges:
+                mu = self._sym_graph.get_bid_meta(u)
+                mv = self._sym_graph.get_bid_meta(v)
+                edges_out.append({
+                    "caller_file": mu[0] if mu else "",
+                    "caller_symbol": mu[2] if mu else "",
+                    "callee_file": mv[0] if mv else "",
+                    "callee_symbol": mv[2] if mv else "",
+                })
+            return {
+                "changed_files": target_files,
+                "changed_symbols": changed_symbols,
+                "impacted_files": impacted_files,
+                "suggested_tests": suggested_tests,
+                "impacted_blocks": impacted_hits,
+                "edges": edges_out,
+                "analysis_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+            }
+
+    def verify_citations(
+        self,
+        symbols: list[str] | None = None,
+        files: list[str] | None = None,
+        spans: list[dict[str, Any]] | None = None,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        """Deterministic MMU check verifying cited symbols, files, and snippets against live untombstoned state."""
+        with self._lock:
+            t0 = time.perf_counter()
+            req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+            self._sym_graph._ensure_loaded()
+
+            sym_report: dict[str, dict[str, Any]] = {}
+            all_ok = True
+            for sym in symbols or ():
+                s = str(sym).strip()
+                if not s:
+                    continue
+                all_bids = set(self._sym_graph.symbol_to_bids.get(s, ()))
+                active = [
+                    b for b in sorted(all_bids)
+                    if b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
+                ]
+                stale = [
+                    b for b in sorted(all_bids)
+                    if b in self.tombstones and (allowed_bids is None or b in allowed_bids)
+                ]
+                if active:
+                    bm = self.blocks[active[0]]
+                    sym_report[s] = {"status": "verified", "rel_path": bm.rel_path, "line_start": bm.line_start}
+                elif stale:
+                    all_ok = False
+                    sym_report[s] = {"status": "stale_tombstoned"}
+                else:
+                    all_ok = False
+                    sym_report[s] = {"status": "hallucinated"}
+
+            file_report: dict[str, dict[str, Any]] = {}
+            for raw_f in files or ():
+                rel = _sanitize_rel_path(str(raw_f))
+                cand_bids = list(self.file_to_bids.get(rel, ()))
+                if not cand_bids:
+                    for (ns_k, rel_k), b_list in self._sym_graph.ns_file_to_bids.items():
+                        if rel_k == rel and (req_ns is None or ns_k in req_ns):
+                            cand_bids.extend(b_list)
+                active_f = [
+                    b for b in cand_bids if b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
+                ]
+                if active_f:
+                    file_report[rel] = {"status": "verified", "active_blocks": len(active_f)}
+                elif cand_bids:
+                    all_ok = False
+                    file_report[rel] = {"status": "stale_tombstoned"}
+                else:
+                    all_ok = False
+                    file_report[rel] = {"status": "missing"}
+
+            span_report: list[dict[str, Any]] = []
+            for sp in spans or ():
+                rel = _sanitize_rel_path(str(sp.get("rel_path", "")))
+                snip = str(sp.get("snippet", ""))
+                active_f = [
+                    b for b in self.file_to_bids.get(rel, ())
+                    if b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
+                ]
+                if not active_f:
+                    for (ns_k, rel_k), b_list in self._sym_graph.ns_file_to_bids.items():
+                        if rel_k == rel and (req_ns is None or ns_k in req_ns):
+                            active_f.extend(b for b in b_list if b not in self.tombstones)
+                matched = False
+                for b in active_f:
+                    if not snip or snip in self.blocks[b].text:
+                        matched = True
+                        break
+                if not matched:
+                    all_ok = False
+                span_report.append({"rel_path": rel, "status": "verified" if matched else "mismatch"})
+
+            return {
+                "all_verified": all_ok,
+                "symbols": sym_report,
+                "files": file_report,
+                "spans": span_report,
+                "verify_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             }
 
     def _tombstone_bids(self, bids: list[int]) -> float:
@@ -2127,6 +2354,126 @@ class KVHawkWorkspace:
         with self._lock:
             return sorted(ns for ns, bids in self._ns_to_bids.items() if bids)
 
+    def mount_image(
+        self,
+        name: str,
+        image_path_or_ref: str | Path,
+        namespace: str | None = None,
+        verify: bool = True,
+        store_dir: str | Path | None = None,
+    ) -> dict:
+        """Mount a pre-compiled portable `.kvimage` snapshot zero-reencode under an isolated namespace."""
+        with self._lock:
+            t0 = time.perf_counter()
+            store = KVImageStore(store_dir)
+            if verify:
+                img_man = store.verify_image(image_path_or_ref)
+            else:
+                img_man = store.inspect_image(image_path_or_ref)
+            img_dir = Path(img_man["image_dir"])
+            ns = str(namespace or name)
+
+            if name in self._lex_mounts:
+                self.unmount_cartridge(name)
+
+            cache_man = json.loads((img_dir / "cache_manifest.json").read_text(encoding="utf-8"))
+            snap = open_mmap_snapshot(img_dir, cache_man, BlockMeta)
+            try:
+                start_bid = max(self.next_bid, 1 if len(self.blocks) > 0 else 0)
+                bid_map: dict[int, int] = {}
+                for i in range(snap.n_records):
+                    old_b = int(snap.base_bids[i])
+                    bid_map[old_b] = start_bid + i
+
+                sym_p = img_dir / "symbol_graph.json"
+                raw_sg = json.loads(sym_p.read_text(encoding="utf-8")) if sym_p.is_file() else {}
+                file_imps_by_rel: dict[str, tuple[str, ...]] = {}
+                for fdict in raw_sg.get("file_imports", {}).values():
+                    for rel_k, imps in fdict.items():
+                        file_imps_by_rel[str(rel_k)] = tuple(str(x) for x in imps)
+                old_bid_to_syms: dict[int, list[str]] = {}
+                for sym_k, b_list in raw_sg.get("symbol_to_bids", {}).items():
+                    for b_v in b_list:
+                        old_bid_to_syms.setdefault(int(b_v), []).append(str(sym_k))
+
+                mounted_bms: list[BlockMeta] = []
+                img_extra_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
+                new_bids: list[int] = []
+                for i in range(snap.n_records):
+                    orig_bm = snap.get_block(i)
+                    new_bid = start_bid + i
+                    remapped_edges = tuple(bid_map[e] for e in orig_bm.edge_ids if e in bid_map)
+                    bm = BlockMeta(
+                        block_id=new_bid,
+                        rel_path=orig_bm.rel_path,
+                        line_start=orig_bm.line_start,
+                        line_end=orig_bm.line_end,
+                        text=orig_bm.text,
+                        token_ids=list(orig_bm.token_ids),
+                        tok_set=set(orig_bm.token_ids),
+                        source=f"kvimage:{img_man.get('ref', name)}",
+                        namespace=ns,
+                        file_sha256=orig_bm.file_sha256,
+                        symbol_name=orig_bm.symbol_name,
+                        enclosing_scope=orig_bm.enclosing_scope,
+                        ast_kind=orig_bm.ast_kind,
+                        edge_ids=remapped_edges,
+                    )
+                    self.blocks[new_bid] = bm
+                    self._lex_overlay[new_bid] = bm
+                    mounted_bms.append(bm)
+                    new_bids.append(new_bid)
+                    def_s = tuple(old_bid_to_syms.get(int(orig_bm.block_id), ()))
+                    imps = file_imps_by_rel.get(bm.rel_path, ())
+                    img_extra_meta[new_bid] = (def_s, imps, ())
+
+                if new_bids:
+                    self.next_bid = max(self.next_bid, max(new_bids) + 1)
+                    self._add_ns_bids(ns, new_bids)
+
+                if self._cpu_dense is not None and new_bids:
+                    model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+                    if (
+                        snap.dense_i8 is not None
+                        and snap.dense_sc is not None
+                        and snap.dense_i8.shape == (len(new_bids), v_dim)
+                        and cache_man.get("model_id") == model_id
+                        and cache_man.get("quant_dtype") == q_dtype
+                        and int(cache_man.get("max_tokens", -1)) == int(max_tok)
+                    ):
+                        self._cpu_dense.add_vectors(
+                            new_bids,
+                            np.asarray(snap.dense_i8, dtype=np.int8).copy(),
+                            np.asarray(snap.dense_sc, dtype=np.float16).copy(),
+                            is_base=False,
+                        )
+                    else:
+                        self._cpu_dense.add_texts(new_bids, [bm.text for bm in mounted_bms], is_base=False)
+
+                if mounted_bms:
+                    self._sym_graph._ensure_loaded()
+                    self._sym_graph._ingest_metadata(mounted_bms, img_extra_meta)
+                    for bm in mounted_bms:
+                        if bm.edge_ids:
+                            self._sym_graph._set_out_edges(bm.block_id, bm.edge_ids)
+                    self._sym_graph._suffixes_built = False
+
+                self._lex_mounts[name] = new_bids
+                self._mount_namespaces[name] = ns
+                return {
+                    "name": name,
+                    "ref": img_man.get("ref", str(image_path_or_ref)),
+                    "namespace": ns,
+                    "mounted_blocks": len(new_bids),
+                    "block_ids": new_bids,
+                    "verified": bool(verify),
+                    "reencoded_files": 0,
+                    "content_sha256": img_man.get("content_sha256", ""),
+                    "mount_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+                }
+            finally:
+                snap.close()
+
     def mount_cartridge(self, name: str, path: str | Path, namespace: str | None = None) -> dict:
         with self._lock:
             t0 = time.perf_counter()
@@ -2134,6 +2481,8 @@ class KVHawkWorkspace:
             if not cpath.exists():
                 raise FileNotFoundError(f"Cartridge or directory not found: {cpath}")
             ns = str(namespace or name)
+            if self._is_cpu_mode and (cpath / "image_manifest.json").is_file():
+                return self.mount_image(name, cpath, namespace=ns, verify=True)
             if not self._is_cpu_mode and (cpath / "cartridge_meta.json").exists():
                 assert self._overlay is not None
                 bids, m_ms = self._overlay.mount_cartridge(name, cpath)

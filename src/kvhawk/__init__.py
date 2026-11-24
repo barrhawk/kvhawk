@@ -13,8 +13,10 @@ if _PKG_DIR not in sys.path:
 
 from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast
 from .firewall import IgnoreFirewall, InlineSecretScanner
+from .images import KVIMAGE_SCHEMA, KVImageStore
+from .json_grammar import JsonSelectorGrammar
 from .layers import KVLAYER_SCHEMA, LayerRecord
-from .onnx_embedder import DEFAULT_ONNX_MODEL, OnnxInt8Embedder
+from .onnx_embedder import DEFAULT_ONNX_MODEL, ONNX_MODEL_PRESETS, OnnxInt8Embedder
 from .symbol_graph import SymbolGraphIndex
 from .tlb import NumpyTokenTLB
 from .workspace import KVHawkWorkspace
@@ -41,6 +43,9 @@ __all__ = [
     "AstChunk",
     "chunk_file_ast",
     "SymbolGraphIndex",
+    "KVIMAGE_SCHEMA",
+    "KVImageStore",
+    "JsonSelectorGrammar",
     "KVLAYER_SCHEMA",
     "LayerRecord",
     "KVHawkWorkspace",
@@ -49,6 +54,7 @@ __all__ = [
     "InlineSecretScanner",
     "OnnxInt8Embedder",
     "DEFAULT_ONNX_MODEL",
+    "ONNX_MODEL_PRESETS",
     *_LAZY_GPU_EXPORTS.keys(),
 ]
 

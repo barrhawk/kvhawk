@@ -15,9 +15,43 @@ import numpy as np
 DEFAULT_ONNX_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 QUANT_DTYPE_INT8 = "int8_sym_f16scale"
 
+ONNX_MODEL_PRESETS: dict[str, tuple[str, int]] = {
+    "minilm": ("sentence-transformers/all-MiniLM-L6-v2", 128),
+    "arctic-xs": ("Snowflake/snowflake-arctic-embed-xs", 512),
+    "arctic-s": ("Snowflake/snowflake-arctic-embed-s", 512),
+    "bge-small": ("Xenova/bge-small-en-v1.5", 512),
+}
+
+
+def resolve_onnx_model_spec(model_id: str | None, max_tokens: int | None = None) -> tuple[str, int]:
+    raw = str(model_id or DEFAULT_ONNX_MODEL).strip()
+    key = raw.lower()
+    if key in ONNX_MODEL_PRESETS:
+        repo_id, default_max = ONNX_MODEL_PRESETS[key]
+        return repo_id, int(max_tokens) if max_tokens is not None else default_max
+    return raw, int(max_tokens) if max_tokens is not None else 128
+
 
 def _physical_cpu_cores() -> int:
-    """Detect physical core count cleanly to avoid hyperthreading contention in ORT GEMMs."""
+    """Detect physical core count cleanly on Linux & Apple Silicon without halving ARM P-cores."""
+    if platform.system() == "Darwin":
+        import subprocess
+
+        for sysctl_key in ("hw.perflevel0.physicalcpu", "hw.physicalcpu"):
+            try:
+                proc = subprocess.run(
+                    ["sysctl", "-n", sysctl_key],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=1.5,
+                )
+                val = int(proc.stdout.strip())
+                if val > 0:
+                    return val
+            except Exception:
+                pass
+        return max(1, os.cpu_count() or 4)
     try:
         raw = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
         pairs: set[tuple[str, str]] = set()
@@ -75,21 +109,26 @@ class OnnxInt8Embedder:
     def __init__(
         self,
         model_id: str | None = None,
-        max_tokens: int = 128,
+        max_tokens: int | None = None,
         num_threads: int | None = None,
+        use_coreml: bool = False,
     ):
-        self.model_id = str(model_id or DEFAULT_ONNX_MODEL)
+        resolved_id, resolved_max = resolve_onnx_model_spec(model_id, max_tokens)
+        self.model_id = resolved_id
         self.is_hash_test = self.model_id == "hash_int8_test"
-        self.max_tokens = max(16, int(max_tokens))
+        self.max_tokens = max(16, int(resolved_max))
         self.num_threads = int(num_threads) if num_threads is not None else _physical_cpu_cores()
+        self.use_coreml = bool(use_coreml)
         self.quant_dtype = QUANT_DTYPE_INT8
         self.vector_dim = 128 if self.is_hash_test else 384
         self.onnx_variant = "hash_int8_test" if self.is_hash_test else "unloaded"
-        self.pooling_mode = "cls" if "bge" in self.model_id.lower() else "mean"
+        low_id = self.model_id.lower()
+        self.pooling_mode = "cls" if ("bge" in low_id or "arctic" in low_id) else "mean"
         self._lock = threading.Lock()
         self._tok = None
         self._sess = None
         self._input_names: set[str] = set()
+        self._active_provider = "CPUExecutionProvider"
 
     def ensure_loaded(self):
         """Lazily initialize ONNX Runtime INT8 session + Rust tokenizer without torch or transformers."""
@@ -172,7 +211,14 @@ class OnnxInt8Embedder:
             so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             so.intra_op_num_threads = max(1, self.num_threads)
             so.inter_op_num_threads = 1
-            sess = ort.InferenceSession(str(onnx_path), sess_options=so, providers=["CPUExecutionProvider"])
+            avail_eps = set(ort.get_available_providers())
+            if self.use_coreml and "CoreMLExecutionProvider" in avail_eps:
+                providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+                self._active_provider = "CoreMLExecutionProvider"
+            else:
+                providers = ["CPUExecutionProvider"]
+                self._active_provider = "CPUExecutionProvider"
+            sess = ort.InferenceSession(str(onnx_path), sess_options=so, providers=providers)
 
             self._tok = tok
             self._sess = sess
@@ -209,10 +255,11 @@ class OnnxInt8Embedder:
         self.ensure_loaded()
         assert self._tok is not None and self._sess is not None
 
-        if is_query and "bge" in self.model_id.lower():
+        low_id = self.model_id.lower()
+        if is_query and ("bge" in low_id or "arctic" in low_id):
             texts = [f"Represent this sentence for searching relevant passages: {t}" for t in texts]
 
-        # Encode with dynamic length-sorted batches to avoid padded waste on variable-length code blocks
+        # Encode with dynamic length-sorted batches (or bucketed shapes when CoreML EP is active)
         self._tok.no_padding()
         raw_encs = self._tok.encode_batch(texts)
         n = len(raw_encs)
@@ -226,6 +273,11 @@ class OnnxInt8Embedder:
             b_idx = order[s0 : s0 + batch_size]
             b_encs = [raw_encs[i] for i in b_idx]
             max_l = max(1, max(len(e.ids) for e in b_encs))
+            if self._active_provider == "CoreMLExecutionProvider":
+                for bkt in (32, 64, 128, 256, 512):
+                    if max_l <= bkt:
+                        max_l = min(self.max_tokens, bkt)
+                        break
             bs = len(b_encs)
             ids = np.full((bs, max_l), pad_val, dtype=np.int64)
             mask = np.zeros((bs, max_l), dtype=np.int64)

@@ -15,7 +15,50 @@ from .workspace import collect_text_files
 
 PROTOCOL_VERSION = "2024-11-05"
 
+AGENT_TOOLS_SPEC = [
+    {
+        "name": "kvhawk_search",
+        "description": "Unified sub-15ms code/doc retrieval fusing lexical BM25, ONNX INT8 embeddings, 1-hop AST symbol/import graph, and 3-bit KV selection when GPU/remote is attached.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Symbol, identifier, error string, or natural-language query."},
+                "top_k": {"type": "integer", "default": 8},
+                "namespace": {"type": "string", "description": "Optional single repo/image namespace filter."},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+                "expand_graph": {"type": "boolean", "default": True, "description": "Expand top hits across 1-hop AST dependency edges."},
+                "strategy": {"type": "string", "default": "auto", "enum": ["auto", "locate", "brief", "select"]},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "kvhawk_graph",
+        "description": "Exact/prefix AST symbol lookup and caller/callee/#include/import traversal cleanly within requested namespaces.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "block_id": {"type": "integer"},
+                "symbol": {"type": "string"},
+                "rel_path": {"type": "string"},
+                "direction": {"type": "string", "default": "both", "enum": ["out", "in", "both"]},
+                "depth": {"type": "integer", "default": 1},
+                "max_nodes": {"type": "integer", "default": 24},
+                "namespace": {"type": "string"},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "kvhawk_status",
+        "description": "Inspect active branch/HEAD SHA, indexed files/blocks/symbols/edges, namespaces, watcher health, and mounted .kvimage/.kvlayer cartridges.",
+        "inputSchema": {"type": "object", "properties": {}, "required": []},
+    },
+]
+
 TOOLS_SPEC = [
+    *AGENT_TOOLS_SPEC,
     {
         "name": "kvhawk_stats",
         "description": "Inspect KVHawk System-1 engine mode, indexed files/blocks, active tombstones, and mounted cartridges.",
@@ -100,24 +143,6 @@ TOOLS_SPEC = [
         },
     },
     {
-        "name": "kvhawk_graph",
-        "description": "Traverse AST caller/callee and #include/import edges cleanly within requested namespaces.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "block_id": {"type": "integer"},
-                "symbol": {"type": "string"},
-                "rel_path": {"type": "string"},
-                "direction": {"type": "string", "default": "both", "enum": ["out", "in", "both"]},
-                "depth": {"type": "integer", "default": 1},
-                "max_nodes": {"type": "integer", "default": 24},
-                "namespace": {"type": "string"},
-                "namespaces": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": [],
-        },
-    },
-    {
         "name": "kvhawk_patch",
         "description": "O(1) tombstone stale blocks for a modified/deleted file and append fresh delta blocks with zero re-indexing.",
         "inputSchema": {
@@ -197,6 +222,52 @@ TOOLS_SPEC = [
                 "name": {"type": "string", "description": "Optional name guard that must match the current top layer."},
             },
             "required": [],
+        },
+    },
+    {
+        "name": "kvhawk_impact",
+        "description": "Compute transitive callers/importers and affected test targets for git diff or changed files.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "base_ref": {"type": "string"},
+                "changed_files": {"type": "array", "items": {"type": "string"}},
+                "depth": {"type": "integer", "default": 2},
+                "max_nodes": {"type": "integer", "default": 32},
+                "namespace": {"type": "string"},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "kvhawk_verify",
+        "description": "Verify cited symbols, files, and code snippets against live untombstoned repository state.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbols": {"type": "array", "items": {"type": "string"}},
+                "files": {"type": "array", "items": {"type": "string"}},
+                "spans": {"type": "array", "items": {"type": "object"}},
+                "namespace": {"type": "string"},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "kvhawk_mount_image",
+        "description": "Mount a portable SHA-256 verified .kvimage snapshot zero-reencode under an isolated namespace.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "image": {"type": "string", "description": "Image ref <name:tag> or directory path."},
+                "namespace": {"type": "string"},
+                "verify": {"type": "boolean", "default": True},
+                "store_dir": {"type": "string"},
+            },
+            "required": ["name", "image"],
         },
     },
 ]
@@ -397,16 +468,104 @@ class _RemoteKVHawkClient:
     def pop_layer(self, name: str | None = None) -> dict:
         return self._req("POST", "/v1/layers/pop", {"name": name} if name is not None else {})
 
+    def search(
+        self,
+        query: str,
+        top_k: int = 8,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+        expand_graph: bool = True,
+        strategy: str = "auto",
+    ) -> dict:
+        payload: dict = {
+            "query": query,
+            "top_k": int(top_k),
+            "expand_graph": bool(expand_graph),
+            "strategy": strategy,
+        }
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/search", payload)
+
+    def impact_analysis(
+        self,
+        base_ref: str | None = None,
+        changed_files: list[str] | None = None,
+        depth: int = 2,
+        max_nodes: int = 32,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        payload: dict = {"depth": int(depth), "max_nodes": int(max_nodes)}
+        if base_ref is not None:
+            payload["base_ref"] = base_ref
+        if changed_files is not None:
+            payload["changed_files"] = list(changed_files)
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/impact", payload)
+
+    def verify_citations(
+        self,
+        symbols: list[str] | None = None,
+        files: list[str] | None = None,
+        spans: list[dict[str, Any]] | None = None,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        payload: dict = {}
+        if symbols is not None:
+            payload["symbols"] = list(symbols)
+        if files is not None:
+            payload["files"] = list(files)
+        if spans is not None:
+            payload["spans"] = list(spans)
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/verify", payload)
+
+    def mount_image(
+        self,
+        name: str,
+        image: str,
+        namespace: str | None = None,
+        verify: bool = True,
+        store_dir: str | None = None,
+    ) -> dict:
+        payload: dict = {"name": name, "image": image, "verify": bool(verify)}
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if store_dir is not None:
+            payload["store_dir"] = store_dir
+        return self._req("POST", "/v1/mount_image", payload)
+
 
 class MCPServer:
     """Minimal spec-compliant MCP JSON-RPC 2.0 handler over any local or remote KVHawk backend."""
 
-    def __init__(self, backend: Any):
+    def __init__(self, backend: Any, profile: str = "full"):
         self.backend = backend
+        prof = str(profile or "full").strip().lower()
+        self.profile = "agent" if prof == "agent" else "full"
 
     def _call_tool(self, name: str, args: dict) -> dict:
-        if name == "kvhawk_stats":
+        if name in ("kvhawk_stats", "kvhawk_status"):
             return self.backend.stats()
+        if name == "kvhawk_search":
+            return self.backend.search(
+                args["query"],
+                top_k=int(args.get("top_k", 8)),
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
+                expand_graph=bool(args.get("expand_graph", True)),
+                strategy=str(args.get("strategy", "auto")),
+            )
         if name == "kvhawk_index":
             max_b = int(args.get("max_blocks", 50000))
             if isinstance(self.backend, _RemoteKVHawkClient):
@@ -506,6 +665,31 @@ class MCPServer:
             return self.backend.load_layer(args["layer_dir"], verify=bool(args.get("verify", True)))
         if name == "kvhawk_layer_pop":
             return self.backend.pop_layer(name=args.get("name"))
+        if name == "kvhawk_impact":
+            return self.backend.impact_analysis(
+                base_ref=args.get("base_ref"),
+                changed_files=args.get("changed_files"),
+                depth=int(args.get("depth", 2)),
+                max_nodes=int(args.get("max_nodes", 32)),
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
+            )
+        if name == "kvhawk_verify":
+            return self.backend.verify_citations(
+                symbols=args.get("symbols"),
+                files=args.get("files"),
+                spans=args.get("spans"),
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
+            )
+        if name == "kvhawk_mount_image":
+            return self.backend.mount_image(
+                args["name"],
+                args["image"],
+                namespace=args.get("namespace"),
+                verify=bool(args.get("verify", True)),
+                store_dir=args.get("store_dir"),
+            )
         raise KeyError(f"Unknown tool: {name}")
 
     def handle_message(self, msg: dict) -> dict | None:
@@ -527,7 +711,7 @@ class MCPServer:
             elif method == "ping":
                 result = {}
             elif method == "tools/list":
-                result = {"tools": TOOLS_SPEC}
+                result = {"tools": AGENT_TOOLS_SPEC if self.profile == "agent" else TOOLS_SPEC}
             elif method == "tools/call":
                 tname = params.get("name", "")
                 targs = params.get("arguments") or {}
@@ -557,10 +741,10 @@ class MCPServer:
             }
 
 
-def run_stdio(backend: Any, stdin=None, stdout=None):
+def run_stdio(backend: Any, stdin=None, stdout=None, profile: str = "full"):
     in_f = stdin or sys.stdin
     out_f = stdout or sys.stdout
-    srv = MCPServer(backend)
+    srv = MCPServer(backend, profile=profile)
     for line in in_f:
         raw = line.strip()
         if not raw:
@@ -580,8 +764,9 @@ def main():
     ap = argparse.ArgumentParser(description="KVHawk System-1 MCP stdio server")
     ap.add_argument("--repo", default=None, help="Initial repository path to index (local mode)")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
-    ap.add_argument("--dense-model", default=None, help="CPU dense encoder model ID (hybrid_cpu mode)")
-    ap.add_argument("--dense-max-tokens", type=int, default=128, help="Max token length for CPU ONNX dense encoder")
+    ap.add_argument("--dense-model", default=None, help="CPU dense encoder model ID or preset (minilm, arctic-xs, arctic-s, bge-small)")
+    ap.add_argument("--dense-max-tokens", type=int, default=None, help="Max token length for CPU ONNX dense encoder")
+    ap.add_argument("--use-coreml", action="store_true", help="Enable bucketed CoreML execution provider on macOS if available")
     ap.add_argument("--model", default=None, help="Gemma-4-E2B weights path (gpu mode)")
     ap.add_argument("--router", default=None, help="Router checkpoint path (.pt)")
     ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
@@ -594,13 +779,19 @@ def main():
     ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
     ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
     ap.add_argument("--no-ast", action="store_true", help="Disable Tree-sitter AST chunking and symbol graph")
+    ap.add_argument("--profile", default="agent", choices=["agent", "full"], help="MCP tool surface profile (default: 3-tool agent profile)")
+    ap.add_argument("--admin-tools", action="store_true", help="Expose full admin/mutating MCP tools (shortcut for --profile full)")
+    ap.add_argument("--mount-image", action="append", default=[], help="Pre-mount portable [namespace=]<image_ref_or_path>")
+    ap.add_argument("--store", default=None, help="Override .kvimage store directory for --mount-image")
     ap.add_argument("--remote-url", default=os.environ.get("KVHAWK_REMOTE_URL"), help="Remote kvhawkd URL (proxy mode)")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Bearer token for remote kvhawkd")
     args = ap.parse_args()
 
+    prof = "full" if args.admin_tools else args.profile
+
     if args.remote_url:
         backend = _RemoteKVHawkClient(args.remote_url, api_token=args.token)
-        sys.stderr.write(f"[kvhawk-mcp] Proxy mode -> {args.remote_url}\n")
+        sys.stderr.write(f"[kvhawk-mcp] Proxy mode ({prof}) -> {args.remote_url}\n")
     else:
         from .workspace import KVHawkWorkspace
 
@@ -621,11 +812,19 @@ def main():
             dense_max_tokens=args.dense_max_tokens,
             namespace=args.namespace,
             ast_chunking=not args.no_ast,
+            use_coreml=args.use_coreml,
         )
-        sys.stderr.write(f"[kvhawk-mcp] Local mode ready | stats={json.dumps(backend.stats())}\n")
+        for idx, m_spec in enumerate(args.mount_image or ()):
+            if "=" in m_spec:
+                ns_name, img_ref = m_spec.split("=", 1)
+            else:
+                img_ref = m_spec
+                ns_name = Path(img_ref).name if Path(img_ref).exists() else img_ref.split(":", 1)[0]
+            backend.mount_image(f"img_{idx}_{ns_name}", img_ref, namespace=ns_name, verify=True, store_dir=args.store)
+        sys.stderr.write(f"[kvhawk-mcp] Local mode ({prof}) ready | stats={json.dumps(backend.stats())}\n")
 
     try:
-        run_stdio(backend)
+        run_stdio(backend, profile=prof)
     finally:
         if hasattr(backend, "close"):
             backend.close()
