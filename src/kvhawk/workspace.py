@@ -1056,6 +1056,7 @@ class KVHawkWorkspace:
                 if not self._embedder.is_hash_test:
                     self._embedder.encode_texts(["kvhawk warmup"], is_query=True)
             self._ensure_sym_graph_ready(need_in_edges=True)
+            self._sym_graph._ensure_suffix_index()
             return self.stats()
 
     def _scan_and_prepare_file(
@@ -1695,6 +1696,7 @@ class KVHawkWorkspace:
         if (
             self._sym_graph._lazy_bin_path is not None
             or self._sym_graph._lazy_json_path is not None
+            or bool(self._sym_graph._pending_mounts)
             or (
                 need_in_edges
                 and not self._sym_graph._in_edges_hydrated_from_snap

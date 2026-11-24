@@ -102,6 +102,15 @@ class SymbolGraphIndex:
         "example", "docs", "doc", "scripts", "tools", "bin", "config", "configs",
         "python", "cpp", "rust", "go", "js", "ts",
     })
+    _EXT_LANG_FAMILY: dict[str, str] = {
+        ".py": "py", ".pyi": "py",
+        ".c": "c_cpp", ".h": "c_cpp", ".cc": "c_cpp", ".cpp": "c_cpp", ".cxx": "c_cpp",
+        ".hpp": "c_cpp", ".hh": "c_cpp", ".hxx": "c_cpp", ".cu": "c_cpp", ".cuh": "c_cpp",
+        ".js": "js_ts", ".jsx": "js_ts", ".mjs": "js_ts", ".cjs": "js_ts", ".ts": "js_ts", ".tsx": "js_ts",
+        ".rs": "rust",
+        ".go": "go",
+        ".java": "java",
+    }
 
     def __init__(self):
         self._snap: Any = None
@@ -216,8 +225,25 @@ class SymbolGraphIndex:
             return []
         self._ensure_suffix_index()
         src_dir = posixpath.dirname(src_rel)
+        src_top = self._top_dir(src_rel)
+        src_is_nested_subproj = bool(src_top and src_top.lower() not in self._STD_REPO_TOP_DIRS and src_rel.count("/") >= 2)
+        src_ext = posixpath.splitext(src_rel)[1].lower()
+        src_lang = self._EXT_LANG_FAMILY.get(src_ext)
         resolved: list[str] = []
         seen: set[str] = set()
+
+        def _is_valid_import_target(hit_rel: str) -> bool:
+            if hit_rel == src_rel or hit_rel in seen:
+                return False
+            if src_lang is not None:
+                hit_lang = self._EXT_LANG_FAMILY.get(posixpath.splitext(hit_rel)[1].lower())
+                if hit_lang is not None and hit_lang != src_lang:
+                    return False
+            if src_is_nested_subproj:
+                hit_top = self._top_dir(hit_rel)
+                if hit_top and hit_top != src_top and hit_top.lower() not in self._STD_REPO_TOP_DIRS:
+                    return False
+            return True
 
         def _try_cand(cand: str):
             norm = posixpath.normpath(cand.replace("\\", "/")).lstrip("/")
@@ -225,18 +251,18 @@ class SymbolGraphIndex:
                 return
             for suf_ext in _EXT_SUFFIX_CANDIDATES:
                 probe = f"{norm}{suf_ext}"
-                if (ns, probe) in self.ns_file_to_bids and probe != src_rel and probe not in seen:
+                if (ns, probe) in self.ns_file_to_bids and _is_valid_import_target(probe):
                     seen.add(probe)
                     resolved.append(probe)
                     return
                 for hit_rel in self.ns_suffix_to_rels.get((ns, probe), ()):
-                    if hit_rel != src_rel and hit_rel not in seen:
+                    if _is_valid_import_target(hit_rel):
                         seen.add(hit_rel)
                         resolved.append(hit_rel)
                 low = probe.lower()
                 if low != probe:
                     for hit_rel in self.ns_suffix_to_rels.get((ns, low), ()):
-                        if hit_rel != src_rel and hit_rel not in seen:
+                        if _is_valid_import_target(hit_rel):
                             seen.add(hit_rel)
                             resolved.append(hit_rel)
 

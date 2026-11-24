@@ -506,6 +506,7 @@ def test_future_annotations_container_boundary_bleed_filter_and_graph_expansion(
     (repo / "tests").mkdir(parents=True)
     (repo / "transformers" / "src" / "transformers").mkdir(parents=True)
     (repo / "llama.cpp" / "src").mkdir(parents=True)
+    (repo / "vllm" / "src" / "vllm").mkdir(parents=True)
 
     (repo / "README.md").write_text(
         "# KVStore Architecture\n\n"
@@ -552,9 +553,14 @@ def test_future_annotations_container_boundary_bleed_filter_and_graph_expansion(
         encoding="utf-8",
     )
     # Multi-repo umbrella files under distinct non-std top dirs (depth >= 2)
+    (repo / "transformers" / "src" / "transformers" / "utils.py").write_text(
+        "def helper_u() -> int:\n    return 1\n",
+        encoding="utf-8",
+    )
     (repo / "transformers" / "src" / "transformers" / "kv_cache.py").write_text(
+        "from .utils import helper_u\n\n"
         "def evict_cached_blocks(blocks: list[int]) -> list[int]:\n"
-        "    return blocks[1:]\n",
+        "    return blocks[helper_u():]\n",
         encoding="utf-8",
     )
     (repo / "transformers" / "src" / "transformers" / "runner.py").write_text(
@@ -563,9 +569,17 @@ def test_future_annotations_container_boundary_bleed_filter_and_graph_expansion(
         "    return evict_cached_blocks(b)\n",
         encoding="utf-8",
     )
+    (repo / "llama.cpp" / "src" / "utils.h").write_text(
+        "static inline int llama_util_noop(int x) { return x; }\n",
+        encoding="utf-8",
+    )
     (repo / "llama.cpp" / "src" / "llama_kv.cpp").write_text(
         "static int evict_cached_blocks(int n) { return n > 0 ? n - 1 : 0; }\n"
         "int llama_step(int n) { return evict_cached_blocks(n); }\n",
+        encoding="utf-8",
+    )
+    (repo / "vllm" / "src" / "vllm" / "utils.py").write_text(
+        "def vllm_util_noop(x: int) -> int:\n    return x\n",
         encoding="utf-8",
     )
 
@@ -588,18 +602,27 @@ def test_future_annotations_container_boundary_bleed_filter_and_graph_expansion(
         assert "tests/test_lock_store.py" in in_paths
         assert "src/pkg/caller_replace.py" not in in_paths
 
-        # 3) Multi-repo umbrella bleed filter keeps pre-existing cross-subproject edges out of neighbors()
+        # 3) Multi-repo umbrella bleed filter keeps pre-existing cross-subproject edges & generic basename imports out
         tf_bids = ws._sym_graph.symbol_to_bids["evict_cached_blocks"]
         tf_seed = next(b for b in tf_bids if ws.blocks[b].rel_path.startswith("transformers/"))
         llama_bid = next(b for b in tf_bids if ws.blocks[b].rel_path.startswith("llama.cpp/"))
-        ws._sym_graph._set_out_edges(tf_seed, (*ws._sym_graph.get_out_edges(tf_seed), llama_bid))
-        # Explicitly verify transformers seed does not pull llama.cpp despite injected edge
+        llama_util_bid = next(iter(ws._sym_graph.symbol_to_bids["llama_util_noop"]))
+        vllm_util_bid = next(iter(ws._sym_graph.symbol_to_bids["vllm_util_noop"]))
+        resolved_imps = ws._sym_graph._resolve_import_targets(
+            "default", "transformers/src/transformers/kv_cache.py", ("utils",),
+        )
+        assert resolved_imps and all(p.startswith("transformers/") for p in resolved_imps)
+        ws._sym_graph._set_out_edges(
+            tf_seed,
+            (*ws._sym_graph.get_out_edges(tf_seed), llama_bid, llama_util_bid, vllm_util_bid),
+        )
+        # Explicitly verify transformers seed does not pull llama.cpp or vllm despite injected edges
         disc_tf, _ = ws._sym_graph.neighbors([tf_seed], tombstones=set(), direction="both", depth=1, max_nodes=12)
         disc_paths = {ws.blocks[b].rel_path for b in disc_tf}
         assert "transformers/src/transformers/runner.py" in disc_paths
-        assert all(not p.startswith("llama.cpp/") for p in disc_paths)
+        assert all(not p.startswith(("llama.cpp/", "vllm/")) for p in disc_paths)
         gn_step = ws.graph_neighbors(symbol="step_decode", direction="both", depth=2)
-        assert all(not n["rel_path"].startswith("llama.cpp/") for n in gn_step["neighbors"])
+        assert all(not n["rel_path"].startswith(("llama.cpp/", "vllm/")) for n in gn_step["neighbors"])
 
         # 4) expand_graph=True skips markdown / future_import seeds & boilerplate neighbors
         loc_doc = ws.locate("KVStore Architecture mmap lock synchronization annotations", top_k=4, expand_graph=True)
