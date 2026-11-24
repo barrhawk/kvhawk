@@ -51,7 +51,7 @@ AGENT_TOOLS_SPEC = [
                 "rel_path": {"type": "string"},
                 "direction": {"type": "string", "default": "both", "enum": ["out", "in", "both"]},
                 "depth": {"type": "integer", "default": 1},
-                "max_nodes": {"type": "integer", "default": 24},
+                "max_nodes": {"type": "integer", "default": 16},
                 "namespace": {"type": "string"},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
                 "include_text": {"type": "boolean", "default": False, "description": "Include verbatim block text in seeds/neighbors (default false for slim <10KB responses)."},
@@ -892,7 +892,7 @@ class MCPServer:
                 rel_path=args.get("rel_path"),
                 direction=str(args.get("direction", "both")),
                 depth=int(args.get("depth", 1)),
-                max_nodes=int(args.get("max_nodes", 24)),
+                max_nodes=int(args.get("max_nodes", 16)),
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
                 include_text=bool(args.get("include_text", False)),
@@ -1012,6 +1012,19 @@ class MCPServer:
                         if use_compact
                         else json.dumps(out, indent=2)
                     )
+                    if tname == "kvhawk_graph" and use_compact and isinstance(out, dict) and len(serialized.encode("utf-8")) > 9600:
+                        # Hard <10 KB MCP wire cap for default slim kvhawk_graph responses
+                        trimmed = dict(out)
+                        nbrs = list(trimmed.get("neighbors") or ())
+                        eds = list(trimmed.get("edges") or ())
+                        while len(serialized.encode("utf-8")) > 9600 and (len(nbrs) > 4 or len(eds) > 6):
+                            if len(nbrs) > 4:
+                                nbrs = nbrs[: max(4, int(len(nbrs) * 0.75))]
+                                trimmed["neighbors"] = nbrs
+                            if len(eds) > 6 and len(json.dumps(trimmed, separators=(",", ":")).encode("utf-8")) > 9600:
+                                eds = eds[: max(6, int(len(eds) * 0.75))]
+                                trimmed["edges"] = eds
+                            serialized = json.dumps(trimmed, separators=(",", ":"))
                     result = {
                         "content": [{"type": "text", "text": serialized}],
                         "isError": False,

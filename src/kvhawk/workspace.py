@@ -2855,6 +2855,10 @@ class KVHawkWorkspace:
         d = self._hit_dict(rank, bid, score)
         d.pop("text", None)
         d.pop("edge_ids", None)
+        d.pop("source", None)
+        for k in ("enclosing_scope", "ast_kind", "symbol_name"):
+            if not d.get(k):
+                d.pop(k, None)
         return d
 
     def graph_neighbors(
