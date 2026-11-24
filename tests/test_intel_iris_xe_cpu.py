@@ -172,7 +172,7 @@ def test_openvino_iris_xe_session_bucketing_and_graceful_fallback(tmp_path: Path
     ov_opts = loaded_provs[0][1]
     assert ov_opts["device_type"] == "GPU"
     assert ov_opts["precision"] == "FP16"
-    assert ov_opts["enable_opencl_throttling"] == "FALSE"
+    assert ov_opts["enable_opencl_throttling"] == "False"
     assert observed_shapes == [(64, 32), (8, 32)]
 
     # Verify graceful fallback to CPUExecutionProvider (and re-resolution to quint8_avx2) if OpenVINO init fails

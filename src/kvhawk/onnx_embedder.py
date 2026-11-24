@@ -338,7 +338,9 @@ class OnnxInt8Embedder:
                 opts["device_type"] = "GPU"
             opts["precision"] = "FP16"
             # Powered-cooler batch ingestion: disable OpenCL artificial throttling unless user opts in.
-            opts["enable_opencl_throttling"] = os.environ.get("KVHAWK_OPENCL_THROTTLE", "FALSE").upper()
+            # NOTE: ORT OpenVINO ParseBooleanOption requires exact "True"/"False" (not uppercase "FALSE").
+            raw_thr = os.environ.get("KVHAWK_OPENCL_THROTTLE", "False").strip().lower()
+            opts["enable_opencl_throttling"] = "True" if raw_thr in ("1", "true", "yes", "on") else "False"
         return opts
 
     def _resolve_model_files(self, prefer_fp16_gpu: bool) -> tuple[Path, Path, Path | None, str]:
