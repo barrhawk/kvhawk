@@ -757,6 +757,7 @@ class KVHawkWorkspace:
         self.use_coreml = bool(use_coreml)
         self.accelerator = accelerator
         self.openvino_device = openvino_device
+        self.max_blocks = max(1, int(max_blocks))
         self._owns_shard_dir = shard_dir is None
         self._shard_root = Path(shard_dir) if shard_dir else Path(tempfile.mkdtemp(prefix="kvhawk_ws_"))
         self._temp_dirs: list[Path] = []
@@ -1140,8 +1141,10 @@ class KVHawkWorkspace:
         start_bid: int,
         source_tag: str,
         namespace: str,
+        max_blocks: int | None = None,
+        stream_flush_chunks: int = 2048,
     ) -> tuple[list[BlockMeta], list[np.ndarray], list[np.ndarray], dict[str, dict[str, Any]], int, int]:
-        """Process files with ContentBlobCache lookup + single batched ONNX INT8 encode for misses."""
+        """Process files with ContentBlobCache lookup + bounded-memory streaming ONNX INT8 encode."""
         blocks_out: list[BlockMeta] = []
         dense_batches_i8: list[tuple[int, np.ndarray]] = []
         dense_batches_sc: list[tuple[int, np.ndarray]] = []
@@ -1156,10 +1159,51 @@ class KVHawkWorkspace:
         model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
         chunker_ver = self._chunker_version()
 
-        for rel_path, full_rel, raw_bytes, st_meta in file_entries:
+        def _flush_misses() -> None:
+            nonlocal model_id, v_dim, q_dtype, max_tok
+            if self._embedder is None or not miss_texts:
+                miss_records.clear()
+                miss_texts.clear()
+                return
+            all_i8, all_sc = self._embedder.encode_int8(miss_texts, is_query=False)
+            model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+            cursor = 0
+            for f_sha, _f_rel, f_chunks, f_cacheable, s_off in miss_records:
+                n_c = len(f_chunks)
+                sub_i8 = all_i8[cursor : cursor + n_c]
+                sub_sc = all_sc[cursor : cursor + n_c]
+                cursor += n_c
+                dense_batches_i8.append((s_off, sub_i8))
+                dense_batches_sc.append((s_off, sub_sc))
+                if self._blob_cache is not None and f_cacheable:
+                    blob_chunks = [{k: v for k, v in ch.items() if k != "text"} for ch in f_chunks]
+                    self._blob_cache.put(
+                        f_sha, model_id, v_dim, q_dtype, max_tok, blob_chunks, sub_i8, sub_sc,
+                        chunker_version=chunker_ver,
+                    )
+            miss_records.clear()
+            miss_texts.clear()
+
+        for entry_i in range(len(file_entries)):
+            if max_blocks is not None and len(blocks_out) >= max_blocks:
+                break
+            rel_path, full_rel, raw_bytes, st_meta = file_entries[entry_i]
+            # Release raw file bytes immediately so large repo scans never retain two full repo copies in RAM.
+            file_entries[entry_i] = None  # type: ignore[call-overload]
             file_sha, chunks, c_i8, c_sc, hit, cacheable = self._scan_and_prepare_file(rel_path, raw_bytes, full_rel)
+            del raw_bytes
             if not chunks:
                 continue
+            if max_blocks is not None and len(blocks_out) + len(chunks) > max_blocks:
+                rem = max_blocks - len(blocks_out)
+                if rem <= 0:
+                    break
+                chunks = chunks[:rem]
+                if hit and c_i8 is not None and c_sc is not None:
+                    c_i8 = c_i8[:rem]
+                    c_sc = c_sc[:rem]
+                cacheable = False  # Don't cache truncated partial file in blob cache
+
             bids_for_file: list[int] = []
             start_off = len(blocks_out)
             for idx, ch in enumerate(chunks):
@@ -1173,7 +1217,7 @@ class KVHawkWorkspace:
                     line_end=int(ch["line_end"]),
                     text=ch["text"],
                     token_ids=btoks,
-                    tok_set=set(btoks),
+                    tok_set=set() if source_tag == "base" else set(btoks),
                     source=source_tag,
                     namespace=namespace,
                     file_sha256=file_sha,
@@ -1199,6 +1243,8 @@ class KVHawkWorkspace:
                     miss_records.append((file_sha, full_rel, chunks, cacheable, start_off))
                     miss_texts.extend(ch["text"] for ch in chunks)
                     encoded_files += 1
+                    if len(miss_texts) >= stream_flush_chunks:
+                        _flush_misses()
             elif self._blob_cache is not None and not hit and cacheable:
                 zero_i8 = np.zeros((len(chunks), 0), dtype=np.int8)
                 zero_sc = np.zeros((len(chunks),), dtype=np.float16)
@@ -1219,23 +1265,7 @@ class KVHawkWorkspace:
                     "namespace": namespace,
                 }
 
-        if self._embedder is not None and miss_texts:
-            all_i8, all_sc = self._embedder.encode_int8(miss_texts, is_query=False)
-            model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
-            cursor = 0
-            for file_sha, _full_rel, chunks, cacheable, start_off in miss_records:
-                n_c = len(chunks)
-                sub_i8 = all_i8[cursor : cursor + n_c]
-                sub_sc = all_sc[cursor : cursor + n_c]
-                cursor += n_c
-                dense_batches_i8.append((start_off, sub_i8))
-                dense_batches_sc.append((start_off, sub_sc))
-                if self._blob_cache is not None and cacheable:
-                    blob_chunks = [{k: v for k, v in ch.items() if k != "text"} for ch in chunks]
-                    self._blob_cache.put(
-                        file_sha, model_id, v_dim, q_dtype, max_tok, blob_chunks, sub_i8, sub_sc,
-                        chunker_version=chunker_ver,
-                    )
+        _flush_misses()
 
         i8_ordered: list[np.ndarray] = []
         sc_ordered: list[np.ndarray] = []
@@ -1460,6 +1490,7 @@ class KVHawkWorkspace:
                         start_bid=0,
                         source_tag="base",
                         namespace=self.default_namespace,
+                        max_blocks=max_blocks,
                     )
                     if len(raw_blocks) > max_blocks:
                         raw_blocks = raw_blocks[:max_blocks]

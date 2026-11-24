@@ -293,6 +293,7 @@ class KVImageStore:
         use_coreml: bool = False,
         accelerator: str | None = None,
         openvino_device: str | None = None,
+        max_blocks: int = 50000,
     ) -> dict[str, Any]:
         """Compile a repository on CPU / Intel Iris Xe / Apple CoreML into a portable `.kvimage` (zero PyTorch)."""
         from .workspace import KVHawkWorkspace
@@ -321,6 +322,7 @@ class KVImageStore:
                 use_coreml=use_coreml,
                 accelerator=accelerator,
                 openvino_device=openvino_device,
+                max_blocks=max_blocks,
             )
             try:
                 st = ws.stats()

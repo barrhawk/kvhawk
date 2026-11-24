@@ -112,6 +112,7 @@ def main(argv: list[str] | None = None):
     p_build.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"], help="ONNX execution accelerator (auto, cpu, openvino, coreml)")
     p_build.add_argument("--iris-xe", action="store_true", help="Shortcut for --accelerator openvino --openvino-device GPU (Intel Iris Xe FP16 ingestion)")
     p_build.add_argument("--openvino-device", default=None, help="OpenVINO device_type (GPU, GPU_FP16, HETERO:GPU,CPU, AUTO:GPU,CPU, CPU)")
+    p_build.add_argument("--max-blocks", type=int, default=50000, help="Maximum chunks to index into the .kvimage (default: 50000)")
     p_build.add_argument("--secret-policy", default="block", choices=["block", "redact"])
     p_build.add_argument("--no-secret-firewall", action="store_true")
     p_build.add_argument("-o", "--out", default=None, help="Optional .kvimg.tar.gz export path")
@@ -358,6 +359,7 @@ def main(argv: list[str] | None = None):
                 use_coreml=args.use_coreml,
                 accelerator=acc,
                 openvino_device=ov_dev,
+                max_blocks=args.max_blocks,
             )
             _print_json(res)
             return

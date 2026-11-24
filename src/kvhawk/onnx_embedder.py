@@ -565,66 +565,71 @@ class OnnxInt8Embedder:
         if is_query and ("bge" in low_id or "arctic" in low_id):
             texts = [f"Represent this sentence for searching relevant passages: {t}" for t in texts]
 
-        # Encode with dynamic length-sorted batches (or static (B, L) buckets on Iris Xe OpenVINO GPU / CoreML EP)
+        # Stream Rust tokenization + length-sorting in bounded outer windows (`2048` texts) so large
+        # 50k-150k chunk builds never hold 100k+ Rust Encoding objects in RAM simultaneously.
+        n = len(texts)
+        out_mat = np.empty((n, self.vector_dim), dtype=np.float32)
         self._tok.no_padding()
-        raw_encs = self._tok.encode_batch(texts)
-        n = len(raw_encs)
-        order = sorted(range(n), key=lambda i: len(raw_encs[i].ids)) if n > eff_bs else list(range(n))
-
         pad_id = self._tok.token_to_id("[PAD]")
         pad_val = int(pad_id) if pad_id is not None else 0
-        out_mat = np.empty((n, self.vector_dim), dtype=np.float32)
         ov_gpu = self._uses_openvino_gpu()
         bucket_seq = ov_gpu or (self._active_provider == "CoreMLExecutionProvider")
+        outer_win = max(eff_bs * 32, 2048)
 
-        for s0 in range(0, n, eff_bs):
-            b_idx = order[s0 : s0 + eff_bs]
-            b_encs = [raw_encs[i] for i in b_idx]
-            max_l = max(1, max(len(e.ids) for e in b_encs))
-            if bucket_seq:
-                for bkt in (32, 64, 128, 256, 512):
-                    if max_l <= bkt:
-                        max_l = min(self.max_tokens, bkt)
-                        break
-            real_bs = len(b_encs)
-            run_bs = real_bs
-            if ov_gpu and real_bs < eff_bs:
-                # Pad partial tail batch to a tiny static set (1, 8, 32, eff_bs) so OpenVINO GPU never
-                # triggers an expensive OpenCL/LevelZero recompile on arbitrary tail batch sizes.
-                for b_bkt in (1, 8, 32, eff_bs):
-                    if real_bs <= b_bkt:
-                        run_bs = b_bkt
-                        break
+        for w0 in range(0, n, outer_win):
+            w_texts = texts[w0 : w0 + outer_win]
+            raw_encs = self._tok.encode_batch(w_texts)
+            wn = len(raw_encs)
+            order = sorted(range(wn), key=lambda i: len(raw_encs[i].ids)) if wn > eff_bs else list(range(wn))
 
-            ids = np.full((run_bs, max_l), pad_val, dtype=np.int64)
-            mask = np.zeros((run_bs, max_l), dtype=np.int64)
-            tids = np.zeros((run_bs, max_l), dtype=np.int64) if "token_type_ids" in self._input_names else None
-            for r_i, enc in enumerate(b_encs):
-                ln = len(enc.ids)
-                if ln:
-                    ids[r_i, :ln] = enc.ids
-                    mask[r_i, :ln] = enc.attention_mask
-                    if tids is not None and getattr(enc, "type_ids", None):
-                        tids[r_i, :ln] = enc.type_ids
-            feed = {"input_ids": ids, "attention_mask": mask}
-            if tids is not None:
-                feed["token_type_ids"] = tids
+            for s0 in range(0, wn, eff_bs):
+                b_idx = order[s0 : s0 + eff_bs]
+                b_encs = [raw_encs[i] for i in b_idx]
+                max_l = max(1, max(len(e.ids) for e in b_encs))
+                if bucket_seq:
+                    for bkt in (32, 64, 128, 256, 512):
+                        if max_l <= bkt:
+                            max_l = min(self.max_tokens, bkt)
+                            break
+                real_bs = len(b_encs)
+                run_bs = real_bs
+                if ov_gpu and real_bs < eff_bs:
+                    # Pad partial tail batch to a tiny static set (1, 8, 32, eff_bs) so OpenVINO GPU never
+                    # triggers an expensive OpenCL/LevelZero recompile on arbitrary tail batch sizes.
+                    for b_bkt in (1, 8, 32, eff_bs):
+                        if real_bs <= b_bkt:
+                            run_bs = b_bkt
+                            break
 
-            hidden = self._sess.run(None, feed)[0][:real_bs]  # (real_bs, L, D) or (real_bs, D)
-            real_mask = mask[:real_bs]
-            if hidden.ndim == 2:
-                pooled = hidden.astype(np.float32, copy=False)
-            elif self.pooling_mode == "cls":
-                pooled = hidden[:, 0, :].astype(np.float32, copy=False)
-            else:
-                m_f = real_mask[:, :, None].astype(np.float32)
-                denom = np.maximum(m_f.sum(axis=1), 1e-6)
-                pooled = (hidden.astype(np.float32, copy=False) * m_f).sum(axis=1) / denom
+                ids = np.full((run_bs, max_l), pad_val, dtype=np.int64)
+                mask = np.zeros((run_bs, max_l), dtype=np.int64)
+                tids = np.zeros((run_bs, max_l), dtype=np.int64) if "token_type_ids" in self._input_names else None
+                for r_i, enc in enumerate(b_encs):
+                    ln = len(enc.ids)
+                    if ln:
+                        ids[r_i, :ln] = enc.ids
+                        mask[r_i, :ln] = enc.attention_mask
+                        if tids is not None and getattr(enc, "type_ids", None):
+                            tids[r_i, :ln] = enc.type_ids
+                feed = {"input_ids": ids, "attention_mask": mask}
+                if tids is not None:
+                    feed["token_type_ids"] = tids
 
-            norms = np.maximum(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-12)
-            pooled = pooled / norms
-            for r_i, orig_i in enumerate(b_idx):
-                out_mat[orig_i] = pooled[r_i]
+                hidden = self._sess.run(None, feed)[0][:real_bs]  # (real_bs, L, D) or (real_bs, D)
+                real_mask = mask[:real_bs]
+                if hidden.ndim == 2:
+                    pooled = hidden.astype(np.float32, copy=False)
+                elif self.pooling_mode == "cls":
+                    pooled = hidden[:, 0, :].astype(np.float32, copy=False)
+                else:
+                    m_f = real_mask[:, :, None].astype(np.float32)
+                    denom = np.maximum(m_f.sum(axis=1), 1e-6)
+                    pooled = (hidden.astype(np.float32, copy=False) * m_f).sum(axis=1) / denom
+
+                norms = np.maximum(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-12)
+                pooled = pooled / norms
+                for r_i, local_i in enumerate(b_idx):
+                    out_mat[w0 + local_i] = pooled[r_i]
 
         return out_mat
 
