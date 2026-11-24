@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import socketserver
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -287,8 +289,7 @@ def test_kvhawk_read_http_keepalive_gzip_v1_health_and_uds_multiplexer(tmp_path:
         srv.server_close()
         ws.close()
 
-    # 2) Roots-aware multi-workspace UDS multiplexer with LRU cap=2
-    sock_p = tmp_path / "mux.sock"
+    # 2) Roots-aware multi-workspace multiplexer with LRU cap=2 (all OSes in-process)
     ws_def = KVHawkWorkspace(repo_path=repo_a, mode="hybrid_cpu", dense_model="hash_int8_test")
     mux = WorkspaceMultiplexer(
         default_workspace=ws_def,
@@ -296,46 +297,61 @@ def test_kvhawk_read_http_keepalive_gzip_v1_health_and_uds_multiplexer(tmp_path:
         max_workspaces=2,
         ws_kwargs={"mode": "hybrid_cpu", "dense_model": "hash_int8_test"},
     )
-    usrv = create_unix_server(ws_def, socket_path=sock_p, multiplexer=mux)
-    uth = threading.Thread(target=usrv.serve_forever, daemon=True)
-    uth.start()
     try:
-        uclient = _UnixMCPClient(sock_p)
-        mcp_u = MCPServer(uclient, profile="agent")
-        # Initialize with roots pointing to repo_b -> automatically routes to repo_b!
-        init_res = mcp_u.handle_message({
-            "jsonrpc": "2.0",
-            "id": 10,
-            "method": "initialize",
-            "params": {"roots": [{"uri": repo_b.as_uri(), "name": "repo_b"}]},
-        })
-        assert init_res and "result" in init_res
-        s_b = json.loads(mcp_u.handle_message({
-            "jsonrpc": "2.0", "id": 11, "method": "tools/call",
-            "params": {"name": "kvhawk_search", "arguments": {"query": "BETA_UNIQUE_CONST", "top_k": 4}},
-        })["result"]["content"][0]["text"])
-        assert any("beta.py" in h["rel_path"] for h in s_b["hits"])
+        # In-process verification runs on Linux, macOS, AND Windows
+        ws_b = mux.resolve(str(repo_b))
+        s_b_inproc = ws_b.locate("BETA_UNIQUE_CONST", top_k=4)
+        assert any("beta.py" in h["rel_path"] for h in s_b_inproc["hits"])
+        ws_c = mux.resolve(str(repo_c))
+        s_c_inproc = ws_c.locate("GAMMA_UNIQUE_CONST", top_k=4)
+        assert any("gamma.py" in h["rel_path"] for h in s_c_inproc["hits"])
+        assert len(mux.list_workspaces()) <= 2
 
-        # Switch root via roots/list_changed to repo_c -> LRU cap=2 evicts oldest!
-        mcp_u.handle_message({
-            "jsonrpc": "2.0",
-            "method": "notifications/roots/list_changed",
-            "params": {"roots": [{"uri": repo_c.as_uri(), "name": "repo_c"}]},
-        })
-        s_c = json.loads(mcp_u.handle_message({
-            "jsonrpc": "2.0", "id": 12, "method": "tools/call",
-            "params": {"name": "kvhawk_search", "arguments": {"query": "GAMMA_UNIQUE_CONST", "top_k": 4}},
-        })["result"]["content"][0]["text"])
-        assert any("gamma.py" in h["rel_path"] for h in s_c["hits"])
+        # UDS transport + MCP roots/list_changed verification on POSIX (short path avoids macOS 104-byte AF_UNIX limit)
+        if hasattr(socketserver, "ThreadingUnixStreamServer"):
+            with tempfile.TemporaryDirectory(prefix="kh_mux_") as sock_dir:
+                sock_p = Path(sock_dir) / "mux.sock"
+                usrv = create_unix_server(ws_def, socket_path=sock_p, multiplexer=mux)
+                uth = threading.Thread(target=usrv.serve_forever, daemon=True)
+                uth.start()
+                try:
+                    uclient = _UnixMCPClient(sock_p)
+                    mcp_u = MCPServer(uclient, profile="agent")
+                    # Initialize with roots pointing to repo_b -> automatically routes to repo_b!
+                    init_res = mcp_u.handle_message({
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "initialize",
+                        "params": {"roots": [{"uri": repo_b.as_uri(), "name": "repo_b"}]},
+                    })
+                    assert init_res and "result" in init_res
+                    s_b = json.loads(mcp_u.handle_message({
+                        "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+                        "params": {"name": "kvhawk_search", "arguments": {"query": "BETA_UNIQUE_CONST", "top_k": 4}},
+                    })["result"]["content"][0]["text"])
+                    assert any("beta.py" in h["rel_path"] for h in s_b["hits"])
 
-        raw_uds = UnixSocketKVHawkClient(sock_p)
-        assert raw_uds.request("GET", "/v1/health")["ok"] is True
-        ws_list = raw_uds.request("GET", "/v1/workspaces")
-        assert ws_list["multi_workspace"] is True
-        assert len(ws_list["workspaces"]) <= 2
+                    # Switch root via roots/list_changed to repo_c -> LRU cap=2 evicts oldest!
+                    mcp_u.handle_message({
+                        "jsonrpc": "2.0",
+                        "method": "notifications/roots/list_changed",
+                        "params": {"roots": [{"uri": repo_c.as_uri(), "name": "repo_c"}]},
+                    })
+                    s_c = json.loads(mcp_u.handle_message({
+                        "jsonrpc": "2.0", "id": 12, "method": "tools/call",
+                        "params": {"name": "kvhawk_search", "arguments": {"query": "GAMMA_UNIQUE_CONST", "top_k": 4}},
+                    })["result"]["content"][0]["text"])
+                    assert any("gamma.py" in h["rel_path"] for h in s_c["hits"])
+
+                    raw_uds = UnixSocketKVHawkClient(sock_p)
+                    assert raw_uds.request("GET", "/v1/health")["ok"] is True
+                    ws_list = raw_uds.request("GET", "/v1/workspaces")
+                    assert ws_list["multi_workspace"] is True
+                    assert len(ws_list["workspaces"]) <= 2
+                finally:
+                    usrv.shutdown()
+                    usrv.server_close()
     finally:
-        usrv.shutdown()
-        usrv.server_close()
         mux.close_all()
 
 

@@ -786,11 +786,11 @@ class SymbolGraphIndex:
                 break
             _add_target(d, call_etype, allow_same_file=False)
 
-        # Priority 3: connect #include / import file entry blocks so file-level dependency traversal works cleanly
+        # Priority 3: connect #include / import on the file entry block only (avoids fan-out from every method)
         if len(targets) < max_edges and imp_files:
             file_bids = self.ns_file_to_bids.get((ns, rel_path), ())
-            is_entry_block = (not file_bids) or (file_bids[0] == bid) or bool(imp_files and not targets)
-            if is_entry_block or len(targets) < 4:
+            is_entry_block = (not file_bids) or (file_bids[0] == bid)
+            if is_entry_block:
                 for target_rel in imp_files:
                     if len(targets) >= max_edges:
                         break
@@ -1988,60 +1988,75 @@ class SymbolGraphIndex:
 
         for _hop in range(max_d):
             next_frontier: list[int] = []
-            for u in frontier:
+            # Two-pass priority per hop: semantic edges (calls/inherits/tests) across all frontier nodes
+            # before file-level imports edges so multi-seed impact analysis is never starved by imports.
+            for pass_idx in (0, 1):
                 if len(discovered) >= max_n:
                     break
-                u_meta = self.get_bid_meta(u)
-                u_top = self._top_dir(u_meta[0]) if u_meta is not None else ""
-                check_bleed = bool(u_meta is not None and u_top and u_top.lower() not in self._STD_REPO_TOP_DIRS)
-                u_imp_set = _cached_imps(u_meta[1], u_meta[0]) if check_bleed and u_meta is not None else None
+                for u in frontier:
+                    if len(discovered) >= max_n:
+                        break
+                    u_meta = self.get_bid_meta(u)
+                    u_top = self._top_dir(u_meta[0]) if u_meta is not None else ""
+                    check_bleed = bool(u_meta is not None and u_top and u_top.lower() not in self._STD_REPO_TOP_DIRS)
+                    u_imp_set = _cached_imps(u_meta[1], u_meta[0]) if check_bleed and u_meta is not None else None
 
-                def _allow_neighbor(v: int) -> bool:
-                    if v in tombstones or (allowed_bids is not None and v not in allowed_bids):
-                        return False
-                    if check_bleed and u_meta is not None:
+                    def _allow_neighbor(v: int) -> bool:
+                        if v in tombstones or (allowed_bids is not None and v not in allowed_bids):
+                            return False
+                        if check_bleed and u_meta is not None:
+                            vm = self.get_bid_meta(v)
+                            if vm is not None:
+                                v_top = self._top_dir(vm[0])
+                                if v_top and v_top != u_top and v_top.lower() not in self._STD_REPO_TOP_DIRS:
+                                    if u_meta[0].count("/") >= 2 or vm[0].count("/") >= 2:
+                                        v_imp_set = _cached_imps(vm[1], vm[0])
+                                        if self._is_cross_subproject_bleed(u_meta, vm, u_imp_set=u_imp_set, v_imp_set=v_imp_set):
+                                            return False
+                        return True
+
+                    def _edge_is_semantic(src_b: int, dst_b: int) -> bool:
+                        return self.get_edge_type(src_b, dst_b) != "imports"
+
+                    def _nbr_rank(v: int) -> tuple[int, int, int]:
                         vm = self.get_bid_meta(v)
-                        if vm is not None:
-                            v_top = self._top_dir(vm[0])
-                            if v_top and v_top != u_top and v_top.lower() not in self._STD_REPO_TOP_DIRS:
-                                if u_meta[0].count("/") >= 2 or vm[0].count("/") >= 2:
-                                    v_imp_set = _cached_imps(vm[1], vm[0])
-                                    if self._is_cross_subproject_bleed(u_meta, vm, u_imp_set=u_imp_set, v_imp_set=v_imp_set):
-                                        return False
-                    return True
+                        same_t = 0 if (u_top and vm is not None and self._top_dir(vm[0]) == u_top) else 1
+                        named_b = 0 if self._is_named_code_block(v) else 1
+                        return (same_t, named_b, v)
 
-                def _nbr_rank(v: int) -> tuple[int, int, int]:
-                    vm = self.get_bid_meta(v)
-                    same_t = 0 if (u_top and vm is not None and self._top_dir(vm[0]) == u_top) else 1
-                    named_b = 0 if self._is_named_code_block(v) else 1
-                    return (same_t, named_b, v)
-
-                if dir_norm in ("out", "both"):
-                    out_cands = [v for v in self.get_out_edges(u) if _allow_neighbor(v)]
-                    out_cands.sort(key=_nbr_rank)
-                    for v in out_cands:
-                        if (u, v) not in edge_seen:
-                            edge_seen.add((u, v))
-                            traversed_edges.append((u, v))
-                        if v not in visited:
-                            visited.add(v)
-                            discovered.append(v)
-                            next_frontier.append(v)
-                            if len(discovered) >= max_n:
-                                break
-                if dir_norm in ("in", "both") and len(discovered) < max_n:
-                    in_cands = [v for v in self._get_in_edges_for_bid(u) if _allow_neighbor(v)]
-                    in_cands.sort(key=_nbr_rank)
-                    for v in in_cands:
-                        if (v, u) not in edge_seen:
-                            edge_seen.add((v, u))
-                            traversed_edges.append((v, u))
-                        if v not in visited:
-                            visited.add(v)
-                            discovered.append(v)
-                            next_frontier.append(v)
-                            if len(discovered) >= max_n:
-                                break
+                    want_sem = (pass_idx == 0)
+                    if dir_norm in ("out", "both"):
+                        out_cands = [
+                            v for v in self.get_out_edges(u)
+                            if _allow_neighbor(v) and (_edge_is_semantic(u, v) == want_sem)
+                        ]
+                        out_cands.sort(key=_nbr_rank)
+                        for v in out_cands:
+                            if (u, v) not in edge_seen:
+                                edge_seen.add((u, v))
+                                traversed_edges.append((u, v))
+                            if v not in visited:
+                                visited.add(v)
+                                discovered.append(v)
+                                next_frontier.append(v)
+                                if len(discovered) >= max_n:
+                                    break
+                    if dir_norm in ("in", "both") and len(discovered) < max_n:
+                        in_cands = [
+                            v for v in self._get_in_edges_for_bid(u)
+                            if _allow_neighbor(v) and (_edge_is_semantic(v, u) == want_sem)
+                        ]
+                        in_cands.sort(key=_nbr_rank)
+                        for v in in_cands:
+                            if (v, u) not in edge_seen:
+                                edge_seen.add((v, u))
+                                traversed_edges.append((v, u))
+                            if v not in visited:
+                                visited.add(v)
+                                discovered.append(v)
+                                next_frontier.append(v)
+                                if len(discovered) >= max_n:
+                                    break
             frontier = next_frontier
             if not frontier or len(discovered) >= max_n:
                 break

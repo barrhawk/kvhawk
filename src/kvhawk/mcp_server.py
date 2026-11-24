@@ -678,8 +678,9 @@ class _RemoteKVHawkClient:
         max_nodes: int = 32,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        include_text: bool = False,
     ) -> dict:
-        payload: dict = {"depth": int(depth), "max_nodes": int(max_nodes)}
+        payload: dict = {"depth": int(depth), "max_nodes": int(max_nodes), "include_text": bool(include_text)}
         if base_ref is not None:
             payload["base_ref"] = base_ref
         if changed_files is not None:
@@ -946,6 +947,7 @@ class MCPServer:
                 max_nodes=int(args.get("max_nodes", 32)),
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
+                include_text=bool(args.get("include_text", False)),
             )
         if name == "kvhawk_verify":
             return self.backend.verify_citations(
@@ -993,8 +995,25 @@ class MCPServer:
                 targs = params.get("arguments") or {}
                 try:
                     out = self._call_tool(tname, targs)
+                    if tname == "kvhawk_status" and isinstance(out, dict) and isinstance(out.get("layers"), list):
+                        # Keep MCP status compact by omitting raw per-block ID arrays (n_added_blocks/n_shadowed_blocks preserved)
+                        out = dict(out)
+                        out["layers"] = [
+                            {k: v for k, v in lyr.items() if k not in ("added_bids", "shadowed_bids")}
+                            if isinstance(lyr, dict) else lyr
+                            for lyr in out["layers"]
+                        ]
+                    use_compact = (
+                        tname in ("kvhawk_graph", "kvhawk_impact")
+                        and not bool(targs.get("include_text", False))
+                    )
+                    serialized = (
+                        json.dumps(out, separators=(",", ":"))
+                        if use_compact
+                        else json.dumps(out, indent=2)
+                    )
                     result = {
-                        "content": [{"type": "text", "text": json.dumps(out, indent=2)}],
+                        "content": [{"type": "text", "text": serialized}],
                         "isError": False,
                     }
                 except Exception as exc:
@@ -1068,15 +1087,25 @@ def main():
     ap.add_argument("--remote-url", default=os.environ.get("KVHAWK_REMOTE_URL"), help="Remote kvhawkd URL (proxy mode)")
     ap.add_argument("--unix-socket", default=None, help="Local kvhawkd Unix domain socket path (UDS proxy mode)")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Bearer token for remote/UDS kvhawkd")
+    ap.add_argument("--token-file", default=os.environ.get("KVHAWK_API_TOKEN_FILE"), help="Path to file containing bearer token for remote/UDS kvhawkd")
     args = ap.parse_args()
+
+    api_token = args.token
+    if not api_token and args.token_file:
+        tf = Path(args.token_file).expanduser()
+        if tf.is_file():
+            raw_t = tf.read_text(encoding="utf-8").strip()
+            if "=" in raw_t and "\n" not in raw_t and raw_t.startswith("KVHAWK_"):
+                raw_t = raw_t.split("=", 1)[1].strip()
+            api_token = raw_t or None
 
     prof = "full" if args.admin_tools else args.profile
 
     if args.unix_socket:
-        backend = _UnixMCPClient(args.unix_socket, api_token=args.token)
+        backend = _UnixMCPClient(args.unix_socket, api_token=api_token)
         sys.stderr.write(f"[kvhawk-mcp] UDS proxy mode ({prof}) -> {args.unix_socket}\n")
     elif args.remote_url:
-        backend = _RemoteKVHawkClient(args.remote_url, api_token=args.token)
+        backend = _RemoteKVHawkClient(args.remote_url, api_token=api_token)
         sys.stderr.write(f"[kvhawk-mcp] Proxy mode ({prof}) -> {args.remote_url}\n")
     else:
         from .workspace import KVHawkWorkspace

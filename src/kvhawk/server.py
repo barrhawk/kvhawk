@@ -555,6 +555,7 @@ def _build_handler_class(
                         max_nodes=int(req.get("max_nodes", 32)),
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
+                        include_text=bool(req.get("include_text", False)),
                     )
                 elif path == "/v1/verify":
                     out = ws_cur.verify_citations(

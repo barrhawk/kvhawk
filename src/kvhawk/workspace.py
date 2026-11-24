@@ -2854,6 +2854,7 @@ class KVHawkWorkspace:
     def _hit_dict_slim(self, rank: int, bid: int, score: float) -> dict:
         d = self._hit_dict(rank, bid, score)
         d.pop("text", None)
+        d.pop("edge_ids", None)
         return d
 
     def graph_neighbors(
@@ -2908,7 +2909,7 @@ class KVHawkWorkspace:
                 fmt(i + 1, b, 1.0 / (1.0 + i)) for i, b in enumerate(disc_bids) if b in self.blocks
             ]
             edges_out = []
-            edge_cap = min(16, max(12, int(max_nodes) * 2)) if not include_text else len(raw_edges)
+            edge_cap = min(16, max(12, int(max_nodes))) if not include_text else len(raw_edges)
             for u, v in raw_edges[:edge_cap]:
                 mu = self._get_bid_meta(u)
                 mv = self._get_bid_meta(v)
@@ -3100,6 +3101,7 @@ class KVHawkWorkspace:
         max_nodes: int = 32,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        include_text: bool = False,
     ) -> dict:
         """Compute transitive callers/importers and affected test targets for modified files."""
         with self._rlock:
@@ -3142,7 +3144,8 @@ class KVHawkWorkspace:
                 depth=depth,
                 max_nodes=max_nodes,
             )
-            impacted_hits = [self._hit_dict(i + 1, b, 1.0 / (1.0 + i)) for i, b in enumerate(disc_bids) if b in self.blocks]
+            fmt = self._hit_dict if include_text else self._hit_dict_slim
+            impacted_hits = [fmt(i + 1, b, 1.0 / (1.0 + i)) for i, b in enumerate(disc_bids) if b in self.blocks]
             impacted_files = sorted({h["rel_path"] for h in impacted_hits})
             suggested_tests = [
                 f for f in sorted(set(impacted_files) | set(target_files))
@@ -3157,6 +3160,7 @@ class KVHawkWorkspace:
                     "caller_symbol": mu[2] if mu else "",
                     "callee_file": mv[0] if mv else "",
                     "callee_symbol": mv[2] if mv else "",
+                    "type": self._sym_graph.get_edge_type(int(u), int(v)),
                 })
             return {
                 "changed_files": target_files,
@@ -3165,6 +3169,7 @@ class KVHawkWorkspace:
                 "suggested_tests": suggested_tests,
                 "impacted_blocks": impacted_hits,
                 "edges": edges_out,
+                "include_text": bool(include_text),
                 "analysis_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             }
 
