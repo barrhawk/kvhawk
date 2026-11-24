@@ -134,71 +134,77 @@ class WorkspaceWatcher:
 
     def _run_loop(self):
         while not self._stop_evt.is_set():
-            self._wakeup.wait(timeout=0.05)
-            self._wakeup.clear()
-            if self._stop_evt.is_set():
-                break
-
-            with self._lock:
-                has_work = bool(self._pending_paths or self._git_dirty)
-                wait_s = self._next_flush - time.monotonic()
-
-            if not has_work:
-                continue
-            if wait_s > 0.0:
-                if self._stop_evt.wait(timeout=min(wait_s, 0.1)):
-                    break
-                continue
-
-            if (self.repo_root / ".git").exists() and git_lock_active(self.repo_root):
-                self.lock_pauses += 1
-                with self._lock:
-                    self._next_flush = time.monotonic() + 0.05
-                self._stop_evt.wait(timeout=0.04)
-                continue
-
-            with self._lock:
-                paths = sorted(self._pending_paths)
-                do_git = self._git_dirty
-                self._pending_paths.clear()
-                self._git_dirty = False
-
-            if do_git and getattr(self.workspace, "git_layers_enabled", False):
-                try:
-                    self.workspace.sync_git_state()
-                    self.git_syncs += 1
-                    self.flushed_batches += 1
-                except Exception as exc:
-                    self.errors += 1
-                    self.last_error = f"git_sync: {exc}"
-                    sys.stderr.write(f"[kvhawk-watcher] git sync error (continuing): {exc}\n")
-                continue
-
-            for rel in paths:
+            try:
+                self._wakeup.wait(timeout=0.05)
+                self._wakeup.clear()
                 if self._stop_evt.is_set():
                     break
+
+                with self._lock:
+                    has_work = bool(self._pending_paths or self._git_dirty)
+                    wait_s = self._next_flush - time.monotonic()
+
+                if not has_work:
+                    continue
+                if wait_s > 0.0:
+                    if self._stop_evt.wait(timeout=min(wait_s, 0.1)):
+                        break
+                    continue
+
                 if (self.repo_root / ".git").exists() and git_lock_active(self.repo_root):
-                    with self._lock:
-                        self._pending_paths.update(paths)
-                        self._next_flush = time.monotonic() + 0.05
                     self.lock_pauses += 1
-                    break
-                # Skip temporary editor backup files that don't exist or are swap/tmp files
-                base = rel.rsplit("/", 1)[-1]
-                if base.endswith("~") or (base.startswith(".") and (base.endswith(".swp") or base.endswith(".tmp"))):
+                    with self._lock:
+                        self._next_flush = time.monotonic() + 0.05
+                    self._stop_evt.wait(timeout=0.04)
                     continue
-                if not (self.repo_root / rel).exists() and rel not in self.workspace.file_to_bids:
+
+                with self._lock:
+                    paths = sorted(self._pending_paths)
+                    do_git = self._git_dirty
+                    self._pending_paths.clear()
+                    self._git_dirty = False
+
+                if do_git and getattr(self.workspace, "git_layers_enabled", False):
+                    try:
+                        self.workspace.sync_git_state()
+                        self.git_syncs += 1
+                        self.flushed_batches += 1
+                    except Exception as exc:
+                        self.errors += 1
+                        self.last_error = f"git_sync: {exc}"
+                        sys.stderr.write(f"[kvhawk-watcher] git sync error (continuing): {exc}\n")
                     continue
-                try:
-                    res = self.workspace.patch_file(rel)
-                    if not res.get("skipped_reason"):
-                        self.last_patch_ms = float(res.get("total_ms", 0.0))
-                        self.last_patched_path = rel
-                except Exception as exc:
-                    self.errors += 1
-                    self.last_error = f"{rel}: {exc}"
-                    sys.stderr.write(f"[kvhawk-watcher] patch error on {rel!r} (continuing): {exc}\n")
-            self.flushed_batches += 1
+
+                for rel in paths:
+                    if self._stop_evt.is_set():
+                        break
+                    if (self.repo_root / ".git").exists() and git_lock_active(self.repo_root):
+                        with self._lock:
+                            self._pending_paths.update(paths)
+                            self._next_flush = time.monotonic() + 0.05
+                        self.lock_pauses += 1
+                        break
+                    # Skip temporary editor backup files that don't exist or are swap/tmp files
+                    base = rel.rsplit("/", 1)[-1]
+                    if base.endswith("~") or (base.startswith(".") and (base.endswith(".swp") or base.endswith(".tmp"))):
+                        continue
+                    if not (self.repo_root / rel).exists() and rel not in self.workspace.file_to_bids:
+                        continue
+                    try:
+                        res = self.workspace.patch_file(rel)
+                        if not res.get("skipped_reason"):
+                            self.last_patch_ms = float(res.get("total_ms", 0.0))
+                            self.last_patched_path = rel
+                    except Exception as exc:
+                        self.errors += 1
+                        self.last_error = f"{rel}: {exc}"
+                        sys.stderr.write(f"[kvhawk-watcher] patch error on {rel!r} (continuing): {exc}\n")
+                self.flushed_batches += 1
+            except Exception as exc:
+                self.errors += 1
+                self.last_error = f"watcher_loop: {exc}"
+                sys.stderr.write(f"[kvhawk-watcher] loop error (continuing): {exc}\n")
+                self._stop_evt.wait(timeout=0.1)
 
     def stats(self) -> dict[str, Any]:
         return {

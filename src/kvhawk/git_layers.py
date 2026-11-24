@@ -10,7 +10,7 @@ from typing import Any
 
 def _run_git(repo_root: Path, args: list[str], text: bool = True, timeout_s: float = 15.0) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", *args],
+        ["git", "--no-optional-locks", *args],
         cwd=str(repo_root),
         capture_output=True,
         text=text,
@@ -26,9 +26,20 @@ def is_git_repo(repo_root: Path) -> bool:
 
 
 def git_dir(repo_root: Path) -> Path:
+    dot_git = repo_root / ".git"
+    if dot_git.is_dir():
+        return dot_git
+    if dot_git.is_file():
+        try:
+            raw = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+            if raw.startswith("gitdir:"):
+                target = Path(raw.split(":", 1)[1].strip())
+                return target if target.is_absolute() else (repo_root / target).resolve()
+        except OSError:
+            pass
     proc = _run_git(repo_root, ["rev-parse", "--git-dir"], timeout_s=5.0)
     if proc.returncode != 0:
-        return repo_root / ".git"
+        return dot_git
     p = Path(proc.stdout.strip())
     return p if p.is_absolute() else (repo_root / p)
 
