@@ -105,6 +105,7 @@ def create_server(
                         top_k=int(req.get("top_k", 8)),
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
+                        expand_graph=bool(req.get("expand_graph", False)),
                     )
                 elif path == "/v1/brief":
                     out = workspace.brief(
@@ -113,6 +114,7 @@ def create_server(
                         max_new_tokens=int(req.get("max_new_tokens", 128)),
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
+                        expand_graph=bool(req.get("expand_graph", False)),
                     )
                 elif path == "/v1/select":
                     out = workspace.select_blocks(
@@ -120,6 +122,25 @@ def create_server(
                         candidate_blocks=int(req.get("candidate_blocks", 40)),
                         max_selected=int(req.get("max_selected", 6)),
                         max_new_tokens=int(req.get("max_new_tokens", 48)),
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
+                        expand_graph=bool(req.get("expand_graph", True)),
+                    )
+                elif path == "/v1/symbol":
+                    out = workspace.find_symbol(
+                        req["name"],
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
+                        top_k=int(req.get("top_k", 16)),
+                    )
+                elif path == "/v1/graph":
+                    out = workspace.graph_neighbors(
+                        block_id=req.get("block_id"),
+                        symbol=req.get("symbol"),
+                        rel_path=req.get("rel_path"),
+                        direction=str(req.get("direction", "both")),
+                        depth=int(req.get("depth", 1)),
+                        max_nodes=int(req.get("max_nodes", 24)),
                         namespace=req.get("namespace"),
                         namespaces=req.get("namespaces"),
                     )
@@ -184,6 +205,7 @@ def main():
     ap.add_argument("--secret-policy", default="block", choices=["block", "redact"], help="Inline secret firewall policy")
     ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
     ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
+    ap.add_argument("--no-ast", action="store_true", help="Disable Tree-sitter AST chunking and symbol graph")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional Bearer token")
     ap.add_argument("--prewarm", action="store_true", help="Preload GPU model/router or CPU dense encoder before binding HTTP port")
     args = ap.parse_args()
@@ -204,6 +226,7 @@ def main():
         secret_policy=args.secret_policy,
         dense_max_tokens=args.dense_max_tokens,
         namespace=args.namespace,
+        ast_chunking=not args.no_ast,
     )
     if args.prewarm:
         ws.warmup()

@@ -11,9 +11,11 @@ _PKG_DIR = str(Path(__file__).resolve().parent)
 if _PKG_DIR not in sys.path:
     sys.path.insert(0, _PKG_DIR)
 
+from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast
 from .firewall import IgnoreFirewall, InlineSecretScanner
 from .layers import KVLAYER_SCHEMA, LayerRecord
 from .onnx_embedder import DEFAULT_ONNX_MODEL, OnnxInt8Embedder
+from .symbol_graph import SymbolGraphIndex
 from .tlb import NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
@@ -35,6 +37,10 @@ _LAZY_GPU_EXPORTS = {
 
 __all__ = [
     "__version__",
+    "HAS_TREE_SITTER",
+    "AstChunk",
+    "chunk_file_ast",
+    "SymbolGraphIndex",
     "KVLAYER_SCHEMA",
     "LayerRecord",
     "KVHawkWorkspace",

@@ -79,6 +79,7 @@ class ContentBlobCache:
         vector_dim: int,
         quant_dtype: str,
         max_tokens: int,
+        chunker_version: str = "line_v1",
     ) -> dict[str, Any] | None:
         if not file_sha256:
             return None
@@ -99,6 +100,7 @@ class ContentBlobCache:
                 or int(meta.get("vector_dim", -1)) != int(vector_dim)
                 or meta.get("quant_dtype") != quant_dtype
                 or int(meta.get("max_tokens", -1)) != int(max_tokens)
+                or meta.get("chunker_version", "line_v1") != chunker_version
             ):
                 return None
             n_chunks = len(meta.get("chunks", []))
@@ -122,6 +124,7 @@ class ContentBlobCache:
         chunks_meta: list[dict[str, Any]],
         dense_i8: np.ndarray,
         dense_sc: np.ndarray,
+        chunker_version: str = "line_v1",
     ):
         if not file_sha256:
             return
@@ -132,6 +135,7 @@ class ContentBlobCache:
             "vector_dim": int(vector_dim),
             "quant_dtype": quant_dtype,
             "max_tokens": int(max_tokens),
+            "chunker_version": str(chunker_version),
             "chunks": chunks_meta,
         }
         hdr_raw = json.dumps(meta, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
@@ -150,6 +154,7 @@ def validate_manifest(
     expected_vector_dim: int,
     expected_quant_dtype: str,
     expected_max_tokens: int,
+    expected_chunker_version: str | None = None,
 ) -> dict[str, Any] | None:
     """Validate `.kvhawk/` cache manifest and binary header compatibility."""
     man_p = cache_dir / "cache_manifest.json"
@@ -166,6 +171,8 @@ def validate_manifest(
         or man.get("binary_magic") != MMAP_BINARY_MAGIC.decode("ascii")
         or man.get("mode") != expected_mode
     ):
+        return None
+    if expected_chunker_version is not None and man.get("chunker_version", "line_v1") != expected_chunker_version:
         return None
     if expected_mode == "hybrid_cpu":
         if (
@@ -386,6 +393,37 @@ class MmapSnapshot:
             return ""
         raw = bytes(self._str_pool[int(off) : int(off) + int(length)])
         return raw.decode("ascii" if ascii_only else "utf-8", errors="replace")
+
+    def get_edge_ids(self, bid: int) -> tuple[int, ...]:
+        if bid < 0 or bid >= self.n_records:
+            return ()
+        r = self.records[bid]
+        e_o, e_l = int(r["edge_off"]), int(r["edge_len"])
+        return tuple(int(x) for x in self.edges[e_o : e_o + e_l].tolist()) if e_l > 0 else ()
+
+    def get_block_meta_tuple(self, bid: int) -> tuple[str, str, str, str, str] | None:
+        if bid < 0 or bid >= self.n_records:
+            return None
+        r = self.records[bid]
+        return (
+            self._str_slice(r["rel_path_off"], r["rel_path_len"]),
+            self._str_slice(r["namespace_off"], r["namespace_len"]) or "default",
+            self._str_slice(r["symbol_name_off"], r["symbol_name_len"]),
+            self._str_slice(r["enclosing_scope_off"], r["enclosing_scope_len"]),
+            self._str_slice(r["ast_kind_off"], r["ast_kind_len"]),
+        )
+
+    def iter_base_edges(self) -> list[tuple[int, tuple[int, ...]]]:
+        out: list[tuple[int, tuple[int, ...]]] = []
+        if self.n_records <= 0 or self.edges.size == 0:
+            return out
+        e_lens = self.records["edge_len"]
+        nz_idxs = np.flatnonzero(e_lens > 0)
+        for bi in nz_idxs.tolist():
+            r = self.records[bi]
+            e_o, e_l = int(r["edge_off"]), int(r["edge_len"])
+            out.append((int(r["block_id"]), tuple(int(x) for x in self.edges[e_o : e_o + e_l].tolist())))
+        return out
 
     def get_block(self, bid: int) -> Any:
         hit = self._hydrated.get(bid)

@@ -16,6 +16,7 @@ from typing import Any, Iterable
 
 import numpy as np
 
+from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast, format_chunk_header
 from .firewall import IgnoreFirewall, InlineSecretScanner
 from .git_layers import GitLayerManager, git_head_sha, is_git_repo
 from .layers import KVLAYER_SCHEMA, LayerRecord, compute_layer_digest, layer_base_bid
@@ -29,6 +30,7 @@ from .mmap_store import (
     validate_manifest,
 )
 from .onnx_embedder import DEFAULT_ONNX_MODEL, QUANT_DTYPE_INT8, CpuDenseInt8Store, OnnxInt8Embedder
+from .symbol_graph import SymbolGraphIndex
 from .tlb import NumpyTokenTLB
 from .watcher import WorkspaceWatcher
 
@@ -391,6 +393,7 @@ class KVHawkWorkspace:
         compact_diff_ratio: float = 0.25,
         compact_min_delta_files: int = 32,
         namespace: str = "default",
+        ast_chunking: bool = True,
     ):
         self._lock = threading.RLock()
         req_mode = (mode or "auto").lower()
@@ -420,6 +423,7 @@ class KVHawkWorkspace:
             raise ValueError(f"Unsupported secret_policy={secret_policy!r}; expected 'block' or 'redact'.")
         self.secret_policy = str(secret_policy)
         self.default_namespace = str(namespace or "default")
+        self.ast_chunking = bool(ast_chunking and HAS_TREE_SITTER)
 
         self.repo_path: Path | None = None
         self.device_str = "cpu"
@@ -432,6 +436,9 @@ class KVHawkWorkspace:
         self.n_base_blocks = 0
         self.next_bid = 0
         self._base_files_count = 0
+        self.ast_parsed_files = 0
+        self._sym_graph = SymbolGraphIndex()
+        self._last_graph_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
 
         # Namespace isolation + secret firewall + mmap telemetry
         self._ns_to_bids: dict[str, set[int]] = {}
@@ -439,6 +446,7 @@ class KVHawkWorkspace:
         self._secret_scanner = InlineSecretScanner() if self.secret_firewall_enabled else None
         self.secrets_blocked_files = 0
         self.secrets_blocked_chunks = 0
+        self.ast_parsed_files = 0
         self.loaded_from_mmap = False
         self.cold_reload_ms = 0.0
         self.reencoded_files = 0
@@ -592,6 +600,9 @@ class KVHawkWorkspace:
             int(self._embedder.max_tokens),
         )
 
+    def _chunker_version(self) -> str:
+        return "ast_v1" if self.ast_chunking else "line_v1"
+
     def _has_layer(self, name: str) -> bool:
         return any(layer.name == name for layer in self._layer_stack)
 
@@ -656,6 +667,8 @@ class KVHawkWorkspace:
         self._ns_to_bids.clear()
         self._layer_stack.clear()
         self._file_stats.clear()
+        self._sym_graph.clear()
+        self._last_graph_meta.clear()
         if self._cpu_dense is not None:
             self._cpu_dense.clear()
         self._overlay = None
@@ -664,6 +677,7 @@ class KVHawkWorkspace:
         self._base_files_count = 0
         self.secrets_blocked_files = 0
         self.secrets_blocked_chunks = 0
+        self.ast_parsed_files = 0
         self.loaded_from_mmap = False
         self.cold_reload_ms = 0.0
         self.reencoded_files = 0
@@ -683,31 +697,52 @@ class KVHawkWorkspace:
         raw_bytes: bytes,
         full_rel: str,
     ) -> tuple[str, list[dict[str, Any]], np.ndarray | None, np.ndarray | None, bool, bool]:
-        """Prepare sanitized chunks + optional cached INT8 dense vectors via file_sha256 ContentBlobCache."""
+        """Prepare AST-chunked/sanitized spans + optional cached INT8 vectors via file_sha256 ContentBlobCache."""
         file_sha = sha256_bytes(raw_bytes)
         model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
-
-        if self._blob_cache is not None and not self._secret_scanner:
-            cached = self._blob_cache.get(file_sha, model_id, v_dim, q_dtype, max_tok)
-            if cached is not None:
-                return file_sha, cached["chunks"], cached["dense_i8"], cached["dense_sc"], True, True
+        chunker_ver = self._chunker_version()
 
         if self._blob_cache is not None:
-            cached = self._blob_cache.get(file_sha, model_id, v_dim, q_dtype, max_tok)
+            cached = self._blob_cache.get(
+                file_sha, model_id, v_dim, q_dtype, max_tok, chunker_version=chunker_ver,
+            )
             if cached is not None:
                 chunks = []
+                any_ast = False
                 for ch in cached["chunks"]:
-                    hdr = f"/* === FILE: {full_rel}:{ch['line_start']}-{ch['line_end']} === */\n"
+                    sym = str(ch.get("symbol_name", ""))
+                    scope = str(ch.get("enclosing_scope", ""))
+                    kind = str(ch.get("ast_kind", ""))
+                    if kind or ch.get("imports"):
+                        any_ast = True
+                    hdr = format_chunk_header(
+                        full_rel, int(ch["line_start"]), int(ch["line_end"]),
+                        symbol_name=sym, enclosing_scope=scope, ast_kind=kind,
+                    )
                     btxt = hdr + ch["text_body"]
                     toks = list(ch["token_ids"]) if full_rel == rel_path else self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
                     chunks.append({**ch, "text": btxt, "token_ids": toks})
+                if any_ast:
+                    self.ast_parsed_files += 1
                 return file_sha, chunks, cached["dense_i8"], cached["dense_sc"], True, True
 
         txt = raw_bytes.decode("utf-8", errors="replace")
-        raw_chunks = _chunk_file_lines_with_bodies(full_rel, txt, self.tok, self.block_size)
+        if self.ast_chunking:
+            ast_chunks, used_ast = chunk_file_ast(
+                full_rel, txt, self.tok, self.block_size, fallback_line_chunker=_chunk_file_lines_with_bodies,
+            )
+            if used_ast:
+                self.ast_parsed_files += 1
+        else:
+            raw_fb = _chunk_file_lines_with_bodies(full_rel, txt, self.tok, self.block_size)
+            ast_chunks = [AstChunk(ls, le, btxt, body_txt, btoks) for ls, le, btxt, body_txt, btoks in raw_fb]
+
         kept_chunks: list[dict[str, Any]] = []
         saw_secret = False
-        for ls, le, btxt, body_txt, btoks in raw_chunks:
+        for ac in ast_chunks:
+            btxt = ac.text
+            body_txt = ac.text_body
+            btoks = ac.token_ids
             if self._secret_scanner is not None:
                 ok, clean_txt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
                 if kinds:
@@ -721,14 +756,17 @@ class KVHawkWorkspace:
                     body_txt = body_clean
                     btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
             kept_chunks.append({
-                "line_start": int(ls),
-                "line_end": int(le),
+                "line_start": int(ac.line_start),
+                "line_end": int(ac.line_end),
                 "text": btxt,
                 "text_body": body_txt,
                 "token_ids": list(btoks),
-                "symbol_name": "",
-                "enclosing_scope": "",
-                "ast_kind": "",
+                "symbol_name": ac.symbol_name,
+                "enclosing_scope": ac.enclosing_scope,
+                "ast_kind": ac.ast_kind,
+                "defined_symbols": list(ac.defined_symbols),
+                "imports": list(ac.imports),
+                "references": list(ac.references),
                 "edge_ids": [],
             })
         return file_sha, kept_chunks, None, None, False, (not saw_secret)
@@ -748,10 +786,12 @@ class KVHawkWorkspace:
 
         miss_records: list[tuple[str, str, list[dict[str, Any]], bool, int]] = []
         miss_texts: list[str] = []
+        graph_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
         reused_blobs = 0
         encoded_files = 0
         cur_bid = int(start_bid)
         model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+        chunker_ver = self._chunker_version()
 
         for rel_path, full_rel, raw_bytes, st_meta in file_entries:
             file_sha, chunks, c_i8, c_sc, hit, cacheable = self._scan_and_prepare_file(rel_path, raw_bytes, full_rel)
@@ -781,6 +821,11 @@ class KVHawkWorkspace:
                 )
                 blocks_out.append(bm)
                 bids_for_file.append(bid)
+                graph_meta[bid] = (
+                    tuple(str(s) for s in ch.get("defined_symbols", ())),
+                    tuple(str(s) for s in ch.get("imports", ())),
+                    tuple(str(s) for s in ch.get("references", ())),
+                )
 
             if self._cpu_dense is not None:
                 if hit and c_i8 is not None and c_sc is not None:
@@ -798,7 +843,10 @@ class KVHawkWorkspace:
                     {k: v for k, v in ch.items() if k != "text"}
                     for ch in chunks
                 ]
-                self._blob_cache.put(file_sha, model_id, v_dim, q_dtype, max_tok, blob_chunks, zero_i8, zero_sc)
+                self._blob_cache.put(
+                    file_sha, model_id, v_dim, q_dtype, max_tok, blob_chunks, zero_i8, zero_sc,
+                    chunker_version=chunker_ver,
+                )
 
             if st_meta is not None:
                 file_stats[full_rel] = {
@@ -821,7 +869,10 @@ class KVHawkWorkspace:
                 dense_batches_sc.append((start_off, sub_sc))
                 if self._blob_cache is not None and cacheable:
                     blob_chunks = [{k: v for k, v in ch.items() if k != "text"} for ch in chunks]
-                    self._blob_cache.put(file_sha, model_id, v_dim, q_dtype, max_tok, blob_chunks, sub_i8, sub_sc)
+                    self._blob_cache.put(
+                        file_sha, model_id, v_dim, q_dtype, max_tok, blob_chunks, sub_i8, sub_sc,
+                        chunker_version=chunker_ver,
+                    )
 
         i8_ordered: list[np.ndarray] = []
         sc_ordered: list[np.ndarray] = []
@@ -836,6 +887,7 @@ class KVHawkWorkspace:
             i8_ordered.append(full_i8)
             sc_ordered.append(full_sc)
 
+        self._last_graph_meta = graph_meta
         return blocks_out, i8_ordered, sc_ordered, file_stats, reused_blobs, encoded_files
 
     def save_mmap_cache(self, cache_dir: str | Path | None = None, base_commit_sha: str | None = None) -> Path:
@@ -863,11 +915,16 @@ class KVHawkWorkspace:
                 "vector_dim": int(v_dim),
                 "quant_dtype": q_dtype,
                 "max_tokens": int(max_tok),
+                "chunker_version": self._chunker_version(),
+                "ast_parsed_files": int(self.ast_parsed_files),
+                "n_symbols": int(self._sym_graph.symbol_count),
+                "n_graph_edges": int(self._sym_graph.n_edges),
                 "block_size": int(self.block_size),
                 "base_commit_sha": base_commit_sha if base_commit_sha is not None else self._git_mgr.base_commit_sha,
                 "namespace": self.default_namespace,
             }
             save_mmap_snapshot(target, base_blocks, dense_i8, dense_sc, self._lex_tlb, self._file_stats, man_meta)
+            self._sym_graph.save_json(target)
             return target
 
     def index_files(self, files: dict[str, str], repo_label: str = "<remote>", max_blocks: int = 50000) -> dict:
@@ -895,6 +952,7 @@ class KVHawkWorkspace:
             expected_vector_dim=v_dim,
             expected_quant_dtype=q_dtype,
             expected_max_tokens=max_tok,
+            expected_chunker_version=self._chunker_version(),
         )
         if man is None:
             return False
@@ -918,6 +976,7 @@ class KVHawkWorkspace:
         self.next_bid = snap.n_records
         self._file_stats = dict(snap.file_stats)
         self._base_files_count = len(self._file_stats)
+        self.ast_parsed_files = int(man.get("ast_parsed_files", 0))
 
         ns_set = self._ns_to_bids.setdefault(self.default_namespace, set())
         for rel, fmeta in self._file_stats.items():
@@ -933,6 +992,12 @@ class KVHawkWorkspace:
 
         if self._cpu_dense is not None and snap.dense_i8 is not None and snap.dense_sc is not None:
             self._cpu_dense.attach_mmap(snap.base_bids, snap.dense_i8, snap.dense_sc)
+        self._sym_graph.load_mmap(
+            persist_dir,
+            snap,
+            n_symbols=int(man.get("n_symbols", 0)),
+            n_edges=int(man.get("n_graph_edges", 0)),
+        )
 
         base_sha = man.get("base_commit_sha")
         if self.git_layers_enabled and is_git_repo(root) and base_sha:
@@ -1051,12 +1116,14 @@ class KVHawkWorkspace:
                             is_base=True,
                         )
 
+                    self._sym_graph.build_base(raw_blocks, self._last_graph_meta)
                     base_sha = git_head_sha(root) if (self.git_layers_enabled and is_git_repo(root)) else None
                     self._git_mgr.reset(base_sha=base_sha)
                     if self.persist_enabled and self._persist_dir is not None:
                         self.save_mmap_cache(self._persist_dir, base_commit_sha=base_sha)
                 else:
                     raw_blocks_gpu: list[BlockMeta] = []
+                    gpu_graph_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
                     for fp, rel in _iter_repo_files(root, firewall=self._firewall):
                         try:
                             raw_b = fp.read_bytes()
@@ -1064,7 +1131,20 @@ class KVHawkWorkspace:
                             continue
                         file_sha = sha256_bytes(raw_b)
                         txt = raw_b.decode("utf-8", errors="replace")
-                        for ls, le, btxt, btoks in _chunk_file_lines(rel, txt, self.tok, self.block_size):
+                        if self.ast_chunking:
+                            ac_list, used_ast = chunk_file_ast(
+                                rel, txt, self.tok, self.block_size, fallback_line_chunker=_chunk_file_lines_with_bodies,
+                            )
+                            if used_ast:
+                                self.ast_parsed_files += 1
+                        else:
+                            ac_list = [
+                                AstChunk(ls, le, btxt, bbody, btoks)
+                                for ls, le, btxt, bbody, btoks in _chunk_file_lines_with_bodies(rel, txt, self.tok, self.block_size)
+                            ]
+                        for ac in ac_list:
+                            btxt = ac.text
+                            btoks = ac.token_ids
                             if self._secret_scanner is not None:
                                 ok, btxt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
                                 if kinds:
@@ -1075,11 +1155,13 @@ class KVHawkWorkspace:
                                     btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
                             bid = len(raw_blocks_gpu)
                             bm = BlockMeta(
-                                block_id=bid, rel_path=rel, line_start=ls, line_end=le,
+                                block_id=bid, rel_path=rel, line_start=ac.line_start, line_end=ac.line_end,
                                 text=btxt, token_ids=btoks, tok_set=set(btoks),
                                 source="base", namespace=self.default_namespace, file_sha256=file_sha,
+                                symbol_name=ac.symbol_name, enclosing_scope=ac.enclosing_scope, ast_kind=ac.ast_kind,
                             )
                             raw_blocks_gpu.append(bm)
+                            gpu_graph_meta[bid] = (ac.defined_symbols, ac.imports, ac.references)
                             self.blocks[bid] = bm
                             self.file_to_bids.setdefault(rel, []).append(bid)
                             self._add_ns_bids(self.default_namespace, (bid,))
@@ -1087,6 +1169,7 @@ class KVHawkWorkspace:
                                 break
                         if len(raw_blocks_gpu) >= max_blocks:
                             break
+                    self._sym_graph.build_base(raw_blocks_gpu, gpu_graph_meta)
                     self.n_base_blocks = len(raw_blocks_gpu)
                     self.next_bid = self.n_base_blocks
                     self._base_files_count = len(self.file_to_bids)
@@ -1196,6 +1279,7 @@ class KVHawkWorkspace:
 
     def _hit_dict(self, rank: int, bid: int, score: float) -> dict:
         bm = self.blocks[int(bid)]
+        edges = list(bm.edge_ids) if bm.edge_ids else list(self._sym_graph.get_out_edges(int(bid)))
         return {
             "rank": rank,
             "block_id": int(bid),
@@ -1205,8 +1289,53 @@ class KVHawkWorkspace:
             "score": round(float(score), 4),
             "source": bm.source,
             "namespace": bm.namespace,
+            "symbol_name": bm.symbol_name,
+            "enclosing_scope": bm.enclosing_scope,
+            "ast_kind": bm.ast_kind,
+            "edge_ids": edges,
             "text": bm.text,
         }
+
+    def _merge_graph_expansion(
+        self,
+        seed_scored: list[tuple[float, int]],
+        tk: int,
+        allowed_bids: set[int] | None,
+        expand_graph: bool,
+    ) -> tuple[list[tuple[float, int]], list[str]]:
+        if not expand_graph or not seed_scored:
+            return seed_scored[:tk], []
+        seed_bids = [bid for _, bid in seed_scored[: max(1, min(4, tk))]]
+        reserve_extra = max(1, min(len(seed_bids) * 2, max(1, tk // 2)))
+        disc_bids, dep_ptrs = self._sym_graph.expand_bids(
+            seed_bids,
+            tombstones=self.tombstones,
+            allowed_bids=allowed_bids,
+            depth=1,
+            max_extra=reserve_extra,
+        )
+        if not disc_bids:
+            return seed_scored[:tk], dep_ptrs
+        base_keep = max(1, tk - min(len(disc_bids), reserve_extra))
+        out = list(seed_scored[:base_keep])
+        seen = {bid for _, bid in out}
+        min_sc = out[-1][0] if out else 0.0
+        step = max(1e-4, abs(min_sc) * 0.05) if min_sc > 0 else 0.01
+        for i, nb in enumerate(disc_bids):
+            if nb in seen or nb in self.tombstones or nb not in self.blocks:
+                continue
+            seen.add(nb)
+            out.append((max(0.0, min_sc - step * (i + 1)), nb))
+            if len(out) >= tk:
+                break
+        if len(out) < tk:
+            for sc, bid in seed_scored[base_keep:]:
+                if bid not in seen:
+                    seen.add(bid)
+                    out.append((sc, bid))
+                    if len(out) >= tk:
+                        break
+        return out[:tk], dep_ptrs
 
     def locate(
         self,
@@ -1214,6 +1343,7 @@ class KVHawkWorkspace:
         top_k: int = 8,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        expand_graph: bool = False,
     ) -> dict:
         with self._lock:
             t_req0 = time.perf_counter()
@@ -1226,11 +1356,20 @@ class KVHawkWorkspace:
                     "gpu_ttft_ms": 0.0,
                     "gpu_decode_ms": 0.0,
                     "hits": [],
+                    "graph_dependencies": [],
                     "tombstoned_skipped": len(self.tombstones),
                 }
 
             tk = max(1, int(top_k))
             req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+            sym_matches = [
+                (bid, sc)
+                for bid, sc, _sym in self._sym_graph.find_symbol(
+                    query, self.tombstones, allowed_bids=allowed_bids, top_k=min(8, tk),
+                )
+                if sc >= 6.0
+            ]
+
             if self._is_cpu_mode:
                 t0 = time.perf_counter()
                 q_ids = self.tok.encode(query, add_special_tokens=False)
@@ -1288,14 +1427,22 @@ class KVHawkWorkspace:
                         rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_lex / (60.0 + float(r_i))
                     for r_i, (d_sc, bid) in enumerate(dense_ranked):
                         rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 1.0 / (60.0 + float(r_i)) + 1e-5 * float(d_sc)
+                    for bid, sym_w in sym_matches:
+                        rrf_scores[bid] = rrf_scores.get(bid, 0.0) + (0.025 if sym_w >= 8.5 else 0.015)
                     fused = sorted(
                         ((sc, bid) for bid, sc in rrf_scores.items() if bid not in self.tombstones),
                         reverse=True,
                     )
-                    top = fused[:tk]
+                    top_seeds = fused
                 else:
-                    top = candidates[:tk]
+                    top_seeds = candidates
+                    if sym_matches:
+                        cand_map = {bid: sc for sc, bid in candidates}
+                        for bid, sym_w in sym_matches:
+                            cand_map[bid] = max(cand_map.get(bid, 0.0), float(sym_w) * 1.5)
+                        top_seeds = sorted(((sc, bid) for bid, sc in cand_map.items()), reverse=True)
 
+                top, dep_ptrs = self._merge_graph_expansion(top_seeds, tk, allowed_bids, expand_graph)
                 search_ms = round((time.perf_counter() - t0) * 1000.0, 3)
                 hits = [self._hit_dict(i + 1, bid, sc) for i, (sc, bid) in enumerate(top)]
                 srv_ms = round((time.perf_counter() - t_req0) * 1000.0, 2)
@@ -1307,6 +1454,7 @@ class KVHawkWorkspace:
                     "gpu_ttft_ms": 0.0,
                     "gpu_decode_ms": 0.0,
                     "tombstoned_skipped": len(self.tombstones),
+                    "graph_dependencies": dep_ptrs,
                     "hits": hits,
                 }
 
@@ -1325,8 +1473,16 @@ class KVHawkWorkspace:
             valid_bids = [
                 b for b in bids
                 if b in self.blocks and b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
-            ][:tk]
-            hits = [self._hit_dict(i + 1, bid, 1.0 / (1.0 + i)) for i, bid in enumerate(valid_bids)]
+            ]
+            if sym_matches:
+                boosted = [b for b, sw in sym_matches if sw >= 8.5 and b in self.blocks]
+                for b in boosted:
+                    if b in valid_bids:
+                        valid_bids.remove(b)
+                valid_bids = boosted + valid_bids
+            seed_scored = [(1.0 / (1.0 + i), bid) for i, bid in enumerate(valid_bids)]
+            top_gpu, dep_ptrs = self._merge_graph_expansion(seed_scored, tk, allowed_bids, expand_graph)
+            hits = [self._hit_dict(i + 1, bid, sc) for i, (sc, bid) in enumerate(top_gpu)]
             return {
                 "query": query,
                 "mode": self.mode,
@@ -1335,6 +1491,7 @@ class KVHawkWorkspace:
                 "gpu_ttft_ms": 0.0,
                 "gpu_decode_ms": 0.0,
                 "tombstoned_skipped": len(self.tombstones),
+                "graph_dependencies": dep_ptrs,
                 "hits": hits,
             }
 
@@ -1345,10 +1502,13 @@ class KVHawkWorkspace:
         max_new_tokens: int = 128,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        expand_graph: bool = False,
     ) -> dict:
         with self._lock:
             t_req0 = time.perf_counter()
-            loc = self.locate(query, top_k=page_blocks, namespace=namespace, namespaces=namespaces)
+            loc = self.locate(
+                query, top_k=page_blocks, namespace=namespace, namespaces=namespaces, expand_graph=expand_graph,
+            )
             hits = loc["hits"]
             if self._is_cpu_mode or not hits:
                 pkt = _format_context_packet(query, hits)
@@ -1424,6 +1584,7 @@ class KVHawkWorkspace:
         max_new_tokens: int = 48,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        expand_graph: bool = True,
     ) -> dict:
         """Page candidate windows into 3-bit Pre-RoPE KV memory and run JSON index tournament -> verbatim spans."""
         with self._lock:
@@ -1431,7 +1592,9 @@ class KVHawkWorkspace:
             max_tok = max(1, min(48, int(max_new_tokens)))
             max_sel = max(1, int(max_selected))
             cand_k = max(max_sel, int(candidate_blocks))
-            loc = self.locate(query, top_k=cand_k, namespace=namespace, namespaces=namespaces)
+            loc = self.locate(
+                query, top_k=cand_k, namespace=namespace, namespaces=namespaces, expand_graph=expand_graph,
+            )
             cand_all = loc["hits"]
 
             if self._is_cpu_mode or not cand_all:
@@ -1439,7 +1602,19 @@ class KVHawkWorkspace:
                     self._hit_dict(i + 1, int(h["block_id"]), float(h["score"]))
                     for i, h in enumerate(cand_all[:max_sel])
                 ]
-                pkt = _format_selector_packet(query, sel_hits, len(cand_all), deps=[])
+                _, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+                if expand_graph and sel_hits:
+                    _, graph_deps = self._sym_graph.expand_bids(
+                        [int(h["block_id"]) for h in sel_hits],
+                        tombstones=self.tombstones,
+                        allowed_bids=allowed_bids,
+                        depth=1,
+                        max_extra=4,
+                    )
+                    deps_list = graph_deps[:4]
+                else:
+                    deps_list = []
+                pkt = _format_selector_packet(query, sel_hits, len(cand_all), deps=deps_list)
                 return {
                     "query": query,
                     "mode": self.mode,
@@ -1448,7 +1623,7 @@ class KVHawkWorkspace:
                     "candidate_blocks": len(cand_all),
                     "selected_blocks": len(sel_hits),
                     "selector_parsed_bids": [],
-                    "dependencies": [],
+                    "dependencies": deps_list,
                     "search_ms": loc["search_ms"],
                     "disk_read_ms": 0.0,
                     "page_in_ms": 0.0,
@@ -1582,6 +1757,17 @@ class KVHawkWorkspace:
                     ptr = f"{lhs} -> {rhs}"
                     if ptr not in clean_deps:
                         clean_deps.append(ptr)
+            if expand_graph and selected_bids:
+                _, ast_deps = self._sym_graph.expand_bids(
+                    selected_bids,
+                    tombstones=self.tombstones,
+                    allowed_bids=set(cand_bids),
+                    depth=1,
+                    max_extra=4,
+                )
+                for ptr in ast_deps:
+                    if ptr not in clean_deps and len(clean_deps) < 6:
+                        clean_deps.append(ptr)
 
             score_by_bid = {int(h["block_id"]): float(h["score"]) for h in cand_hits}
             sel_hits = [
@@ -1613,6 +1799,99 @@ class KVHawkWorkspace:
                 "paged_tokens": int(total_paged_tokens),
                 "hits": sel_hits,
                 "context_packet": pkt,
+            }
+
+    def find_symbol(
+        self,
+        name: str,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+        top_k: int = 16,
+    ) -> dict:
+        """Exact/prefix symbol lookup backed by AST SymbolGraphIndex (zero PyTorch)."""
+        with self._lock:
+            t0 = time.perf_counter()
+            _, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+            matches = self._sym_graph.find_symbol(
+                name, tombstones=self.tombstones, allowed_bids=allowed_bids, top_k=top_k,
+            )
+            hits = [self._hit_dict(i + 1, bid, sc) for i, (bid, sc, _sym) in enumerate(matches) if bid in self.blocks]
+            return {
+                "query": name,
+                "mode": self.mode,
+                "search_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+                "n_matches": len(hits),
+                "hits": hits,
+            }
+
+    def graph_neighbors(
+        self,
+        block_id: int | None = None,
+        symbol: str | None = None,
+        rel_path: str | None = None,
+        direction: str = "both",
+        depth: int = 1,
+        max_nodes: int = 24,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        """Traverse callers/callees and #include/import edges cleanly within requested namespaces."""
+        with self._lock:
+            t0 = time.perf_counter()
+            req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+            seeds: list[int] = []
+            if block_id is not None:
+                bid_i = int(block_id)
+                if bid_i not in self.tombstones and (allowed_bids is None or bid_i in allowed_bids):
+                    seeds.append(bid_i)
+            if symbol:
+                for bid_i, _sc, _sym in self._sym_graph.find_symbol(
+                    symbol, tombstones=self.tombstones, allowed_bids=allowed_bids, top_k=8,
+                ):
+                    if bid_i not in seeds:
+                        seeds.append(bid_i)
+            if rel_path:
+                norm_rel = _sanitize_rel_path(rel_path)
+                for b_i in self.file_to_bids.get(norm_rel, []):
+                    if b_i not in self.tombstones and (allowed_bids is None or b_i in allowed_bids) and b_i not in seeds:
+                        seeds.append(b_i)
+                if not seeds and req_ns is not None:
+                    for ns_item in req_ns:
+                        for b_i in self._sym_graph.ns_file_to_bids.get((ns_item, norm_rel), []):
+                            if b_i not in self.tombstones and (allowed_bids is None or b_i in allowed_bids) and b_i not in seeds:
+                                seeds.append(b_i)
+
+            disc_bids, raw_edges = self._sym_graph.neighbors(
+                seeds,
+                tombstones=self.tombstones,
+                allowed_bids=allowed_bids,
+                direction=direction,
+                depth=depth,
+                max_nodes=max_nodes,
+            )
+            seed_hits = [self._hit_dict(i + 1, b, 10.0) for i, b in enumerate(seeds) if b in self.blocks]
+            neighbor_hits = [
+                self._hit_dict(i + 1, b, 1.0 / (1.0 + i)) for i, b in enumerate(disc_bids) if b in self.blocks
+            ]
+            edges_out = []
+            for u, v in raw_edges:
+                mu = self._sym_graph.get_bid_meta(u)
+                mv = self._sym_graph.get_bid_meta(v)
+                edges_out.append({
+                    "from_bid": int(u),
+                    "to_bid": int(v),
+                    "from_file": mu[0] if mu else "",
+                    "from_symbol": mu[2] if mu else "",
+                    "to_file": mv[0] if mv else "",
+                    "to_symbol": mv[2] if mv else "",
+                })
+            return {
+                "direction": (direction or "both").lower(),
+                "depth": max(1, min(3, int(depth))),
+                "search_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+                "seeds": seed_hits,
+                "neighbors": neighbor_hits,
+                "edges": edges_out,
             }
 
     def _tombstone_bids(self, bids: list[int]) -> float:
@@ -1763,6 +2042,8 @@ class KVHawkWorkspace:
                             self._add_ns_bids(self.default_namespace, new_bids)
                         if self._cpu_dense is not None and i8_list and new_bids:
                             self._cpu_dense.add_vectors(new_bids, i8_list[0], sc_list[0], is_base=False)
+                        if bms:
+                            self._sym_graph.add_blocks(bms, self._last_graph_meta, self.tombstones)
                         if rel in fstats:
                             self._file_stats[rel] = fstats[rel]
                         else:
@@ -1770,9 +2051,21 @@ class KVHawkWorkspace:
                         append_ms = round((time.perf_counter() - ta0) * 1000.0, 3)
                     else:
                         txt = raw_b.decode("utf-8", errors="replace")
-                        raw_chunks = _chunk_file_lines(rel, txt, self.tok, self.block_size)
-                        kept_chunks: list[tuple[int, int, str, list[int]]] = []
-                        for ls, le, btxt, btoks in raw_chunks:
+                        if self.ast_chunking:
+                            ac_list, used_ast = chunk_file_ast(
+                                rel, txt, self.tok, self.block_size, fallback_line_chunker=_chunk_file_lines_with_bodies,
+                            )
+                            if used_ast:
+                                self.ast_parsed_files += 1
+                        else:
+                            ac_list = [
+                                AstChunk(ls, le, btxt, bbody, btoks)
+                                for ls, le, btxt, bbody, btoks in _chunk_file_lines_with_bodies(rel, txt, self.tok, self.block_size)
+                            ]
+                        kept_chunks: list[AstChunk] = []
+                        for ac in ac_list:
+                            btxt = ac.text
+                            btoks = ac.token_ids
                             if self._secret_scanner is not None:
                                 ok, btxt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
                                 if kinds:
@@ -1781,10 +2074,15 @@ class KVHawkWorkspace:
                                     continue
                                 if kinds and self.secret_policy == "redact":
                                     btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
-                            kept_chunks.append((ls, le, btxt, btoks))
+                            kept_chunks.append(AstChunk(
+                                line_start=ac.line_start, line_end=ac.line_end, text=btxt, text_body=ac.text_body,
+                                token_ids=btoks, symbol_name=ac.symbol_name, enclosing_scope=ac.enclosing_scope,
+                                ast_kind=ac.ast_kind, defined_symbols=ac.defined_symbols,
+                                imports=ac.imports, references=ac.references,
+                            ))
                         if kept_chunks:
                             assert self._overlay is not None
-                            tok_slices = [ch[3][: self.block_size] for ch in kept_chunks]
+                            tok_slices = [ac.token_ids[: self.block_size] for ac in kept_chunks]
                             kv_global_pre, d_vecs, lens, start_indices, encode_ms = self._encode_kv_chunks(tok_slices)
                             new_bids, append_ms = self._overlay.append_blocks(
                                 f"patch:{rel}", kv_global_pre, d_vecs, lens, tok_slices,
@@ -1792,13 +2090,20 @@ class KVHawkWorkspace:
                             )
                             self.next_bid = self._overlay.next_bid
                             fsha = sha256_bytes(raw_b)
-                            for bid, (ls, le, btxt, btoks) in zip(new_bids, kept_chunks):
-                                self.blocks[bid] = BlockMeta(
-                                    block_id=bid, rel_path=rel, line_start=ls, line_end=le,
-                                    text=btxt, token_ids=btoks, tok_set=set(btoks),
+                            gpu_patch_bms: list[BlockMeta] = []
+                            gpu_patch_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
+                            for bid, ac in zip(new_bids, kept_chunks):
+                                bm = BlockMeta(
+                                    block_id=bid, rel_path=rel, line_start=ac.line_start, line_end=ac.line_end,
+                                    text=ac.text, token_ids=ac.token_ids, tok_set=set(ac.token_ids),
                                     source=f"patch:{rel}", namespace=self.default_namespace, file_sha256=fsha,
+                                    symbol_name=ac.symbol_name, enclosing_scope=ac.enclosing_scope, ast_kind=ac.ast_kind,
                                 )
+                                self.blocks[bid] = bm
+                                gpu_patch_bms.append(bm)
+                                gpu_patch_meta[bid] = (ac.defined_symbols, ac.imports, ac.references)
                             self._add_ns_bids(self.default_namespace, new_bids)
+                            self._sym_graph.add_blocks(gpu_patch_bms, gpu_patch_meta, self.tombstones)
 
             self.file_to_bids[rel] = list(new_bids)
             return {
@@ -1878,6 +2183,8 @@ class KVHawkWorkspace:
                 self._add_ns_bids(ns, bids)
             if self._cpu_dense is not None and i8_list and bids:
                 self._cpu_dense.add_vectors(bids, i8_list[0], sc_list[0], is_base=False)
+            if mounted_bms:
+                self._sym_graph.add_blocks(mounted_bms, self._last_graph_meta, self.tombstones)
             self._lex_mounts[name] = bids
             self._mount_namespaces[name] = ns
             return {
@@ -1908,6 +2215,8 @@ class KVHawkWorkspace:
                 self.blocks.pop(b, None)
                 self.tombstones.discard(b)
             self._remove_ns_bids(bids)
+            if bids:
+                self._sym_graph.remove_bids(bids)
             return {"name": name, "unmounted_blocks": len(bids), "unmount_ms": round((time.perf_counter() - t0) * 1000.0, 3)}
 
     def _allocate_layer_base_bid(self, name: str) -> int:
@@ -2013,6 +2322,7 @@ class KVHawkWorkspace:
             self._lex_overlay[bm.block_id] = bm
             added_bids.append(bm.block_id)
             rel_to_bids.setdefault(bm.rel_path, []).append(bm.block_id)
+            dsyms, imps, refs = self._last_graph_meta.get(bm.block_id, ((), (), ()))
             block_metas.append({
                 "block_id": int(bm.block_id),
                 "rel_path": bm.rel_path,
@@ -2021,6 +2331,12 @@ class KVHawkWorkspace:
                 "text": bm.text,
                 "file_sha256": bm.file_sha256,
                 "namespace": bm.namespace,
+                "symbol_name": bm.symbol_name,
+                "enclosing_scope": bm.enclosing_scope,
+                "ast_kind": bm.ast_kind,
+                "defined_symbols": list(dsyms),
+                "imports": list(imps),
+                "references": list(refs),
             })
 
         if added_bids:
@@ -2033,6 +2349,10 @@ class KVHawkWorkspace:
 
         self._register_layer_file_bids(rel_to_bids)
         self._tombstone_bids(shadowed_bids)
+        if layer_bms:
+            self._sym_graph.add_blocks(layer_bms, self._last_graph_meta, self.tombstones)
+            for bm, mdict in zip(layer_bms, block_metas):
+                mdict["edge_ids"] = list(bm.edge_ids)
 
         layer_mode = self.mode if layer_bms else "whiteout"
         manifest_core = {
@@ -2173,6 +2493,7 @@ class KVHawkWorkspace:
             rel_to_bids: dict[str, list[int]] = {}
             encode_ms = 0.0
             added_files: list[str] = []
+            layer_bms: list[BlockMeta] = []
 
             if not self._is_cpu_mode:
                 added_files = sorted({ch[0] for ch in raw_chunks_gpu})
@@ -2243,6 +2564,7 @@ class KVHawkWorkspace:
                     self._lex_overlay[bm.block_id] = bm
                     added_bids.append(bm.block_id)
                     rel_to_bids.setdefault(bm.rel_path, []).append(bm.block_id)
+                    dsyms, imps, refs = self._last_graph_meta.get(bm.block_id, ((), (), ()))
                     block_metas.append({
                         "block_id": bm.block_id,
                         "rel_path": bm.rel_path,
@@ -2251,6 +2573,12 @@ class KVHawkWorkspace:
                         "text": bm.text,
                         "file_sha256": bm.file_sha256,
                         "namespace": bm.namespace,
+                        "symbol_name": bm.symbol_name,
+                        "enclosing_scope": bm.enclosing_scope,
+                        "ast_kind": bm.ast_kind,
+                        "defined_symbols": list(dsyms),
+                        "imports": list(imps),
+                        "references": list(refs),
                     })
                 if self._cpu_dense is not None and i8_list and added_bids:
                     self._cpu_dense.add_vectors(added_bids, i8_list[0], sc_list[0], is_base=False)
@@ -2263,6 +2591,10 @@ class KVHawkWorkspace:
 
             self._register_layer_file_bids(rel_to_bids)
             tomb_ms = self._tombstone_bids(shadowed_bids)
+            if self._is_cpu_mode and layer_bms:
+                self._sym_graph.add_blocks(layer_bms, self._last_graph_meta, self.tombstones)
+                for bm, mdict in zip(layer_bms, block_metas):
+                    mdict["edge_ids"] = list(bm.edge_ids)
 
             manifest_core = {
                 "schema": KVLAYER_SCHEMA,
@@ -2340,6 +2672,7 @@ class KVHawkWorkspace:
             cart_key = f"layer:{clean_name}"
             rel_to_bids: dict[str, list[int]] = {}
             added_bids: list[int] = []
+            loaded_bms: list[BlockMeta] = []
 
             if not self._is_cpu_mode and block_metas:
                 if not (lpath / "cartridge_meta.json").exists():
@@ -2370,6 +2703,7 @@ class KVHawkWorkspace:
                 active_mode = "3bit_kv"
             else:
                 loaded_bms: list[BlockMeta] = []
+                loaded_graph_meta: dict[int, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
                 for meta in block_metas:
                     bid = int(meta["block_id"])
                     rel = str(meta["rel_path"])
@@ -2383,10 +2717,18 @@ class KVHawkWorkspace:
                         source=cart_key,
                         namespace=str(meta.get("namespace", self.default_namespace)),
                         file_sha256=str(meta.get("file_sha256", "")),
+                        symbol_name=str(meta.get("symbol_name", "")),
+                        enclosing_scope=str(meta.get("enclosing_scope", "")),
+                        ast_kind=str(meta.get("ast_kind", "")),
                     )
                     self.blocks[bid] = bm
                     self._lex_overlay[bid] = bm
                     loaded_bms.append(bm)
+                    loaded_graph_meta[bid] = (
+                        tuple(str(s) for s in meta.get("defined_symbols", ())),
+                        tuple(str(s) for s in meta.get("imports", ())),
+                        tuple(str(s) for s in meta.get("references", ())),
+                    )
                     rel_to_bids.setdefault(rel, []).append(bid)
                     added_bids.append(bid)
 
@@ -2409,6 +2751,8 @@ class KVHawkWorkspace:
 
             self._register_layer_file_bids(rel_to_bids)
             tomb_ms = self._tombstone_bids(shadowed_bids)
+            if self._is_cpu_mode and loaded_bms:
+                self._sym_graph.add_blocks(loaded_bms, loaded_graph_meta, self.tombstones)
 
             rec = LayerRecord(
                 name=clean_name,
@@ -2453,6 +2797,8 @@ class KVHawkWorkspace:
                 self.blocks.pop(bid, None)
                 self.tombstones.discard(bid)
             self._remove_ns_bids(added_set)
+            if added_set:
+                self._sym_graph.remove_bids(added_set)
             for rel in rec.added_files:
                 rem = [b for b in self.file_to_bids.get(rel, []) if b not in added_set]
                 if rem:
@@ -2548,6 +2894,10 @@ class KVHawkWorkspace:
                 "git_compactions": self._git_mgr.compaction_count,
                 "secrets_blocked_files": self.secrets_blocked_files,
                 "secrets_blocked_chunks": self.secrets_blocked_chunks,
+                "ast_chunking": self.ast_chunking,
+                "ast_parsed_files": self.ast_parsed_files,
+                "n_symbols": self._sym_graph.symbol_count,
+                "n_graph_edges": self._sym_graph.n_edges,
                 "watcher_active": bool(self._watcher and self._watcher.active),
                 "watcher_stats": self._watcher.stats() if self._watcher is not None else None,
                 "store_stats": self._store.stats() if self._store is not None else None,

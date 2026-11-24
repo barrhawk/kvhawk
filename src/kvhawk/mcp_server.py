@@ -47,6 +47,7 @@ TOOLS_SPEC = [
                     "items": {"type": "string"},
                     "description": "Optional list of repo namespaces to search.",
                 },
+                "expand_graph": {"type": "boolean", "default": False, "description": "Expand top hits across 1-hop AST symbol/import edges."},
             },
             "required": ["query"],
         },
@@ -62,6 +63,7 @@ TOOLS_SPEC = [
                 "max_new_tokens": {"type": "integer", "default": 128},
                 "namespace": {"type": "string"},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
+                "expand_graph": {"type": "boolean", "default": False},
             },
             "required": ["query"],
         },
@@ -78,8 +80,41 @@ TOOLS_SPEC = [
                 "max_new_tokens": {"type": "integer", "default": 48},
                 "namespace": {"type": "string"},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
+                "expand_graph": {"type": "boolean", "default": True},
             },
             "required": ["query"],
+        },
+    },
+    {
+        "name": "kvhawk_symbol",
+        "description": "Exact/prefix AST symbol definition lookup returning function, class, struct, and macro blocks.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Exact or prefix symbol/function/struct name."},
+                "top_k": {"type": "integer", "default": 16},
+                "namespace": {"type": "string"},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "kvhawk_graph",
+        "description": "Traverse AST caller/callee and #include/import edges cleanly within requested namespaces.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "block_id": {"type": "integer"},
+                "symbol": {"type": "string"},
+                "rel_path": {"type": "string"},
+                "direction": {"type": "string", "default": "both", "enum": ["out", "in", "both"]},
+                "depth": {"type": "integer", "default": 1},
+                "max_nodes": {"type": "integer", "default": 24},
+                "namespace": {"type": "string"},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": [],
         },
     },
     {
@@ -218,12 +253,15 @@ class _RemoteKVHawkClient:
         top_k: int = 8,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        expand_graph: bool = False,
     ) -> dict:
         payload: dict = {"query": query, "top_k": int(top_k)}
         if namespace is not None:
             payload["namespace"] = namespace
         if namespaces is not None:
             payload["namespaces"] = list(namespaces)
+        if expand_graph:
+            payload["expand_graph"] = True
         return self._req("POST", "/v1/locate", payload)
 
     def brief(
@@ -233,6 +271,7 @@ class _RemoteKVHawkClient:
         max_new_tokens: int = 128,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        expand_graph: bool = False,
     ) -> dict:
         payload: dict = {
             "query": query,
@@ -243,6 +282,8 @@ class _RemoteKVHawkClient:
             payload["namespace"] = namespace
         if namespaces is not None:
             payload["namespaces"] = list(namespaces)
+        if expand_graph:
+            payload["expand_graph"] = True
         return self._req("POST", "/v1/brief", payload)
 
     def select_blocks(
@@ -253,18 +294,62 @@ class _RemoteKVHawkClient:
         max_new_tokens: int = 48,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
+        expand_graph: bool = True,
     ) -> dict:
         payload: dict = {
             "query": query,
             "candidate_blocks": int(candidate_blocks),
             "max_selected": int(max_selected),
             "max_new_tokens": int(max_new_tokens),
+            "expand_graph": bool(expand_graph),
         }
         if namespace is not None:
             payload["namespace"] = namespace
         if namespaces is not None:
             payload["namespaces"] = list(namespaces)
         return self._req("POST", "/v1/select", payload)
+
+    def find_symbol(
+        self,
+        name: str,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+        top_k: int = 16,
+    ) -> dict:
+        payload: dict = {"name": name, "top_k": int(top_k)}
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/symbol", payload)
+
+    def graph_neighbors(
+        self,
+        block_id: int | None = None,
+        symbol: str | None = None,
+        rel_path: str | None = None,
+        direction: str = "both",
+        depth: int = 1,
+        max_nodes: int = 24,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        payload: dict = {
+            "direction": direction,
+            "depth": int(depth),
+            "max_nodes": int(max_nodes),
+        }
+        if block_id is not None:
+            payload["block_id"] = int(block_id)
+        if symbol is not None:
+            payload["symbol"] = symbol
+        if rel_path is not None:
+            payload["rel_path"] = rel_path
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/graph", payload)
 
     def patch_file(self, path: str) -> dict:
         return self._req("POST", "/v1/patch", {"path": path})
@@ -342,6 +427,7 @@ class MCPServer:
                 top_k=int(args.get("top_k", 8)),
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
+                expand_graph=bool(args.get("expand_graph", False)),
             )
         if name == "kvhawk_brief":
             return self.backend.brief(
@@ -350,6 +436,7 @@ class MCPServer:
                 max_new_tokens=int(args.get("max_new_tokens", 128)),
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
+                expand_graph=bool(args.get("expand_graph", False)),
             )
         if name == "kvhawk_select":
             return self.backend.select_blocks(
@@ -357,6 +444,25 @@ class MCPServer:
                 candidate_blocks=int(args.get("candidate_blocks", 40)),
                 max_selected=int(args.get("max_selected", 6)),
                 max_new_tokens=int(args.get("max_new_tokens", 48)),
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
+                expand_graph=bool(args.get("expand_graph", True)),
+            )
+        if name == "kvhawk_symbol":
+            return self.backend.find_symbol(
+                args["name"],
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
+                top_k=int(args.get("top_k", 16)),
+            )
+        if name == "kvhawk_graph":
+            return self.backend.graph_neighbors(
+                block_id=args.get("block_id"),
+                symbol=args.get("symbol"),
+                rel_path=args.get("rel_path"),
+                direction=str(args.get("direction", "both")),
+                depth=int(args.get("depth", 1)),
+                max_nodes=int(args.get("max_nodes", 24)),
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
             )
@@ -487,6 +593,7 @@ def main():
     ap.add_argument("--secret-policy", default="block", choices=["block", "redact"], help="Inline secret firewall policy")
     ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
     ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
+    ap.add_argument("--no-ast", action="store_true", help="Disable Tree-sitter AST chunking and symbol graph")
     ap.add_argument("--remote-url", default=os.environ.get("KVHAWK_REMOTE_URL"), help="Remote kvhawkd URL (proxy mode)")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Bearer token for remote kvhawkd")
     args = ap.parse_args()
@@ -513,6 +620,7 @@ def main():
             secret_policy=args.secret_policy,
             dense_max_tokens=args.dense_max_tokens,
             namespace=args.namespace,
+            ast_chunking=not args.no_ast,
         )
         sys.stderr.write(f"[kvhawk-mcp] Local mode ready | stats={json.dumps(backend.stats())}\n")
 

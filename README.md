@@ -261,7 +261,7 @@ Plug KVHawk into **Antigravity, Claude Code, or Cursor** as a System-1 context b
 - **Local CPU / GPU Mode (`kvhawk-mcp`):** Auto-detects supported CUDA GPUs (`compute capability >= 7.5`); on CPU-only laptops or older GPUs it cleanly drops into sub-millisecond `lexical` TLB + LSM tombstone mode (`0.135 ms` over `1,142` blocks of this repo) or CPU-only `hybrid_cpu` (Dense INT8 + BM25 RRF, zero GPU calls).
 - **Remote GPU Proxy Mode (`kvhawk-mcp --remote-url` → `kvhawkd`):** Run a zero-VRAM thin stdio proxy on your laptop forwarding `locate`, 3-bit KV `brief`, bounded 3-bit KV block `select` (`POST /v1/select`, returning `<=48`-tok JSON-selected verbatim spans + stripped synthesis), live `patch`, `.kvrepo` `mount`/`unmount`, and `.kvlayer` stack calls (`GET /v1/layers`, `POST /v1/layers/commit|load|pop`) over authenticated HTTP (`Bearer` token) to any CUDA GPU host (`RTX 3090/4090`, `L4`, `A10G`, `A100`).
 
-**Tools exposed (`12`):** `kvhawk_stats`, `kvhawk_index`, `kvhawk_locate`, `kvhawk_brief`, `kvhawk_select`, `kvhawk_patch`, `kvhawk_mount`, `kvhawk_unmount`, `kvhawk_layers`, `kvhawk_layer_commit`, `kvhawk_layer_load`, `kvhawk_layer_pop`.
+**Tools exposed (`14`):** `kvhawk_stats`, `kvhawk_index`, `kvhawk_locate`, `kvhawk_brief`, `kvhawk_select`, `kvhawk_symbol`, `kvhawk_graph`, `kvhawk_patch`, `kvhawk_mount`, `kvhawk_unmount`, `kvhawk_layers`, `kvhawk_layer_commit`, `kvhawk_layer_load`, `kvhawk_layer_pop`.
 
 ```bash
 # 1) Start remote GPU daemon (on a CUDA box; omit --model/--mode for CPU lexical server)
@@ -307,19 +307,21 @@ PYTHONPATH=src python benchmarks/eval_frontier_ab.py --frontier agy --n-tasks 12
 - **Commit-SHA Pinned Git `.kvlayer` Stacking (`git_layers.py`):** Pins base `.kvlayer` to commit SHA (supporting `master`, `main`, detached `HEAD`, and `git pull --rebase`), keys `ContentBlobCache` (`.kvb`) strictly by `file_sha256` for `O(1)` reuse across branches/rebases, and supports background tombstone/delta compaction.
 - **Debounced `inotify` Watcher + `.git/index.lock` Guard (`watcher.py`):** 75 ms default debounce coalescing atomic editor write/rename sequences while pausing per-file re-encoding whenever `.git/index.lock` is active so branch checkouts trigger one clean `O(1)` layer swap.
 - **Dual `.gitignore` + Secret Firewall & Multi-Repo Namespaces (`firewall.py`):** Honors `.gitignore` + `.kvhawkignore` (including `!` negations), hard-blocks secret globs (`.env*`, `*.pem`, `*_token`, `id_rsa`, un-negatable by `!`), scans chunks inline (`sk-`, `ghp_`, `github_pat_`, `AKIA`, `AIza`, `PRIVATE KEY`, etc.) with `block`/`redact` policy prior to index/disk write, and isolates secondary mounted repos (`mount_repo` / `kvhawk_mount(..., namespace=...)`).
+- **Tree-sitter AST Chunking & Symbol Graph (`ast_chunker.py`, `symbol_graph.py`):** Multi-language AST parsing (`c`, `cpp`, `python`, `javascript`, `typescript`, `tsx`, `rust`, `go`, `java`) keeping declarations/structs intact with scope breadcrumbs (`symbol_name`, `enclosing_scope`, `ast_kind`) and resolving namespace-scoped cross-file `#include`/import/call edges (`edge_ids`) via `kvhawk_symbol`, `kvhawk_graph`, and optional `expand_graph` retrieval.
 
-Measured on Intel Core i7-6820HQ (4 physical cores / 8 HT, AVX2) across `1,219` real Linux kernel headers (`2,822` blocks):
+Measured on Intel Core i7-6820HQ (4 physical cores / 8 HT, AVX2) across `1,219` real Linux kernel headers:
 
-| Metric | Measurement | Notes |
+| Metric | Measurement (Line / AST + Symbol Graph) | Notes |
 | --- | --- | --- |
-| Cold ONNX INT8 index (`quint8_avx2`, 4 threads) | **64.984 s** | Down from `85.6 s` old PyTorch FP32 baseline (`649.36 MiB` peak RSS) |
-| Warm `mmap` cold-process restart | **21.462 ms** | `0` re-encoded clean files, `25.722 ms` total constructor init |
-| Resident memory (`VmRSS`) on mmap reload | **37.11 MiB** | `141.42 MiB` after lazy ORT session query; `23.75 MiB` `.kvhawk/` cache on disk |
-| Warmed hybrid query / single-chunk encode | **15.411 ms** / **14.633 ms** | `0.806 ms` single-file `patch_file()` on `file_sha256` blob cache hit |
+| Cold ONNX INT8 index (`quint8_avx2`, 4 threads) | **64.984 s** / **79.7 s** | Down from `85.6 s` old PyTorch FP32 baseline (`649.36` / `686.82 MiB` peak RSS) |
+| AST coverage & graph scale | **1,217 / 1,219 files** (`3,191` blocks) | **`31,288` symbols**, **`4,754` cross-file edges** persisted in `.kvhawk/` |
+| Warm `mmap` cold-process restart | **21.462 ms** / **23.113 ms** | `0` re-encoded clean files (`25.722` / `27.894 ms` total init) |
+| Resident memory (`VmRSS`) on mmap reload | **37.11 MiB** / **39.76 MiB** | `67.85 MiB` after lazy graph hydration (`27.27 MiB` AST+graph cache on disk); `141.42 MiB` post-ORT query |
+| Query, symbol lookup & graph traversal | **15.411 ms** hybrid / **14.924 ms** `find_symbol` / **14.431 ms** `graph_neighbors` | `0.806 ms` blob-hit `patch_file()`; `14.633 ms` single-chunk ONNX INT8 encode |
 | Runtime `sys.modules` guard | **0 PyTorch imports** | Verified clean subprocess check (`torch`, `transformers`, `triton` absent) |
 
 ```bash
-# Daily-driver local MCP server with mmap persistence, git auto-stacking, watcher, & firewall:
+# Daily-driver local MCP server with AST + symbol graph, mmap persistence, git auto-stacking, watcher, & firewall:
 kvhawk-mcp --repo /path/to/repo --mode hybrid_cpu --persist --watch --git-layers --secret-policy block
 ```
 
@@ -338,10 +340,10 @@ TRITON_INTERPRET=1 pytest -v
 
 ### Repository Map
 
-- [`src/kvhawk/`](src/kvhawk/): Core library, Triton kernels (`gemma4_1m_yarn_delta_pt.py`, `gemma4_turboquant_paging_pt.py`, `triton_turboquant_attn.py`, `hawk1b_engine.py`, `stage2_nope_kv_router.py`, `stage25_flat_nvme_kv.py`), plus System-1 MCP/daemon/layer modules (`workspace.py`, `layers.py`, `server.py`, `mcp_server.py`). Original engine filenames are kept intentionally frozen so all published SHA-256 digests remain verifiable byte-for-byte.
+- [`src/kvhawk/`](src/kvhawk/): Core library, Triton kernels (`gemma4_1m_yarn_delta_pt.py`, `gemma4_turboquant_paging_pt.py`, `triton_turboquant_attn.py`, `hawk1b_engine.py`, `stage2_nope_kv_router.py`, `stage25_flat_nvme_kv.py`), plus Tier 0 + Item 5 local context modules (`workspace.py`, `ast_chunker.py`, `symbol_graph.py`, `mmap_store.py`, `onnx_embedder.py`, `tlb.py`, `git_layers.py`, `watcher.py`, `firewall.py`, `layers.py`, `server.py`, `mcp_server.py`). Original engine filenames are kept intentionally frozen so all published SHA-256 digests remain verifiable byte-for-byte.
 - [`examples/`](examples/): Runnable end-to-end CPU quickstart ([`quickstart_kvrepo.py`](examples/quickstart_kvrepo.py)).
 - [`benchmarks/`](benchmarks/): Stage-1 (`1M`), Stage-2/2.5 (`10M`/`100M`/`200M`/Linux `v6.12`), v0.2 code-contrastive Router v4 + NVMe `2K–64K` TTFT crossover workers, scale-to-zero Modal daemon (`serve_kvhawkd_modal.py`), and 4-arm frontier A/B evaluator (`eval_frontier_ab.py`).
-- [`tests/`](tests/): CPU parity, 3-bit packing, IVF router, flat `os.pread`, Linux blind holdout, `DynamicKVRepoOverlay`, v0.2 disjoint split, `kvhawkd`/`kvhawk-mcp`, stacked `.kvlayer`, and frontier A/B harness tests (`TRITON_INTERPRET=1`).
+- [`tests/`](tests/): CPU parity, 3-bit packing, IVF router, flat `os.pread`, Linux blind holdout, `DynamicKVRepoOverlay`, v0.2 disjoint split, `kvhawkd`/`kvhawk-mcp`, stacked `.kvlayer`, Tier 0 (`test_tier0_cpu.py`), Item 5 AST/symbol graph (`test_ast_symbol_graph_cpu.py`), and frontier A/B harness tests (`TRITON_INTERPRET=1`).
 - [`results/`](results/): All raw Stage-1, Stage-2.5, and v0.2 JSON/JSONL/txt traces + ablations + `SHA256SUMS.txt` & `SHA256SUMS_v02.txt`.
 - [`checkpoints/`](checkpoints/): Frozen Router v3 prose/general checkpoint (`stage2_v3_router_e2b.pt`) and Router v4 Linux C/code checkpoint (`stage2_v4_code_router_e2b.pt`).
 
@@ -349,7 +351,7 @@ TRITON_INTERPRET=1 pytest -v
 
 ## Roadmap
 
-1. **Upper-layer (`L15..L34`) Paged-KV LoRA adapter** trained directly over stitched 3-bit Pre-RoPE KV blocks to close the `74.1% → ~95%+` quality gap on retrieved blocks while keeping existing `.kvrepo` shards valid.
-2. **Tree-sitter AST block chunking + salient-token pruning** to prevent torn functions/structs and shrink the `1,164 B/tok` storage footprint ~2×.
-3. **`k_nope`-only router training** so router weights can upgrade without re-running `L0..L14` over raw files.
-4. **File-watcher / `git` hook auto-tombstoning** in `kvhawkd` so `.kvrepo` shards stay live on editor save without manual `kvhawk_patch` calls.
+1. **Multi-language AST + Graph Evaluation & Code-Aware 512+ Token ONNX Encoder:** Benchmark AST+graph Pass@1 uplift across real multi-hop repositories and drop in a 512+ token code-aware INT8 encoder using the validated manifest header.
+2. **Upper-layer (`L15..L34`) Paged-KV LoRA adapter + Constrained JSON Block Selector:** Train upper layers directly over stitched 3-bit Pre-RoPE KV blocks and enforce grammar-constrained JSON block-ID decoding.
+3. **`k_nope`-only router training + Apple Silicon MLX/Metal 3-bit KV kernel:** Allow router upgrades without re-encoding `L0..L14` and port the fused 3-bit Pre-RoPE KV pager natively to unified memory via `mx.fast.metal_kernel`.
+4. **Shipped:** Tier 0 (`mmap` persistence, ONNX Runtime INT8 zero-PyTorch CPU engine, commit-SHA `.kvlayer` git auto-stacking, debounced `inotify` + `.git/index.lock` guard, `.gitignore` + dual secret firewall) and Item 5 (Tree-sitter AST chunking + `SymbolGraphIndex`).
