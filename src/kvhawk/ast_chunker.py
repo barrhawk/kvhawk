@@ -98,6 +98,7 @@ _IMPORT_NODE_TYPES = frozenset({
     "preproc_include",
     "import_statement",
     "import_from_statement",
+    "future_import_statement",
     "import_declaration",
     "use_declaration",
     "mod_item",
@@ -701,9 +702,13 @@ def chunk_file_ast(
     for ls, le, sym, sc, kd, syms in spans:
         if merged:
             m_ls, m_le, m_sym, m_sc, m_kd, m_syms = merged[-1]
+            block_container_merge = (kd in _CONTAINER_TYPES and bool(sym) and bool(m_sym))
             if (
-                le == m_le + 1 or ls == m_le + 1
-            ) and m_sc == sc and (_span_tok_len(m_ls, le) <= pay_budget):
+                not block_container_merge
+                and (le == m_le + 1 or ls == m_le + 1)
+                and m_sc == sc
+                and (_span_tok_len(m_ls, le) <= pay_budget)
+            ):
                 if _sym_priority(sym, kd) > _sym_priority(m_sym, m_kd):
                     best_sym, best_kd = sym, kd
                 else:

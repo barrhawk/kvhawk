@@ -499,3 +499,115 @@ def test_large_python_class_header_indexed_and_subtree_graph_priority(tmp_path: 
         ws.close()
 
 
+def test_future_annotations_container_boundary_bleed_filter_and_graph_expansion(tmp_path: Path):
+    assert HAS_TREE_SITTER is True
+    repo = tmp_path / "graph_hygiene_repo"
+    (repo / "src" / "pkg").mkdir(parents=True)
+    (repo / "tests").mkdir(parents=True)
+    (repo / "transformers" / "src" / "transformers").mkdir(parents=True)
+    (repo / "llama.cpp" / "src").mkdir(parents=True)
+
+    (repo / "README.md").write_text(
+        "# KVStore Architecture\n\n"
+        "See `src/pkg/lock_store.py` and `annotations` helper for mmap lock synchronization.\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "pkg" / "boot_helper.py").write_text(
+        "from __future__ import annotations\n\n"
+        "def helper_only() -> str:\n"
+        "    return 'helper'\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "pkg" / "caller_replace.py").write_text(
+        "from pkg.lock_store import tiny_replace\n\n"
+        "def run_unrelated_replace(p: str) -> str:\n"
+        "    return tiny_replace(p)\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "pkg" / "lock_store.py").write_text(
+        "from __future__ import annotations\n\n"
+        "def tiny_hash(b: bytes) -> int:\n"
+        "    return len(b)\n\n"
+        "def tiny_replace(p: str) -> str:\n"
+        "    return p.strip()\n\n"
+        "class MiniFileLock:\n"
+        '    """Cross-process advisory file lock for mmap stores."""\n\n'
+        "    def __init__(self, path: str):\n"
+        "        self.path = path\n\n"
+        "    def acquire_lock(self) -> bool:\n"
+        "        return True\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "pkg" / "lock_user.py").write_text(
+        "from pkg.lock_store import MiniFileLock\n\n"
+        "def use_mmap_lock() -> bool:\n"
+        "    lk = MiniFileLock('x')\n"
+        "    return lk.acquire_lock()\n",
+        encoding="utf-8",
+    )
+    (repo / "tests" / "test_lock_store.py").write_text(
+        "from pkg.lock_store import MiniFileLock\n\n"
+        "def test_lock_roundtrip():\n"
+        "    assert MiniFileLock('y').acquire_lock() is True\n",
+        encoding="utf-8",
+    )
+    # Multi-repo umbrella files under distinct non-std top dirs (depth >= 2)
+    (repo / "transformers" / "src" / "transformers" / "kv_cache.py").write_text(
+        "def evict_cached_blocks(blocks: list[int]) -> list[int]:\n"
+        "    return blocks[1:]\n",
+        encoding="utf-8",
+    )
+    (repo / "transformers" / "src" / "transformers" / "runner.py").write_text(
+        "from transformers.kv_cache import evict_cached_blocks\n\n"
+        "def step_decode(b: list[int]) -> list[int]:\n"
+        "    return evict_cached_blocks(b)\n",
+        encoding="utf-8",
+    )
+    (repo / "llama.cpp" / "src" / "llama_kv.cpp").write_text(
+        "static int evict_cached_blocks(int n) { return n > 0 ? n - 1 : 0; }\n"
+        "int llama_step(int n) { return evict_cached_blocks(n); }\n",
+        encoding="utf-8",
+    )
+
+    ws = KVHawkWorkspace(repo_path=repo, mode="hybrid_cpu", dense_model="hash_int8_test", ast_chunking=True)
+    try:
+        # 1) `from __future__ import annotations` must NOT pollute symbol_to_bids or symbol_name
+        assert "annotations" not in ws._sym_graph.symbol_to_bids
+        for bm in ws.blocks.values():
+            assert bm.symbol_name != "annotations"
+            assert bm.ast_kind != "future_import_statement" or bm.symbol_name == ""
+
+        # 2) Class header after small functions stays a separate class_definition chunk and graph seed
+        gn_lock = ws.graph_neighbors(symbol="MiniFileLock", direction="in", depth=1)
+        assert gn_lock["seeds"], "Expected MiniFileLock seed"
+        seed0 = gn_lock["seeds"][0]
+        assert seed0["symbol_name"] == "MiniFileLock"
+        assert seed0["ast_kind"] == "class_definition"
+        in_paths = {n["rel_path"] for n in gn_lock["neighbors"]}
+        assert "src/pkg/lock_user.py" in in_paths
+        assert "tests/test_lock_store.py" in in_paths
+        assert "src/pkg/caller_replace.py" not in in_paths
+
+        # 3) Multi-repo umbrella bleed filter keeps pre-existing cross-subproject edges out of neighbors()
+        tf_bids = ws._sym_graph.symbol_to_bids["evict_cached_blocks"]
+        tf_seed = next(b for b in tf_bids if ws.blocks[b].rel_path.startswith("transformers/"))
+        llama_bid = next(b for b in tf_bids if ws.blocks[b].rel_path.startswith("llama.cpp/"))
+        ws._sym_graph._set_out_edges(tf_seed, (*ws._sym_graph.get_out_edges(tf_seed), llama_bid))
+        # Explicitly verify transformers seed does not pull llama.cpp despite injected edge
+        disc_tf, _ = ws._sym_graph.neighbors([tf_seed], tombstones=set(), direction="both", depth=1, max_nodes=12)
+        disc_paths = {ws.blocks[b].rel_path for b in disc_tf}
+        assert "transformers/src/transformers/runner.py" in disc_paths
+        assert all(not p.startswith("llama.cpp/") for p in disc_paths)
+        gn_step = ws.graph_neighbors(symbol="step_decode", direction="both", depth=2)
+        assert all(not n["rel_path"].startswith("llama.cpp/") for n in gn_step["neighbors"])
+
+        # 4) expand_graph=True skips markdown / future_import seeds & boilerplate neighbors
+        loc_doc = ws.locate("KVStore Architecture mmap lock synchronization annotations", top_k=4, expand_graph=True)
+        hit_kinds = [h.get("ast_kind") for h in loc_doc["hits"]]
+        hit_syms = [h.get("symbol_name") for h in loc_doc["hits"]]
+        assert "future_import_statement" not in hit_kinds
+        assert "annotations" not in hit_syms
+    finally:
+        ws.close()
+
+

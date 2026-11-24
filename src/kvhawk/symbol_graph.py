@@ -84,6 +84,25 @@ def _path_suffixes(rel_posix: str, max_parts: int = 4) -> list[str]:
 class SymbolGraphIndex:
     """Maps symbols, #includes/imports, and call/type edges cleanly across mmap base and live overlays."""
 
+    _NON_CODE_AST_KINDS = frozenset({
+        "gap_block",
+        "trailing_block",
+        "markdown_section",
+        "comment",
+        "future_import_statement",
+        "import_statement",
+        "import_from_statement",
+        "preproc_include",
+        "import_declaration",
+        "use_declaration",
+    })
+    _STD_REPO_TOP_DIRS = frozenset({
+        "src", "lib", "pkg", "cmd", "internal", "include", "inc", "app", "core",
+        "tests", "test", "spec", "specs", "benchmarks", "bench", "examples",
+        "example", "docs", "doc", "scripts", "tools", "bin", "config", "configs",
+        "python", "cpp", "rust", "go", "js", "ts",
+    })
+
     def __init__(self):
         self._snap: Any = None
         self._lazy_json_path: Path | None = None
@@ -241,7 +260,41 @@ class SymbolGraphIndex:
         m = self.get_bid_meta(bid)
         if m is None:
             return False
-        return bool(m[2]) and m[4] not in ("gap_block", "trailing_block")
+        return bool(m[2]) and m[2] != "annotations" and m[4] not in self._NON_CODE_AST_KINDS
+
+    def _is_cross_subproject_bleed(
+        self,
+        u_meta: tuple[str, str, str, str, str],
+        v_meta: tuple[str, str, str, str, str],
+        u_imp_set: set[str] | None = None,
+        v_imp_set: set[str] | None = None,
+    ) -> bool:
+        """Detect un-imported edges bridging distinct nested subproject trees in umbrella namespaces."""
+        u_rel, u_ns = u_meta[0], u_meta[1]
+        v_rel, v_ns = v_meta[0], v_meta[1]
+        u_top = self._top_dir(u_rel)
+        v_top = self._top_dir(v_rel)
+        if not u_top or not v_top or u_top == v_top:
+            return False
+        if u_top.lower() in self._STD_REPO_TOP_DIRS or v_top.lower() in self._STD_REPO_TOP_DIRS:
+            return False
+        if u_rel.count("/") < 2 and v_rel.count("/") < 2:
+            return False
+        imp_u = (
+            u_imp_set
+            if u_imp_set is not None
+            else set(self._resolve_import_targets(u_ns, u_rel, self.file_imports.get((u_ns, u_rel), ())))
+        )
+        if v_rel in imp_u:
+            return False
+        imp_v = (
+            v_imp_set
+            if v_imp_set is not None
+            else set(self._resolve_import_targets(v_ns, v_rel, self.file_imports.get((v_ns, v_rel), ())))
+        )
+        if u_rel in imp_v:
+            return False
+        return True
 
     def _compute_edges_for_bid(
         self,
@@ -256,6 +309,7 @@ class SymbolGraphIndex:
         imp_files = self._resolve_import_targets(ns, rel_path, imps)
         imp_file_set = set(imp_files)
         src_top = self._top_dir(rel_path)
+        src_meta = self.get_bid_meta(bid) or (rel_path, ns, "", "", "")
 
         targets: list[int] = []
         seen: set[int] = {bid}
@@ -308,7 +362,11 @@ class SymbolGraphIndex:
                     if len(same_top) <= 4:
                         low_priority_hits.extend(sorted(same_top)[:2])
                 elif len(ns_active) <= 2:
-                    low_priority_hits.extend(sorted(ns_active)[:2])
+                    for d in sorted(ns_active)[:2]:
+                        d_meta = self.get_bid_meta(d)
+                        if d_meta is not None and self._is_cross_subproject_bleed(src_meta, d_meta, u_imp_set=imp_file_set):
+                            continue
+                        low_priority_hits.append(d)
 
         for d in low_priority_hits:
             if len(targets) >= max_edges:
@@ -1220,6 +1278,16 @@ class SymbolGraphIndex:
         traversed_edges: list[tuple[int, int]] = []
         edge_seen: set[tuple[int, int]] = set()
 
+        imp_cache: dict[tuple[str, str], set[str]] = {}
+
+        def _cached_imps(ns_k: str, rel_k: str) -> set[str]:
+            ck = (ns_k, rel_k)
+            got = imp_cache.get(ck)
+            if got is None:
+                got = set(self._resolve_import_targets(ns_k, rel_k, self.file_imports.get(ck, ())))
+                imp_cache[ck] = got
+            return got
+
         for _hop in range(max_d):
             next_frontier: list[int] = []
             for u in frontier:
@@ -1227,6 +1295,22 @@ class SymbolGraphIndex:
                     break
                 u_meta = self.get_bid_meta(u)
                 u_top = self._top_dir(u_meta[0]) if u_meta is not None else ""
+                check_bleed = bool(u_meta is not None and u_top and u_top.lower() not in self._STD_REPO_TOP_DIRS)
+                u_imp_set = _cached_imps(u_meta[1], u_meta[0]) if check_bleed and u_meta is not None else None
+
+                def _allow_neighbor(v: int) -> bool:
+                    if v in tombstones or (allowed_bids is not None and v not in allowed_bids):
+                        return False
+                    if check_bleed and u_meta is not None:
+                        vm = self.get_bid_meta(v)
+                        if vm is not None:
+                            v_top = self._top_dir(vm[0])
+                            if v_top and v_top != u_top and v_top.lower() not in self._STD_REPO_TOP_DIRS:
+                                if u_meta[0].count("/") >= 2 or vm[0].count("/") >= 2:
+                                    v_imp_set = _cached_imps(vm[1], vm[0])
+                                    if self._is_cross_subproject_bleed(u_meta, vm, u_imp_set=u_imp_set, v_imp_set=v_imp_set):
+                                        return False
+                    return True
 
                 def _nbr_rank(v: int) -> tuple[int, int, int]:
                     vm = self.get_bid_meta(v)
@@ -1235,10 +1319,7 @@ class SymbolGraphIndex:
                     return (same_t, named_b, v)
 
                 if dir_norm in ("out", "both"):
-                    out_cands = [
-                        v for v in self.get_out_edges(u)
-                        if v not in tombstones and (allowed_bids is None or v in allowed_bids)
-                    ]
+                    out_cands = [v for v in self.get_out_edges(u) if _allow_neighbor(v)]
                     out_cands.sort(key=_nbr_rank)
                     for v in out_cands:
                         if (u, v) not in edge_seen:
@@ -1251,10 +1332,7 @@ class SymbolGraphIndex:
                             if len(discovered) >= max_n:
                                 break
                 if dir_norm in ("in", "both") and len(discovered) < max_n:
-                    in_cands = [
-                        v for v in self.in_edges.get(u, ())
-                        if v not in tombstones and (allowed_bids is None or v in allowed_bids)
-                    ]
+                    in_cands = [v for v in self.in_edges.get(u, ()) if _allow_neighbor(v)]
                     in_cands.sort(key=_nbr_rank)
                     for v in in_cands:
                         if (v, u) not in edge_seen:

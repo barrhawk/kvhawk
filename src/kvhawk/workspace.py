@@ -1055,6 +1055,7 @@ class KVHawkWorkspace:
                 self._embedder.ensure_loaded()
                 if not self._embedder.is_hash_test:
                     self._embedder.encode_texts(["kvhawk warmup"], is_query=True)
+            self._ensure_sym_graph_ready(need_in_edges=True)
             return self.stats()
 
     def _scan_and_prepare_file(
@@ -1745,15 +1746,29 @@ class KVHawkWorkspace:
         if not expand_graph or not seed_scored:
             return seed_scored[:tk], []
         self._ensure_sym_graph_ready(need_in_edges=True)
-        seed_bids = [bid for _, bid in seed_scored[: max(1, min(4, tk))]]
-        reserve_extra = max(1, min(len(seed_bids) * 2, max(1, tk // 2)))
-        disc_bids, dep_ptrs = self._sym_graph.expand_bids(
+        doc_exts = (".md", ".rst", ".txt")
+        skip_graph_kinds = self._sym_graph._NON_CODE_AST_KINDS
+
+        def _is_eligible_code_bid(bid: int, *, require_meta: bool = False) -> bool:
+            meta = self._get_bid_meta(bid)
+            if meta is None:
+                return not require_meta
+            rel_l = str(meta[0]).lower()
+            return not (rel_l.endswith(doc_exts) or meta[4] in skip_graph_kinds or meta[2] == "annotations")
+
+        raw_seeds = [bid for _, bid in seed_scored[: max(1, min(4, tk))]]
+        seed_bids = [bid for bid in raw_seeds if _is_eligible_code_bid(bid, require_meta=False)]
+        if not seed_bids:
+            return seed_scored[:tk], []
+        reserve_extra = max(1, min(len(seed_bids) * 2, max(1, tk // 3)))
+        raw_disc_bids, dep_ptrs = self._sym_graph.expand_bids(
             seed_bids,
             tombstones=self.tombstones,
             allowed_bids=allowed_bids,
             depth=1,
-            max_extra=reserve_extra,
+            max_extra=max(reserve_extra * 3, 6),
         )
+        disc_bids = [nb for nb in raw_disc_bids if _is_eligible_code_bid(nb, require_meta=True)][:reserve_extra]
         if not disc_bids:
             return seed_scored[:tk], dep_ptrs
         base_keep = max(1, tk - min(len(disc_bids), reserve_extra))
