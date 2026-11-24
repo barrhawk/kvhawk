@@ -26,7 +26,7 @@ def test_parse_cpulist_and_raptor_lake_hybrid_threads():
     assert _parse_cpulist_count("0,2,4-7") == 6
     assert _parse_cpulist_count("") == 0
 
-    # Raptor Lake P-series (e.g., X1 Yoga Gen 8 i7-1370P: 6P + 8E = 14 physical)
+    # Raptor Lake P-series (e.g., X1 Yoga Gen 8 i7-1370P: 6P + 8E = 14 physical -> P + min(4, E) = 10)
     hw_p = {
         "is_intel_hybrid": True,
         "physical_cores": 14,
@@ -34,7 +34,7 @@ def test_parse_cpulist_and_raptor_lake_hybrid_threads():
         "e_cores_physical": 8,
         "has_avx_vnni": True,
     }
-    assert _recommended_cpu_threads(hw_p) == 6
+    assert _recommended_cpu_threads(hw_p) == 10
 
     # Raptor Lake U-series (e.g., i7-1365U: 2P + 8E = 10 physical -> P + min(4, E) = 6)
     hw_u = {
@@ -96,10 +96,21 @@ def test_openvino_iris_xe_session_bucketing_and_graceful_fallback(tmp_path: Path
             self.shape = shape
 
     class _FakeSession:
-        def __init__(self, path, sess_options=None, providers=None):
+        def __init__(self, path, sess_options=None, providers=None, active_providers=None):
             self.path = path
             self.providers = providers
+            if active_providers is not None:
+                self._active_providers = list(active_providers)
+            elif providers and isinstance(providers[0], tuple):
+                self._active_providers = [providers[0][0], "CPUExecutionProvider"]
+            elif providers:
+                self._active_providers = [providers[0]]
+            else:
+                self._active_providers = ["CPUExecutionProvider"]
             captured_providers.append((path, providers))
+
+        def get_providers(self):
+            return list(self._active_providers)
 
         def get_inputs(self):
             return [_FakeIO("input_ids", ["B", "L"]), _FakeIO("attention_mask", ["B", "L"])]
@@ -185,6 +196,27 @@ def test_openvino_iris_xe_session_bucketing_and_graceful_fallback(tmp_path: Path
     assert emb_fb._active_device == "CPU_AVX_VNNI"
     assert emb_fb._provider_fallback_reason is not None
     assert fallback_calls[-1][0].endswith("model_quint8_avx2.onnx")
+
+    # Verify SILENT ORT fallback (when ORT returns a CPU-only session without raising!) is ALSO caught
+    # and re-resolved to x86 quint8_avx2 instead of staying on slow FP32 + ORT_DISABLE_ALL!
+    silent_calls: list[tuple[str, list]] = []
+
+    def _silent_ov_fallback(path, sess_options=None, providers=None):
+        silent_calls.append((path, providers))
+        return _FakeSession(path, sess_options=sess_options, providers=providers, active_providers=["CPUExecutionProvider"])
+
+    with mock.patch("kvhawk.onnx_embedder.detect_intel_hardware", return_value=fake_hw), mock.patch(
+        "onnxruntime.get_available_providers",
+        return_value=["OpenVINOExecutionProvider", "CPUExecutionProvider"],
+    ), mock.patch("onnxruntime.InferenceSession", side_effect=_silent_ov_fallback):
+        emb_sil = OnnxInt8Embedder(model_id=str(model_dir), accelerator="iris-xe", openvino_cache_dir=tmp_path / "ov3")
+        vecs_sil = emb_sil.encode_texts(["kernel iris xe"])
+
+    assert vecs_sil.shape == (1, 16)
+    assert emb_sil._active_provider == "CPUExecutionProvider"
+    assert emb_sil._active_device == "CPU_AVX_VNNI"
+    assert "did not bind" in (emb_sil._provider_fallback_reason or "")
+    assert silent_calls[-1][0].endswith("model_quint8_avx2.onnx")
 
 
 def test_doctor_and_cli_iris_xe_flags_zero_torch(tmp_path: Path, capsys):

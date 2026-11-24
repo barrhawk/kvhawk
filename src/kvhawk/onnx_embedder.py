@@ -190,10 +190,8 @@ def _recommended_cpu_threads(hw: dict[str, object] | None = None) -> int:
     if info.get("is_intel_hybrid"):
         p_phys = int(info.get("p_cores_physical", 0))
         e_phys = int(info.get("e_cores_physical", 0))
-        # On Raptor Lake P-series (e.g., 6P+8E), pinning to P-cores avoids slow E-core barrier stragglers.
-        # On U-series (2P+8E), 2 threads leaves too much compute idle, so cap at P + min(4, E).
-        if p_phys >= 4:
-            return p_phys
+        # Empirically tuned on Raptor Lake i7-1370P (6P+8E: th=10 hits 110.7 chunks/s vs 94.4 at th=6
+        # and 86.3 at th=12): use all P-cores plus up to 4 E-cores without SMT/all-E barrier stalls.
         if p_phys > 0:
             return max(p_phys, min(phys, p_phys + min(4, e_phys)))
     return phys
@@ -452,17 +450,31 @@ class OnnxInt8Embedder:
             if want_ov:
                 try:
                     ov_opts = self._build_openvino_options()
-                    sess = ort.InferenceSession(
+                    cand_sess = ort.InferenceSession(
                         str(onnx_path),
                         sess_options=_make_session_options(for_openvino=True),
                         providers=[("OpenVINOExecutionProvider", ov_opts), "CPUExecutionProvider"],
                     )
-                    self._active_provider = "OpenVINOExecutionProvider"
-                    self._active_device = ov_opts.get("device_type", self.openvino_device)
-                    if ov_opts.get("precision"):
-                        selected_name = f"{selected_name}->ov_{self._active_device.lower()}_{ov_opts['precision'].lower()}"
+                    # CRITICAL: ORT silently falls back to CPUExecutionProvider without raising when OpenVINO
+                    # cannot open the requested device (e.g., missing intel-compute-runtime / LevelZero driver).
+                    # Never leave the session on unquantized FP32 + ORT_DISABLE_ALL in that case!
+                    active_eps = list(cand_sess.get_providers()) if hasattr(cand_sess, "get_providers") else ["OpenVINOExecutionProvider"]
+                    if "OpenVINOExecutionProvider" in active_eps:
+                        sess = cand_sess
+                        self._active_provider = "OpenVINOExecutionProvider"
+                        self._active_device = ov_opts.get("device_type", self.openvino_device)
+                        if ov_opts.get("precision"):
+                            selected_name = f"{selected_name}->ov_{self._active_device.lower()}_{ov_opts['precision'].lower()}"
+                        else:
+                            selected_name = f"{selected_name}->ov_{self._active_device.lower()}"
                     else:
-                        selected_name = f"{selected_name}->ov_{self._active_device.lower()}"
+                        self._provider_fallback_reason = (
+                            f"OpenVINOExecutionProvider did not bind device={ov_opts.get('device_type')} "
+                            f"(active_providers={active_eps}; check intel-compute-runtime / level-zero driver); "
+                            f"fell back to CPU INT8"
+                        )
+                        del cand_sess
+                        sess = None
                 except Exception as exc:
                     self._provider_fallback_reason = f"OpenVINOExecutionProvider failed ({exc}); fell back to CPU"
                     sess = None
@@ -470,13 +482,22 @@ class OnnxInt8Embedder:
             if sess is None and want_coreml:
                 onnx_path, selected_name = self._maybe_quantize_cpu_onnx(onnx_path, selected_name)
                 try:
-                    sess = ort.InferenceSession(
+                    cand_sess = ort.InferenceSession(
                         str(onnx_path),
                         sess_options=_make_session_options(for_openvino=False),
                         providers=["CoreMLExecutionProvider", "CPUExecutionProvider"],
                     )
-                    self._active_provider = "CoreMLExecutionProvider"
-                    self._active_device = "ANE/GPU"
+                    active_eps = list(cand_sess.get_providers()) if hasattr(cand_sess, "get_providers") else ["CoreMLExecutionProvider"]
+                    if "CoreMLExecutionProvider" in active_eps:
+                        sess = cand_sess
+                        self._active_provider = "CoreMLExecutionProvider"
+                        self._active_device = "ANE/GPU"
+                    else:
+                        self._provider_fallback_reason = (
+                            f"CoreMLExecutionProvider did not bind (active_providers={active_eps}); fell back to CPU"
+                        )
+                        del cand_sess
+                        sess = None
                 except Exception as exc:
                     self._provider_fallback_reason = f"CoreMLExecutionProvider failed ({exc}); fell back to CPU"
                     sess = None
