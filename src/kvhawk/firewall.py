@@ -9,6 +9,7 @@ from pathlib import Path
 DEFAULT_SKIP_DIRS = frozenset({
     ".git", ".kvhawk", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache",
     "node_modules", ".venv", "venv", "dist", "build", ".egg-info",
+    ".gemini", ".cursor", ".claude", ".vscode", ".idea",
 })
 
 DEFAULT_SKIP_LOCKFILES: frozenset[str] = frozenset({

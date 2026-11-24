@@ -608,7 +608,28 @@ def chunk_file_ast(
                     next_scope = f"{scope}::{sym}" if (scope and sym) else (sym or scope)
                     body_c = _container_body_children(ch)
                     if body_c:
-                        _collect(body_c, next_scope)
+                        non_preamble_idx = 0
+                        while non_preamble_idx < len(body_c):
+                            bc_t = body_c[non_preamble_idx].type
+                            if bc_t in (
+                                "{",
+                                "comment",
+                                "line_comment",
+                                "block_comment",
+                                "expression_statement",
+                                "string",
+                                "pass_statement",
+                            ):
+                                non_preamble_idx += 1
+                            else:
+                                break
+                        if non_preamble_idx < len(body_c):
+                            header_end = _node_line_range(body_c[non_preamble_idx])[0] - 1
+                            if sym and ls <= header_end:
+                                units.append((ls, header_end, sym, scope, kind))
+                            _collect(body_c[non_preamble_idx:], next_scope)
+                        else:
+                            units.append((ls, le, sym, scope, kind))
                     else:
                         units.append((ls, le, sym, scope, kind))
                 continue

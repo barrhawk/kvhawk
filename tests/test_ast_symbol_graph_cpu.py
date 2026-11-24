@@ -438,3 +438,64 @@ def test_minified_js_bundle_guard_skips_fast_without_oom():
     assert ok_flag is True
     assert any("computeScore" in c.defined_symbols for c in ok_chunks)
 
+
+def test_large_python_class_header_indexed_and_subtree_graph_priority(tmp_path: Path):
+    # Verify large classes (>pay_budget) emit a class_definition header block (with docstring)
+    # so find_symbol/graph_neighbors resolve class names directly and inbound callers trace cleanly.
+    repo = tmp_path / "class_graph_repo"
+    (repo / "alpha").mkdir(parents=True)
+    (repo / "beta").mkdir(parents=True)
+
+    methods = "\n".join(
+        f"    def step_{i}(self, x: int) -> int:\n"
+        f"        val = x + {i}\n"
+        f"        return val * 2\n"
+        for i in range(18)
+    )
+    (repo / "alpha" / "storage.py").write_text(
+        "# License banner\n"
+        "class MegaStorageEngine:\n"
+        '    """Advisory file lock and mmap storage coordinator."""\n\n'
+        + methods,
+        encoding="utf-8",
+    )
+    (repo / "alpha" / "caller.py").write_text(
+        "from alpha.storage import MegaStorageEngine\n\n"
+        "def run_storage_job() -> int:\n"
+        "    eng = MegaStorageEngine()\n"
+        "    return eng.step_1(5)\n",
+        encoding="utf-8",
+    )
+    (repo / "beta" / "unrelated.py").write_text(
+        "class MegaStorageEngine:\n"
+        '    """Shadow symbol in separate top-level subtree."""\n'
+        "    def step_1(self, x: int) -> int:\n"
+        "        return x\n",
+        encoding="utf-8",
+    )
+    (repo / "alpha" / "helper.py").write_text(
+        "from alpha.caller import run_storage_job\n\n"
+        "def entry_dispatch() -> int:\n"
+        "    return run_storage_job()\n",
+        encoding="utf-8",
+    )
+
+    ws = KVHawkWorkspace(repo_path=repo, mode="hybrid_cpu", dense_model="hash_int8_test", ast_chunking=True)
+    try:
+        hits = ws.find_symbol("MegaStorageEngine")["hits"]
+        assert hits, "Expected large class header MegaStorageEngine to be indexed in SymbolGraphIndex"
+        assert any(
+            h["rel_path"] == "alpha/storage.py" and h.get("ast_kind") == "class_definition"
+            for h in hits
+        )
+        gn_in = ws.graph_neighbors(symbol="MegaStorageEngine", direction="in", depth=2)
+        in_paths = [n["rel_path"] for n in gn_in["neighbors"]]
+        assert "alpha/caller.py" in in_paths
+        # Outbound callers from alpha/helper.py prioritize same-subtree alpha/caller.py over beta/
+        gn_out = ws.graph_neighbors(symbol="entry_dispatch", direction="out", depth=2)
+        out_paths = [n["rel_path"] for n in gn_out["neighbors"]]
+        assert "alpha/caller.py" in out_paths and "alpha/storage.py" in out_paths
+    finally:
+        ws.close()
+
+

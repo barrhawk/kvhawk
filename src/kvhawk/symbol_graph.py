@@ -232,6 +232,17 @@ class SymbolGraphIndex:
                 _try_cand(c.replace(".", "/"))
         return resolved
 
+    @staticmethod
+    def _top_dir(rel_path: str) -> str:
+        p = str(rel_path or "").replace("\\", "/").lstrip("./")
+        return p.split("/", 1)[0] if "/" in p else ""
+
+    def _is_named_code_block(self, bid: int) -> bool:
+        m = self.get_bid_meta(bid)
+        if m is None:
+            return False
+        return bool(m[2]) and m[4] not in ("gap_block", "trailing_block")
+
     def _compute_edges_for_bid(
         self,
         bid: int,
@@ -244,6 +255,7 @@ class SymbolGraphIndex:
         imps = self.file_imports.get((ns, rel_path), ())
         imp_files = self._resolve_import_targets(ns, rel_path, imps)
         imp_file_set = set(imp_files)
+        src_top = self._top_dir(rel_path)
 
         targets: list[int] = []
         seen: set[int] = {bid}
@@ -258,7 +270,7 @@ class SymbolGraphIndex:
             targets.append(dst)
 
         # Priority 1: symbols defined in explicitly imported/included files within same namespace
-        # Priority 2: unique / low-ambiguity symbols defined anywhere in same namespace
+        # Priority 2: unique / low-ambiguity symbols defined anywhere in same namespace (same-subtree first)
         low_priority_hits: list[int] = []
         for ref in refs:
             if len(targets) >= max_edges:
@@ -288,8 +300,15 @@ class SymbolGraphIndex:
                     _add_target(d)
                     if len(targets) >= max_edges:
                         break
-            elif len(ns_active) <= 4:
-                low_priority_hits.extend(sorted(ns_active)[:2])
+            else:
+                same_top = [
+                    d for d in ns_active if src_top and self._top_dir((self.get_bid_meta(d) or ("",))[0]) == src_top
+                ]
+                if same_top:
+                    if len(same_top) <= 4:
+                        low_priority_hits.extend(sorted(same_top)[:2])
+                elif len(ns_active) <= 2:
+                    low_priority_hits.extend(sorted(ns_active)[:2])
 
         for d in low_priority_hits:
             if len(targets) >= max_edges:
@@ -306,7 +325,8 @@ class SymbolGraphIndex:
                         break
                     tbids = [b for b in self.ns_file_to_bids.get((ns, target_rel), ()) if b not in tombstones]
                     if tbids:
-                        _add_target(tbids[0])
+                        best_t = next((b for b in tbids if self._is_named_code_block(b)), tbids[0])
+                        _add_target(best_t)
 
         return tuple(targets[:max_edges])
 
@@ -1125,6 +1145,32 @@ class SymbolGraphIndex:
         for exact_k in self.symbol_lower_to_keys.get(q.lower(), ()):
             if exact_k != q:
                 _score_key(exact_k, 8.5)
+        # 2.5) Container enclosing_scope fallback (e.g. classes/structs indexed on older snapshots without header symbol)
+        if not any(sc >= 8.0 for sc, _, _ in candidates) and len(q) >= 3:
+            ql = q.lower()
+            scope_best: dict[tuple[str, str], tuple[float, int, int, str]] = {}
+            for bid_m, (rel_m, ns_m, sym_m, sc_m, _kd_m) in self.bid_to_meta.items():
+                if not sc_m or bid_m in seen_bids or bid_m in tombstones:
+                    continue
+                if allowed_bids is not None and bid_m not in allowed_bids:
+                    continue
+                sc_low = sc_m.lower()
+                if sc_m == q or sc_m.endswith(f"::{q}"):
+                    w = 8.0
+                elif sc_low == ql or sc_low.endswith(f"::{ql}"):
+                    w = 7.5
+                else:
+                    continue
+                is_init = 0 if sym_m == "__init__" else 1
+                cand_tup = (w, is_init, bid_m, sc_m)
+                k_file = (ns_m, rel_m)
+                prev = scope_best.get(k_file)
+                if prev is None or (-cand_tup[0], cand_tup[1], cand_tup[2]) < (-prev[0], prev[1], prev[2]):
+                    scope_best[k_file] = cand_tup
+            for w, _is_init, bid_m, sc_m in scope_best.values():
+                if bid_m not in seen_bids:
+                    seen_bids.add(bid_m)
+                    candidates.append((w, bid_m, sc_m))
         # 3) Qualified/identifier tokens inside natural-language query or scope::sym
         parts = [p for p in q.replace("::", " ").replace(".", " ").split() if len(p) >= 3]
         for tok_s in parts:
@@ -1179,10 +1225,22 @@ class SymbolGraphIndex:
             for u in frontier:
                 if len(discovered) >= max_n:
                     break
+                u_meta = self.get_bid_meta(u)
+                u_top = self._top_dir(u_meta[0]) if u_meta is not None else ""
+
+                def _nbr_rank(v: int) -> tuple[int, int, int]:
+                    vm = self.get_bid_meta(v)
+                    same_t = 0 if (u_top and vm is not None and self._top_dir(vm[0]) == u_top) else 1
+                    named_b = 0 if self._is_named_code_block(v) else 1
+                    return (same_t, named_b, v)
+
                 if dir_norm in ("out", "both"):
-                    for v in self.get_out_edges(u):
-                        if v in tombstones or (allowed_bids is not None and v not in allowed_bids):
-                            continue
+                    out_cands = [
+                        v for v in self.get_out_edges(u)
+                        if v not in tombstones and (allowed_bids is None or v in allowed_bids)
+                    ]
+                    out_cands.sort(key=_nbr_rank)
+                    for v in out_cands:
                         if (u, v) not in edge_seen:
                             edge_seen.add((u, v))
                             traversed_edges.append((u, v))
@@ -1193,9 +1251,12 @@ class SymbolGraphIndex:
                             if len(discovered) >= max_n:
                                 break
                 if dir_norm in ("in", "both") and len(discovered) < max_n:
-                    for v in sorted(self.in_edges.get(u, ())):
-                        if v in tombstones or (allowed_bids is not None and v not in allowed_bids):
-                            continue
+                    in_cands = [
+                        v for v in self.in_edges.get(u, ())
+                        if v not in tombstones and (allowed_bids is None or v in allowed_bids)
+                    ]
+                    in_cands.sort(key=_nbr_rank)
+                    for v in in_cands:
                         if (v, u) not in edge_seen:
                             edge_seen.add((v, u))
                             traversed_edges.append((v, u))

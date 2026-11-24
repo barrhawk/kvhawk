@@ -517,6 +517,16 @@ def test_firewall_default_lockfiles_generated_globs_negation_and_secret_immutabi
         assert fw_default.should_skip(gen_p) == (True, "ignored"), f"Expected default skip for {gen_p}"
     assert fw_default.should_skip("src/app.py") == (False, "ok")
     assert fw_default.should_skip("web/static/app.js") == (False, "ok")
+    for ide_p in (
+        ".gemini/antigravity/mcp_config.json",
+        ".cursor/mcp.json",
+        ".claude/settings.json",
+        ".vscode/settings.json",
+        ".idea/workspace.xml",
+    ):
+        assert fw_default.should_skip(ide_p, is_dir=False) == (True, "ignored") or fw_default.should_skip(
+            ide_p.split("/")[0], is_dir=True
+        ) == (True, "ignored")
 
     # skip_generated=False disables default lockfile/generated filtering
     fw_no_gen = IgnoreFirewall(repo_root=repo, skip_generated=False)
