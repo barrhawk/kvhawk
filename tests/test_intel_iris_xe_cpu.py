@@ -165,6 +165,12 @@ def test_openvino_iris_xe_session_bucketing_and_graceful_fallback(tmp_path: Path
     assert emb.default_batch_size() == 64
     assert (tmp_path / "ov_cache").is_dir()
 
+    # On AVX-VNNI CPUs, `auto` keeps fast L3-resident ORT AVX-VNNI INT8 (bs=32) instead of OpenVINO GPU
+    with mock.patch("kvhawk.onnx_embedder.detect_intel_hardware", return_value=fake_hw):
+        emb_auto = OnnxInt8Embedder(model_id=str(model_dir), accelerator="auto")
+        assert not emb_auto._wants_openvino_gpu({"OpenVINOExecutionProvider", "CPUExecutionProvider"})
+        assert emb_auto.default_batch_size() == 32
+
     # Verify FP16 model was chosen for Iris Xe + static (B, L) bucket shapes (64, 32) and (8, 32)
     loaded_path, loaded_provs = captured_providers[0]
     assert loaded_path.endswith("model_fp16.onnx")
