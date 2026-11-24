@@ -256,57 +256,73 @@ ws.pop_layer("local-dotfiles")                  # exact LIFO rollback to omarchy
 
 ## Docker-Style `.kvimage` Containers & Unified CLI (`kvhawk`)
 
-Compile any repository or Obsidian/Markdown vault once into a SHA-256-verified `.kvimage` container (`~/.kvhawk/images/<name>/<tag>/`, or exported as a portable `.kvimg.tar.gz`) and mount it anywhere on CPU or GPU with **zero re-encoding** and **zero PyTorch/Transformers/Triton imports**:
+Compile any repository or Obsidian/Markdown vault once into a signed, SHA-256-verified `.kvimage` container (`~/.kvhawk/images/<name>/<tag>/`, or exported as a `.kvimg.tar.gz` / OCI v2 artifact), push/pull with content-addressed layer dedup, and mount it anywhere on CPU or GPU with **zero re-encoding**, **zero eager hydration**, and **zero PyTorch/Transformers/Triton imports**:
 
 ```bash
-# 1) Compile a repo or Obsidian vault into a signed .kvimage + portable archive
+# 1) Preflight & offline model pinning + signing key generation
+kvhawk doctor
+kvhawk model pull arctic-xs
+kvhawk keygen --out-dir ~/.kvhawk/keys
+
+# 2) Compile, sign, verify, push & pull a .kvimage across file:// or OCI v2 registries
 kvhawk build /path/to/repo -t myapp:v1 --dense-model arctic-xs -o myapp_v1.kvimg.tar.gz
+kvhawk sign myapp:v1 --key ~/.kvhawk/keys/signing_key.pem
+kvhawk verify-image myapp:v1 --require-signature --key ~/.kvhawk/keys/signing_key.pub
+kvhawk push myapp:v1 https://ghcr.io/myorg/kvhawk --token "$OCI_TOKEN"
+kvhawk pull myapp:v1 https://ghcr.io/myorg/kvhawk --require-signature --key ~/.kvhawk/keys/signing_key.pub
 
-# 2) Import, verify every internal SHA-256 blob, inspect, and search offline
-kvhawk import myapp_v1.kvimg.tar.gz
-kvhawk verify-image myapp:v1
-kvhawk search myapp:v1 "lockref atomic transition"
+# 3) Configure Claude / Cursor / Antigravity automatically & launch local UDS or remote HTTP daemon
+kvhawk init ~/.mcp.json --client claude --client cursor --client antigravity --write
+kvhawk daemon --unix-socket ~/.kvhawk/kvhawkd.sock --read-token "$KVHAWK_READ_TOKEN" --token "$KVHAWK_ADMIN_TOKEN" --json-logs
+kvhawk run myapp:v1 --mount stdlib=libc:head --profile agent --use-daemon
 
-# 3) Serve as a slim 3-tool MCP server or HTTP daemon with mounted image(s)
-kvhawk run myapp:v1 --mount stdlib=libc:head --profile agent
-kvhawk daemon --host 0.0.0.0 --port 8420 --mount-image myapp:v1 --token "$KVHAWK_API_TOKEN"
-
-# 4) Inspect AST graph blast radius (git diff -> callers + tests) & verify agent citations
+# 4) Offline search, AST graph traversal, diff blast-radius & deterministic citation verification
 kvhawk graph myapp:v1 --symbol lockref_get_not_zero --direction both
 kvhawk impact /path/to/repo --base HEAD~1
 kvhawk verify myapp:v1 --symbol lockref_get_not_zero --file include/linux/lockref.h
 ```
 
-CLI subcommands (`13`): `build`, `images`, `inspect`, `verify-image`, `export`, `import`, `rm`, `run`, `daemon`, `search`, `graph`, `impact`, `verify`.
+CLI subcommands (`20`): `build`, `images`, `inspect`, `verify-image`, `keygen`, `sign`, `push`, `pull`, `export`, `import`, `rm`, `run`, `daemon`, `search`, `graph`, `impact`, `verify`, `doctor`, `model`, `init`.
 
-### Live `linux-headers:6.12` Portable `.kvimage` Benchmark (`1,219` real kernel headers, CPU-only)
+### Live `linux-headers:6.12` Lazy Zero-Copy `.kvimage` Benchmark (`1,219` real kernel headers, CPU-only)
 
-- **Build & Export (`hybrid_cpu`, `all-MiniLM-L6-v2` INT8, AST + Symbol Graph):** `88.68 s` (`88,678.09 ms`) producing `1,219` files (`1,217` AST-parsed, `3,191` blocks, `31,288` symbols, `4,754` cross-file graph edges), **`14.30 MiB`** (`14,996,650 B`) raw image / **`3.93 MiB`** (`4,118,781 B`) compressed `.kvimg.tar.gz` (`content_sha256`: `7faab902f197...`, `0` PyTorch imports).
-- **Clean-Process Import, Verify & Zero-Reencode Mount:** `193.27 ms` verified `.kvimg.tar.gz` import + `803.08 ms` `mount_image(..., namespace="kernel")` with **`0` re-encoded files** and `171.38 MiB` `VmRSS`.
-- **Sub-Millisecond Deterministic Checks & Retrieval (`0` PyTorch imports):** Cold-ORT first `search()` `1,147.88 ms` returning `include/linux/file_ref.h`, `include/asm-generic/atomic.h`, and `include/linux/lockref.h` in top-3; `impact_analysis()` `0.18 ms`; `verify_citations()` `0.33 ms` outer (`0.299 ms` inner), verifying `lockref_get_not_zero` (`include/linux/lockref.h:1`) and flagging `hallucinated_sym_x` as `hallucinated`.
+- **Build & Export (`hybrid_cpu`, `all-MiniLM-L6-v2` INT8, AST + Binary CSR Graph):** `86.42 s` (`86,422.59 ms`) producing `1,219` files (`1,217` AST-parsed, `3,191` blocks, `31,288` symbols, `4,754` cross-file graph edges, binary `symbol_graph.bin`), **`15.47 MiB`** (`16,225,373 B`) raw image / **`4.24 MiB`** (`4,445,586 B`) compressed `.kvimg.tar.gz` (`content_sha256`: `cb7bdb33949e...`, `0` PyTorch imports).
+- **Zero-Copy Lazy `mount_image()` (`12.35x` faster verified, `100x` faster pre-verified, `3.91x` lower RSS):**
+  - `mount_image(..., verify=True)`: **`65.02 ms`** (`65.016 ms` inner / `65.05 ms` outer) at **`43.83 MiB` `VmRSS`** (down from eager `803.08 ms` / `171.38 MiB` prior baseline), **`0` re-encoded files**, **`0` eagerly hydrated `BlockMeta` objects**, and `symbol_graph.bin` load deferred (`pending_graphs=1`, `loaded_graphs=0`).
+  - `mount_image(..., verify=False)` (already-verified local image): **`7.97 ms`** (`7.971 ms` inner / `8.03 ms` outer) at **`45.23 MiB` `VmRSS`**.
+  - On-demand first `search()` (`1,196.0 ms` cold ORT load, `171.0 MiB` RSS) hydrates only the **`5` matched hit blocks** out of `3,191`, returning `include/linux/file_ref.h`, and `include/asm-generic/atomic.h` in top-3; `impact_analysis()` `0.12 ms`; `verify_citations()` `0.26 ms` outer (`0.238 ms` inner), verifying `lockref_get_not_zero` and flagging `hallucinated_sym_x` as `hallucinated` (`0` PyTorch imports).
+
+### Multi-Language Retrieval Offline Eval (`eval_prod_retrieval_cpu.py --offline`, 30 files across C/Py/TS/Rust/Markdown, 20 queries)
+
+| Arm | Recall@5 | MRR | p50 ms | p95 ms | Mount ms | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lexical` | `0.8500` | `0.8000` | `0.163` | `0.237` | `404.83` | `52.12` |
+| `lexical_ast_graph` | `0.9500` | `0.8225` | `0.189` | `0.388` | `359.58` | `63.93` |
+| `hybrid_cpu` | `0.9500` | `0.8375` | `0.440` | `0.614` | `222.03` | `63.14` |
+| `hybrid_cpu_ast_graph` | **`1.0000`** | **`0.8725`** | `0.577` | `12.084` | `319.57` | `63.23` |
 
 ---
 
-## MCP Server (`kvhawk-mcp`) & Remote GPU Daemon (`kvhawkd`)
+## MCP Server (`kvhawk-mcp`) & Hardened Daemon (`kvhawkd` / UDS)
 
-Plug KVHawk into **Antigravity, Claude Code, or Cursor** as a System-1 context backend in two topologies:
+Plug KVHawk into **Antigravity, Claude Code, or Cursor** as a System-1 context backend in three topologies:
 
 - **Slim Agent Profile (`--profile agent`, default):** Exposes only **3 context-lean tools** (`kvhawk_search`, `kvhawk_graph`, `kvhawk_status`) so frontier models never burn tokens parsing admin tool schemas. `kvhawk_search` automatically routes to CPU hybrid+graph or GPU 3-bit Pre-RoPE KV selection.
-- **Full / Admin Profile (`--profile full` or `--admin-tools`):** Exposes all **`19` tools**, adding `kvhawk_stats`, `kvhawk_index`, `kvhawk_locate`, `kvhawk_brief`, `kvhawk_select`, `kvhawk_symbol`, `kvhawk_impact`, `kvhawk_verify`, `kvhawk_patch`, `kvhawk_mount`, `kvhawk_mount_image`, `kvhawk_unmount`, `kvhawk_layers`, `kvhawk_layer_commit`, `kvhawk_layer_load`, `kvhawk_layer_pop`.
-- **Remote GPU Proxy Mode (`kvhawk-mcp --remote-url` → `kvhawkd`):** Thin stdio proxy forwarding `/v1/search`, `/v1/impact`, `/v1/verify`, `/v1/mount_image`, `/v1/locate`, `/v1/brief`, bounded 3-bit KV `/v1/select`, `/v1/patch`, `/v1/mount`, and `.kvlayer` stack endpoints over authenticated HTTP (`Bearer` token) to any CUDA GPU host.
+- **Full / Admin Profile (`--profile full` or `--admin-tools`):** Exposes all **`19` unique tools**, adding `kvhawk_stats`, `kvhawk_index`, `kvhawk_locate`, `kvhawk_brief`, `kvhawk_select`, `kvhawk_symbol`, `kvhawk_impact`, `kvhawk_verify`, `kvhawk_patch`, `kvhawk_mount`, `kvhawk_mount_image`, `kvhawk_unmount`, `kvhawk_layers`, `kvhawk_layer_commit`, `kvhawk_layer_load`, `kvhawk_layer_pop`.
+- **Shared Local Unix-Socket Daemon (`local_daemon.py`) & Remote Proxy (`kvhawkd`):** Multiple IDE/CLI clients attach over `AF_UNIX` (`~/.kvhawk/kvhawkd.sock`, `0600` perms, `UnixSocketKVHawkClient` + `ensure_local_daemon`) without spawning redundant watchers or ORT instances. Remote `kvhawkd` enforces strict `413 Payload Too Large` bounds (both `Content-Length` and chunked bodies), per-request timeouts, dual-tier RBAC (`--read-token` `403` on mutating endpoints vs admin `--token`), Prometheus + JSON `GET /metrics`, structured JSON logging (`--json-logs`), optional TLS (`--tls-cert` / `--tls-key`), and graceful `SIGTERM`/`SIGINT` shutdown.
 
 ```bash
-# 1) Start remote GPU daemon (on a CUDA box; omit --model/--mode for CPU lexical server)
-kvhawkd --host 0.0.0.0 --port 8420 --mode gpu --model google/gemma-4-e2b-it-qat-q4_0-unquantized --router checkpoints/stage2_v4_code_router_e2b.pt --repo /path/to/repo --token "$KVHAWK_API_TOKEN"
+# 1) Start remote GPU daemon (on a CUDA box; omit --model/--mode for CPU lexical/hybrid_cpu server)
+kvhawkd --host 0.0.0.0 --port 8420 --mode gpu --model google/gemma-4-e2b-it-qat-q4_0-unquantized --router checkpoints/stage2_v4_code_router_e2b.pt --repo /path/to/repo --read-token "$KVHAWK_READ_TOKEN" --token "$KVHAWK_API_TOKEN" --json-logs
 
-# 2) Run local MCP stdio server (slim 3-tool agent default; pass --admin-tools for mutating tools)
+# 2) Run local MCP stdio server (slim 3-tool agent default; pass --use-daemon to share ~/.kvhawk/kvhawkd.sock)
 kvhawk-mcp --repo /path/to/repo --mode auto
 
-# 3) Run thin MCP stdio proxy targeting remote kvhawkd
+# 3) Run thin MCP stdio proxy targeting remote kvhawkd or local Unix socket
 kvhawk-mcp --remote-url http://<gpu-host>:8420 --token "$KVHAWK_API_TOKEN"
 ```
 
-Drop into `mcpServers` config (`claude_desktop_config.json`, `.mcp.json`, or Antigravity MCP config):
+Drop into `mcpServers` config (`claude_desktop_config.json`, `.mcp.json`, or Antigravity MCP config) — or generate automatically with `kvhawk init`:
 
 ```json
 {
@@ -330,17 +346,18 @@ PYTHONPATH=src python benchmarks/eval_frontier_ab.py --frontier agy --n-tasks 12
 
 ---
 
-## Tier 0 Local Context OS (Zero-PyTorch CPU-First Runtime)
+## Production Storage, Graph, Security & Packaging (`0.3.0`)
 
-`kvhawk` runs a pure CPU-first local context engine (`mode="hybrid_cpu"`, `--persist`, `--watch`, `--git-layers`) with **zero `torch`, `transformers`, or `triton` imports** on the default local runtime path (`torch`/`transformers`/`triton` live in `[project.optional-dependencies] gpu`):
+`kvhawk` runs a pure CPU-first local context engine (`mode="hybrid_cpu"`, `--persist`, `--watch`, `--git-layers`) with **zero `torch`, `transformers`, or `triton` imports** on the default local runtime path (`torch`/`transformers`/`triton` live in `[project.optional-dependencies] gpu`; optional Ed25519 key support in `[project.optional-dependencies] crypto`):
 
-- **512-Token ONNX INT8 CPU Embedder (`onnx_embedder.py`, `tlb.py`):** Presets for `minilm` (`all-MiniLM-L6-v2`, 128 tok), `arctic-xs` (`Snowflake/snowflake-arctic-embed-xs`, 512 tok CLS), `arctic-s` (`Snowflake/snowflake-arctic-embed-s`, 512 tok CLS), and `bge-small` (`Xenova/bge-small-en-v1.5`, 512 tok), with Darwin Apple Silicon P-core affinity detection (`sysctl`), opt-in sequence-bucketed `CoreMLExecutionProvider` (`--use-coreml`), and zero-copy `NumpyTokenTLB` BM25 fusion.
-- **Future-Proof `.kvhawk/` Binary `mmap` Persistence (`mmap_store.py`):** Versioned 64-byte header (`model_id`, `vector_dim`, `quant_dtype`, `max_tokens` validated on load) + 144-byte aligned chunk records carrying AST/graph fields (`symbol_name`, `enclosing_scope`, `ast_kind`, `edge_ids`).
-- **Commit-SHA Pinned Git `.kvlayer` Stacking (`git_layers.py`):** Pins base `.kvlayer` to commit SHA (supporting `master`, `main`, detached `HEAD`, and `git pull --rebase`), keys `ContentBlobCache` (`.kvb`) strictly by `file_sha256` for `O(1)` reuse across branches/rebases, and supports background tombstone/delta compaction.
-- **Debounced `inotify` Watcher + `.git/index.lock` Guard (`watcher.py`):** 75 ms default debounce coalescing atomic editor write/rename sequences while pausing per-file re-encoding whenever `.git/index.lock` is active so branch checkouts trigger one clean `O(1)` layer swap.
-- **Dual `.gitignore` + Secret Firewall & Multi-Repo Namespaces (`firewall.py`):** Honors `.gitignore` + `.kvhawkignore` (including `!` negations), hard-blocks secret globs (`.env*`, `*.pem`, `*_token`, `id_rsa`, un-negatable by `!`), scans chunks inline (`sk-`, `ghp_`, `github_pat_`, `AKIA`, `AIza`, `PRIVATE KEY`, etc.) with `block`/`redact` policy prior to index/disk write, and isolates mounted repos and `.kvimage` containers (`mount_repo` / `mount_image(..., namespace=...)`).
-- **Universal AST + Markdown/Obsidian Chunking & Symbol Graph (`ast_chunker.py`, `symbol_graph.py`):** Multi-language Tree-sitter AST parsing (`c`, `cpp`, `python`, `javascript`, `typescript`, `tsx`, `rust`, `go`, `java`) plus hierarchical Markdown/Obsidian section chunking (`#`..`######` ATX headings + `[link](path.md)` / `[[WikiLinks]]`), resolving cross-file edges via `kvhawk_symbol`, `kvhawk_graph`, and `impact_analysis`.
-- **Finite-State Token-Level `JsonSelectorGrammar` (`json_grammar.py`):** Compiles vocabulary-masked `-1e9` logit constraints directly inside `triton_turboquant_attn.py` (`generate_from_cache_triton(..., logits_processor=...)`) so `kvhawk_select` emits guaranteed-valid bounded JSON index lists (`{"i":[...]}`) with zero prose leakage.
+- **512-Token ONNX INT8 CPU Embedder (`onnx_embedder.py`, `ann_index.py`, `tlb.py`):** Presets for `minilm` (`all-MiniLM-L6-v2`, 128 tok), `arctic-xs` (`Snowflake/snowflake-arctic-embed-xs`, 512 tok CLS), `arctic-s` (`Snowflake/snowflake-arctic-embed-s`, 512 tok CLS), and `bge-small` (`Xenova/bge-small-en-v1.5`, 512 tok), with Darwin Apple Silicon P-core affinity detection (`sysctl`), opt-in sequence-bucketed `CoreMLExecutionProvider` (`--use-coreml`), `IvfInt8Index` (`KVHKIVF1`, deterministic k-means++ IVF above 4,096 blocks, exact INT8 cosine below), and `MultiMmapTLB` BM25 fusion across mounted `.kvimage` namespaces.
+- **Lazy Zero-Copy `mmap`, `CacheFileLock` & Binary CSR Graph (`mmap_store.py`, `symbol_graph.py`):** Versioned 64-byte header + 144-byte aligned chunk records, `.kvhawk.lock` cross-process advisory file locking (`fcntl.flock` / `msvcrt.locking`) + `safe_replace`, lazy per-hit `BlockMeta` hydration across multi-image mounts (`attach_mount_mmap`), and zero-JSON binary CSR `symbol_graph.bin` (`KVHKSG01`) with lazy `attach_mounted_graph`.
+- **Reentrant Readers/Writer Concurrency (`workspace.py`):** `_ReentrantRWLock` allows concurrent multi-thread read queries (`locate`, `search`, `find_symbol`, `graph_neighbors`, `impact_analysis`, `verify_citations`) alongside exclusive write mutations (`index_repo`, `patch_file`, `mount_image`, `.kvlayer` swaps) without deadlocks.
+- **Commit-SHA Pinned Git `.kvlayer` Stacking (`git_layers.py`) & Debounced Watcher (`watcher.py`):** Pins base `.kvlayer` to commit SHA (`master`, `main`, detached `HEAD`, `git pull --rebase`), keys `ContentBlobCache` (`.kvb`) by `file_sha256` for `O(1)` reuse, coalesces atomic saves (75 ms debounce), and pauses during `.git/index.lock`.
+- **Dual `.gitignore` + Lockfile/Generated Bloat Filter + Secret Firewall (`firewall.py`):** Honors `.gitignore` + `.kvhawkignore` (`!` negations), skips lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `composer.lock`, `Gemfile.lock`) & minified bundles (`*.min.js`, `*.min.css`, `*.map`, `*.bundle.js`) by default unless `!`-negated, hard-blocks secret globs (`.env*`, `*.pem`, `*_token`, `id_rsa`, un-negatable by `!`), and scans chunks inline (`block`/`redact`).
+- **Universal AST + Markdown/Obsidian Chunking & Signing/OCI Distribution (`ast_chunker.py`, `images.py`, `ops.py`):** Multi-language Tree-sitter AST parsing (`c`, `cpp`, `python`, `javascript`, `typescript`, `tsx`, `rust`, `go`, `java`) + ATX Markdown/Obsidian headings and `[[WikiLinks]]`; Ed25519/HMAC `.kvimage` signing; OCI Distribution v2 (`HEAD` blob dedup + `POST`/`PUT`/`GET`) and `file://` registries.
+- **Process-Wide Cached Token-Level `JsonSelectorGrammar` (`json_grammar.py`):** Weakref-evicted process-wide vocabulary piece cache eliminates repeated 262K-token scans across `generate_from_cache_triton(..., logits_processor=...)` calls inside `select_blocks()`.
+- **CI Matrix & Non-Root CPU Container ([`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`Dockerfile`](Dockerfile)):** Multi-OS test matrix (`ubuntu-latest`, `macos-14`, `windows-latest` × Python `3.11`/`3.12`), frozen `sha256sum -c` verification, wheel build + zero-PyTorch import smoke check, credential leak check, and slim non-root `python:3.12-slim` `kvhawkd` container.
 
 Measured on Intel Core i7-6820HQ (4 physical cores / 8 HT, AVX2) across `1,219` real Linux kernel headers:
 
@@ -349,7 +366,7 @@ Measured on Intel Core i7-6820HQ (4 physical cores / 8 HT, AVX2) across `1,219` 
 | Cold ONNX INT8 index (`quint8_avx2`, 4 threads) | **64.984 s** / **79.7 s** | Down from `85.6 s` old PyTorch FP32 baseline (`649.36` / `686.82 MiB` peak RSS) |
 | AST coverage & graph scale | **1,217 / 1,219 files** (`3,191` blocks) | **`31,288` symbols**, **`4,754` cross-file edges** persisted in `.kvhawk/` |
 | Warm `mmap` cold-process restart | **21.462 ms** / **23.113 ms** | `0` re-encoded clean files (`25.722` / `27.894 ms` total init) |
-| Resident memory (`VmRSS`) on mmap reload | **37.11 MiB** / **39.76 MiB** | `67.85 MiB` after lazy graph hydration (`27.27 MiB` AST+graph cache on disk); `141.42 MiB` post-ORT query |
+| Resident memory (`VmRSS`) on mmap reload | **37.11 MiB** / **39.76 MiB** | `67.85 MiB` after lazy graph hydration; `141.42 MiB` post-ORT query |
 | Query, symbol lookup & graph traversal | **15.411 ms** hybrid / **14.924 ms** `find_symbol` / **14.431 ms** `graph_neighbors` | `0.806 ms` blob-hit `patch_file()`; `14.633 ms` single-chunk ONNX INT8 encode |
 | Runtime `sys.modules` guard | **0 PyTorch imports** | Verified clean subprocess check (`torch`, `transformers`, `triton` absent) |
 
@@ -362,7 +379,7 @@ kvhawk run /path/to/repo --mode hybrid_cpu
 
 ## Quickstart & Verification
 
-Run the self-contained CPU quickstart (`TRITON_INTERPRET=1`, no GPU or model download required), verify all SHA-256 digests, and run the full CPU test suite:
+Run the self-contained CPU quickstart (`TRITON_INTERPRET=1`, no GPU or model download required), verify all SHA-256 digests, and run the full CPU test suite (`47` tests across `11` CPU suites):
 
 ```bash
 TRITON_INTERPRET=1 PYTHONPATH=src python examples/quickstart_kvrepo.py
@@ -373,18 +390,19 @@ TRITON_INTERPRET=1 pytest -v
 
 ### Repository Map
 
-- [`src/kvhawk/`](src/kvhawk/): Core engine & Triton kernels (`gemma4_1m_yarn_delta_pt.py`, `gemma4_turboquant_paging_pt.py`, `triton_turboquant_attn.py`, `hawk1b_engine.py`, `stage2_nope_kv_router.py`, `stage25_flat_nvme_kv.py`), plus Docker-of-AI-Memory runtime modules (`cli.py`, `images.py`, `json_grammar.py`, `workspace.py`, `ast_chunker.py`, `symbol_graph.py`, `mmap_store.py`, `onnx_embedder.py`, `tlb.py`, `git_layers.py`, `watcher.py`, `firewall.py`, `layers.py`, `server.py`, `mcp_server.py`). Original engine filenames are kept intentionally frozen so all published SHA-256 digests remain verifiable byte-for-byte.
+- [`src/kvhawk/`](src/kvhawk/): Core engine & Triton kernels (`gemma4_1m_yarn_delta_pt.py`, `gemma4_turboquant_paging_pt.py`, `triton_turboquant_attn.py`, `hawk1b_engine.py`, `stage2_nope_kv_router.py`, `stage25_flat_nvme_kv.py`), plus Docker-of-AI-Memory runtime modules (`cli.py`, `images.py`, `ops.py`, `local_daemon.py`, `ann_index.py`, `json_grammar.py`, `workspace.py`, `ast_chunker.py`, `symbol_graph.py`, `mmap_store.py`, `onnx_embedder.py`, `tlb.py`, `git_layers.py`, `watcher.py`, `firewall.py`, `layers.py`, `server.py`, `mcp_server.py`). Original engine filenames are kept intentionally frozen so all published SHA-256 digests remain verifiable byte-for-byte.
 - [`examples/`](examples/): Runnable end-to-end CPU quickstart ([`quickstart_kvrepo.py`](examples/quickstart_kvrepo.py)).
-- [`benchmarks/`](benchmarks/): Stage-1 (`1M`), Stage-2/2.5 (`10M`/`100M`/`200M`/Linux `v6.12`), v0.2 code-contrastive Router v4 + NVMe `2K–64K` TTFT crossover workers, scale-to-zero Modal daemon (`serve_kvhawkd_modal.py`), and 4-arm frontier A/B evaluator (`eval_frontier_ab.py`).
-- [`tests/`](tests/): CPU parity, 3-bit packing, IVF router, flat `os.pread`, Linux blind holdout, `DynamicKVRepoOverlay`, v0.2 disjoint split, `kvhawkd`/`kvhawk-mcp`, stacked `.kvlayer`, Tier 0 (`test_tier0_cpu.py`), Item 5 AST/symbol graph (`test_ast_symbol_graph_cpu.py`), Docker-of-AI-Memory (`test_docker_memory_cpu.py`), and frontier A/B harness tests (`TRITON_INTERPRET=1`).
+- [`benchmarks/`](benchmarks/): Stage-1 (`1M`), Stage-2/2.5 (`10M`/`100M`/`200M`/Linux `v6.12`), v0.2 code-contrastive Router v4 + NVMe `2K–64K` TTFT crossover workers, scale-to-zero Modal daemon (`serve_kvhawkd_modal.py`), 4-arm frontier A/B evaluator (`eval_frontier_ab.py`), and multi-language CPU retrieval evaluator (`eval_prod_retrieval_cpu.py`).
+- [`tests/`](tests/): CPU parity, 3-bit packing, IVF router, flat `os.pread`, Linux blind holdout, `DynamicKVRepoOverlay`, v0.2 disjoint split, `kvhawkd`/`kvhawk-mcp`, stacked `.kvlayer`, Tier 0 (`test_tier0_cpu.py`), AST/symbol graph (`test_ast_symbol_graph_cpu.py`), Docker-of-AI-Memory (`test_docker_memory_cpu.py`), frontier A/B (`test_frontier_ab_and_modal_cpu.py`), and production hardening (`test_prod_storage_cpu.py`, `test_prod_daemon_security_cpu.py`, `test_prod_registry_ops_cpu.py`, `test_prod_packaging_eval_cpu.py`, `test_prod_integration_cpu.py`).
 - [`results/`](results/): All raw Stage-1, Stage-2.5, and v0.2 JSON/JSONL/txt traces + ablations + `SHA256SUMS.txt` & `SHA256SUMS_v02.txt`.
 - [`checkpoints/`](checkpoints/): Frozen Router v3 prose/general checkpoint (`stage2_v3_router_e2b.pt`) and Router v4 Linux C/code checkpoint (`stage2_v4_code_router_e2b.pt`).
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore): Multi-OS CI matrix (`ubuntu-latest`, `macos-14`, `windows-latest`), checksum gate, wheel smoke test, and non-root CPU daemon container.
 
 ---
 
 ## Roadmap
 
-1. **Multi-language AST + Graph Evaluation & Code-Aware 512+ Token Benchmark:** Measure Pass@1 uplift across real multi-hop repositories using the `arctic-xs`/`arctic-s`/`bge-small` 512-token ONNX INT8 encoders and Obsidian vaults.
-2. **Upper-layer (`L15..L34`) Paged-KV LoRA adapter + `k_nope`-only Router Training:** Train upper layers directly over stitched 3-bit Pre-RoPE KV blocks under `JsonSelectorGrammar`, and allow router upgrades without re-encoding `L0..L14`.
-3. **Apple Silicon MLX/Metal 3-bit KV kernel + Registry Push/Pull:** Port the fused 3-bit Pre-RoPE KV pager natively to unified memory via `mx.fast.metal_kernel` and add OCI-style remote registry `kvhawk push` / `kvhawk pull`.
-4. **Shipped:** Tier 0 (`mmap` persistence, ONNX INT8 zero-PyTorch engine, git `.kvlayer`, debounced watcher, firewall), Item 5 (Tree-sitter AST + `SymbolGraphIndex`), and Docker-of-AI-Memory upgrade (portable SHA-256 `.kvimage` registry, unified `kvhawk` CLI, slim 3-tool MCP default, Markdown/Obsidian chunking, 512-tok ONNX presets, `impact_analysis`, `verify_citations`, and token-level `JsonSelectorGrammar`).
+1. **Full 512+ Token ONNX Quality Sweep:** Run `benchmarks/eval_prod_retrieval_cpu.py --onnx-preset arctic-xs|arctic-s|bge-small` on large multi-language repos and live Obsidian vaults to measure Recall@5 / MRR uplift over `all-MiniLM-L6-v2`.
+2. **Upper-layer (`L15..L34`) Paged-KV LoRA + Live CUDA `JsonSelectorGrammar` Benchmark:** Train upper layers directly over stitched 3-bit Pre-RoPE KV blocks and verify CUDA latency under the cached `JsonSelectorGrammar`.
+3. **Apple Silicon MLX/Metal 3-bit KV Kernel:** Port the fused 3-bit Pre-RoPE KV pager natively to unified memory via `mx.fast.metal_kernel` alongside live macOS `FSEvents` / `CoreMLExecutionProvider` hardware runs.
+4. **Shipped (`0.3.0`):** Lazy zero-copy multi-mount `.kvimage` (`mount_image` `65.02 ms` verified / `7.97 ms` pre-verified, `43.83 MiB` RSS), `_ReentrantRWLock`, UDS `local_daemon.py`, `kvhawkd` `413`/RBAC/`/metrics`/TLS/JSON logs, Ed25519/HMAC image signing, OCI v2/`file://` `push`/`pull` dedup, `IvfInt8Index`, binary CSR `symbol_graph.bin`, `CacheFileLock`, process-wide `JsonSelectorGrammar` vocab cache, lockfile/minified ignores, `doctor`/`model pull`/`init`, multi-OS CI matrix, and non-root CPU `Dockerfile`.

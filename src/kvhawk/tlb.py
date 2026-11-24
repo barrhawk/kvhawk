@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
@@ -132,6 +133,54 @@ class NumpyTokenTLB:
                     scores[self.postings[s:e]] += self.idf[tid]
         return scores, (time.perf_counter() - t0) * 1000.0
 
+    def score_query_bids(
+        self,
+        query_toks: Iterable[int],
+        bid_offset: int = 0,
+        tombstones: set[int] | None = None,
+        allowed_bids: set[int] | None = None,
+        top_k: int = 32,
+    ) -> list[tuple[int, float]]:
+        """Score blocks and return sorted `[(global_bid, score), ...]` honoring offset, tombstones, and allowlist."""
+        k = int(top_k)
+        if self.n_blocks <= 0 or k <= 0:
+            return []
+        if allowed_bids is not None and len(allowed_bids) == 0:
+            return []
+
+        scores = np.zeros(self.n_blocks, dtype=np.float32)
+        for tid in {int(x) for x in query_toks}:
+            if 0 <= tid < self.vocab_size:
+                s = int(self.offsets[tid])
+                e = int(self.offsets[tid + 1])
+                if e > s:
+                    scores[self.postings[s:e]] += self.idf[tid]
+
+        nz = np.flatnonzero(scores > 0.0)
+        if nz.size == 0:
+            return []
+
+        off = int(bid_offset)
+        if tombstones is None and allowed_bids is None:
+            if nz.size > k:
+                part = np.argpartition(-scores[nz], k - 1)[:k]
+                nz = nz[part]
+            hits = [(int(b) + off, float(scores[b])) for b in nz.tolist()]
+            hits.sort(key=lambda x: (-x[1], x[0]))
+            return hits[:k]
+
+        tomb = tombstones or set()
+        hits_filtered: list[tuple[int, float]] = []
+        for local_b, sc in zip(nz.tolist(), scores[nz].tolist()):
+            g_bid = int(local_b) + off
+            if g_bid in tomb:
+                continue
+            if allowed_bids is not None and g_bid not in allowed_bids:
+                continue
+            hits_filtered.append((g_bid, float(sc)))
+        hits_filtered.sort(key=lambda x: (-x[1], x[0]))
+        return hits_filtered[:k]
+
     def close(self):
         """Release any open memmap file descriptors cleanly."""
         for mm in self._mmaps:
@@ -145,3 +194,87 @@ class NumpyTokenTLB:
         self.idf = np.zeros((0,), dtype=np.float32)
         self.offsets = np.zeros((1,), dtype=np.int64)
         self.postings = np.zeros((0,), dtype=np.int32)
+
+
+class MultiMmapTLB:
+    """Routes sparse BM25/IDF queries across multiple mounted zero-copy `NumpyTokenTLB` snapshots."""
+
+    def __init__(self):
+        self._mounts: dict[str, tuple[NumpyTokenTLB, int, str]] = {}
+
+    def __len__(self) -> int:
+        return len(self._mounts)
+
+    def mount_names(self) -> list[str]:
+        return list(self._mounts.keys())
+
+    def attach(
+        self,
+        mount_name: str,
+        tlb: NumpyTokenTLB,
+        bid_offset: int,
+        namespace: str = "default",
+    ) -> None:
+        """Attach a `NumpyTokenTLB` mount at `bid_offset` under `namespace`."""
+        name = str(mount_name)
+        prev = self._mounts.get(name)
+        if prev is not None and prev[0] is not tlb:
+            prev[0].close()
+        self._mounts[name] = (tlb, int(bid_offset), str(namespace or "default"))
+
+    def detach(self, mount_name: str) -> bool:
+        """Detach and close the named TLB mount."""
+        item = self._mounts.pop(str(mount_name), None)
+        if item is None:
+            return False
+        tlb, _off, _ns = item
+        tlb.close()
+        return True
+
+    def score(
+        self,
+        query_toks: Iterable[int],
+        tombstones: set[int] | None = None,
+        allowed_bids: set[int] | None = None,
+        namespaces: Iterable[str] | None = None,
+        namespace: str | None = None,
+        top_k: int = 32,
+    ) -> list[tuple[int, float]]:
+        """Score across active mounted TLBs and merge top-k `(global_bid, score)` pairs."""
+        k = int(top_k)
+        if k <= 0 or not self._mounts:
+            return []
+        if allowed_bids is not None and len(allowed_bids) == 0:
+            return []
+
+        ns_filter: set[str] | None = None
+        if namespaces is not None:
+            ns_filter = {str(x) for x in namespaces}
+        if namespace is not None:
+            ns_one = {str(namespace)}
+            ns_filter = ns_one if ns_filter is None else (ns_filter & ns_one)
+        if ns_filter is not None and len(ns_filter) == 0:
+            return []
+
+        tok_list = list(query_toks)
+        merged: list[tuple[int, float]] = []
+        for tlb, bid_offset, ns in self._mounts.values():
+            if ns_filter is not None and ns not in ns_filter:
+                continue
+            merged.extend(
+                tlb.score_query_bids(
+                    tok_list,
+                    bid_offset=bid_offset,
+                    tombstones=tombstones,
+                    allowed_bids=allowed_bids,
+                    top_k=k,
+                )
+            )
+        merged.sort(key=lambda x: (-x[1], x[0]))
+        return merged[:k]
+
+    def close(self) -> None:
+        """Close all mounted `NumpyTokenTLB` instances and clear mounts."""
+        for tlb, _off, _ns in list(self._mounts.values()):
+            tlb.close()
+        self._mounts.clear()

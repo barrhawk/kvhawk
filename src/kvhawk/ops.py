@@ -1,0 +1,361 @@
+"""Production operational utilities: `run_doctor`, `pull_onnx_model`, and `init_mcp_config` (zero PyTorch)."""
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import json
+import os
+import platform
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any, Iterable
+
+from .images import KVImageStore, _atomic_write_bytes, _sha256_file
+from .onnx_embedder import (
+    ONNX_MODEL_PRESETS,
+    _physical_cpu_cores,
+    _select_onnx_candidates,
+    resolve_onnx_model_spec,
+)
+
+MCP_CLIENT_RELATIVE_PATHS: dict[str, str] = {
+    "claude": ".mcp.json",
+    "claude_code": ".mcp.json",
+    "claude_desktop": "claude_desktop_config.json",
+    "cursor": ".cursor/mcp.json",
+    "antigravity": ".gemini/antigravity/mcp_config.json",
+}
+
+
+def _check_uds_daemon(socket_path: str | Path | None = None) -> dict[str, Any]:
+    """Check UDS daemon health via `UnixSocketKVHawkClient` when `local_daemon.py` is available."""
+    sock_str = str(socket_path) if socket_path is not None else None
+    has_mod = "kvhawk.local_daemon" in sys.modules or importlib.util.find_spec("kvhawk.local_daemon") is not None
+    if not has_mod:
+        return {
+            "available": False,
+            "healthy": False,
+            "socket_path": sock_str,
+            "reason": "local_daemon_not_present",
+        }
+    try:
+        mod = importlib.import_module("kvhawk.local_daemon")
+        client_cls = getattr(mod, "UnixSocketKVHawkClient", None)
+        if client_cls is None:
+            return {
+                "available": False,
+                "healthy": False,
+                "socket_path": sock_str,
+                "reason": "UnixSocketKVHawkClient_missing",
+            }
+        client = client_cls(sock_str) if sock_str is not None else client_cls()
+        payload: Any = None
+        for meth_name in ("health", "ping", "stats"):
+            meth = getattr(client, meth_name, None)
+            if callable(meth):
+                payload = meth()
+                break
+        if isinstance(payload, dict):
+            healthy = bool(payload.get("ok", payload.get("healthy", True)))
+        else:
+            healthy = bool(payload) if payload is not None else True
+        return {
+            "available": True,
+            "healthy": healthy,
+            "socket_path": str(getattr(client, "socket_path", sock_str or "")),
+            "details": payload,
+        }
+    except Exception as exc:
+        return {
+            "available": True,
+            "healthy": False,
+            "socket_path": sock_str,
+            "error": str(exc),
+        }
+
+
+def run_doctor(
+    store_dir: str | Path | None = None,
+    socket_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Inspect host CPU/ONNX/Tree-sitter/KVImage/UDS health without importing torch, triton, or transformers."""
+    ort_spec = importlib.util.find_spec("onnxruntime")
+    ort_available = ort_spec is not None
+    ort_version: str | None = None
+    ort_providers: list[str] = []
+    if ort_available:
+        try:
+            import onnxruntime as ort
+
+            ort_version = str(getattr(ort, "__version__", "unknown"))
+            ort_providers = list(ort.get_available_providers())
+        except Exception:
+            ort_available = False
+
+    ts_available = importlib.util.find_spec("tree_sitter") is not None
+    tslp_available = importlib.util.find_spec("tree_sitter_language_pack") is not None
+    ts_lang_count = 0
+    ts_manifest_count = 0
+    if tslp_available:
+        try:
+            import tree_sitter_language_pack as tslp
+
+            lc = getattr(tslp, "language_count", None)
+            if callable(lc):
+                ts_lang_count = int(lc())
+            else:
+                avail = getattr(tslp, "available_languages", None)
+                if callable(avail):
+                    ts_lang_count = len(avail())
+            man_fn = getattr(tslp, "manifest_languages", None)
+            if callable(man_fn):
+                ts_manifest_count = len(man_fn())
+        except Exception:
+            pass
+
+    store = KVImageStore(store_dir)
+    images = store.list_images()
+
+    torch_spec = importlib.util.find_spec("torch")
+    triton_spec = importlib.util.find_spec("triton")
+    transformers_spec = importlib.util.find_spec("transformers")
+    crypto_spec = importlib.util.find_spec("cryptography")
+    tokenizers_spec = importlib.util.find_spec("tokenizers")
+    hf_hub_spec = importlib.util.find_spec("huggingface_hub")
+
+    daemon_info = _check_uds_daemon(socket_path)
+    phys_cores = _physical_cpu_cores()
+
+    ok = (
+        sys.version_info >= (3, 11)
+        and ort_available
+        and ts_available
+        and tslp_available
+        and ts_lang_count > 0
+    )
+
+    return {
+        "ok": bool(ok),
+        "python": {
+            "version": platform.python_version(),
+            "implementation": platform.python_implementation(),
+            "executable": sys.executable,
+        },
+        "platform": {
+            "system": platform.system(),
+            "release": platform.release(),
+            "machine": platform.machine(),
+            "physical_cpu_cores": int(phys_cores),
+            "logical_cpu_cores": int(os.cpu_count() or phys_cores),
+        },
+        "onnxruntime": {
+            "available": ort_available,
+            "version": ort_version,
+            "providers": ort_providers,
+        },
+        "tree_sitter": {
+            "available": ts_available,
+            "language_pack_available": tslp_available,
+            "language_count": ts_lang_count,
+            "manifest_language_count": ts_manifest_count,
+        },
+        "dependencies": {
+            "tokenizers": tokenizers_spec is not None,
+            "huggingface_hub": hf_hub_spec is not None,
+            "cryptography": crypto_spec is not None,
+        },
+        "image_store": {
+            "store_dir": str(store.root),
+            "kvimage_count": len(images),
+        },
+        "uds_daemon": daemon_info,
+        "optional_gpu": {
+            "torch_available": torch_spec is not None,
+            "triton_available": triton_spec is not None,
+            "transformers_available": transformers_spec is not None,
+            "torch_imported": "torch" in sys.modules,
+            "triton_imported": "triton" in sys.modules,
+            "transformers_imported": "transformers" in sys.modules,
+        },
+    }
+
+
+def pull_onnx_model(
+    preset_or_id: str,
+    cache_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """Resolve an ONNX preset/repo/local path, fetch weights + tokenizer, and write a SHA-256 pin receipt."""
+    raw_spec = str(preset_or_id or "").strip()
+    if not raw_spec:
+        raise ValueError("preset_or_id cannot be empty.")
+    preset_key = raw_spec.lower()
+    preset_name = preset_key if preset_key in ONNX_MODEL_PRESETS else None
+    model_id, max_tokens = resolve_onnx_model_spec(raw_spec, None)
+
+    out_cache = (
+        Path(cache_dir).resolve()
+        if cache_dir is not None
+        else Path(os.environ.get("KVHAWK_ONNX_CACHE", str(Path.home() / ".cache" / "kvhawk_onnx_int8"))).resolve()
+    )
+    out_cache.mkdir(parents=True, exist_ok=True)
+
+    local_dir = Path(model_id)
+    onnx_path: Path | None = None
+    tok_path: Path | None = None
+    cfg_path: Path | None = None
+    selected_name = ""
+
+    if local_dir.is_dir():
+        source = "local"
+        if (local_dir / "tokenizer.json").is_file():
+            tok_path = (local_dir / "tokenizer.json").resolve()
+        if (local_dir / "config.json").is_file():
+            cfg_path = (local_dir / "config.json").resolve()
+        for cand in _select_onnx_candidates():
+            cand_p = local_dir / cand
+            if cand_p.is_file():
+                onnx_path = cand_p.resolve()
+                selected_name = cand
+                break
+        if onnx_path is None:
+            for pattern in ("*.onnx", "onnx/*.onnx"):
+                matches = sorted(local_dir.glob(pattern))
+                if matches:
+                    onnx_path = matches[0].resolve()
+                    selected_name = str(matches[0].relative_to(local_dir))
+                    break
+    else:
+        source = "huggingface_hub"
+        from huggingface_hub import hf_hub_download
+
+        tok_dl = hf_hub_download(repo_id=model_id, filename="tokenizer.json", cache_dir=str(out_cache))
+        tok_path = Path(tok_dl).resolve()
+        try:
+            cfg_dl = hf_hub_download(repo_id=model_id, filename="config.json", cache_dir=str(out_cache))
+            cfg_path = Path(cfg_dl).resolve()
+        except Exception:
+            cfg_path = None
+        for cand in _select_onnx_candidates():
+            try:
+                onnx_dl = hf_hub_download(repo_id=model_id, filename=cand, cache_dir=str(out_cache))
+                onnx_path = Path(onnx_dl).resolve()
+                selected_name = cand
+                break
+            except Exception:
+                continue
+
+    if tok_path is None or not tok_path.is_file():
+        raise FileNotFoundError(f"Could not resolve tokenizer.json for ONNX model {model_id!r}.")
+    if onnx_path is None or not onnx_path.is_file():
+        raise FileNotFoundError(f"Could not resolve ONNX model weights for {model_id!r}.")
+
+    onnx_sha = _sha256_file(onnx_path)
+    tok_sha = _sha256_file(tok_path)
+    cfg_sha = _sha256_file(cfg_path) if (cfg_path is not None and cfg_path.is_file()) else None
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", preset_name or model_id).strip("_") or "onnx_model"
+    receipt_path = out_cache / f"{safe_name}.pin.json"
+    receipt: dict[str, Any] = {
+        "schema": "kvhawk.onnx_pin/v1",
+        "preset": preset_name,
+        "model_id": model_id,
+        "max_tokens": int(max_tokens),
+        "source": source,
+        "selected_onnx": selected_name,
+        "onnx_path": str(onnx_path),
+        "onnx_sha256": onnx_sha,
+        "onnx_bytes": int(onnx_path.stat().st_size),
+        "tokenizer_path": str(tok_path),
+        "tokenizer_sha256": tok_sha,
+        "tokenizer_bytes": int(tok_path.stat().st_size),
+        "config_path": str(cfg_path) if (cfg_path is not None and cfg_path.is_file()) else None,
+        "config_sha256": cfg_sha,
+        "pinned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "receipt_path": str(receipt_path),
+    }
+    _atomic_write_bytes(receipt_path, (json.dumps(receipt, indent=2) + "\n").encode("utf-8"))
+    return receipt
+
+
+def _merge_mcp_config_file(cfg_path: Path, entry: dict[str, Any], write: bool) -> dict[str, Any]:
+    existed = cfg_path.is_file()
+    if existed:
+        raw_txt = cfg_path.read_text(encoding="utf-8").strip()
+        if raw_txt:
+            parsed = json.loads(raw_txt)
+            if not isinstance(parsed, dict):
+                raise ValueError(f"Existing MCP config {cfg_path} must be a JSON object.")
+            merged = dict(parsed)
+        else:
+            merged = {}
+    else:
+        merged = {}
+
+    existing_servers = merged.get("mcpServers")
+    if existing_servers is None:
+        servers_dict: dict[str, Any] = {}
+    elif isinstance(existing_servers, dict):
+        servers_dict = dict(existing_servers)
+    else:
+        raise ValueError(f"Existing 'mcpServers' in {cfg_path} must be a JSON object.")
+
+    preserved = [k for k in servers_dict.keys() if k != "kvhawk"]
+    servers_dict["kvhawk"] = dict(entry)
+    merged["mcpServers"] = servers_dict
+
+    if write:
+        _atomic_write_bytes(cfg_path, (json.dumps(merged, indent=2) + "\n").encode("utf-8"))
+
+    return {
+        "path": str(cfg_path),
+        "written": bool(write),
+        "existed": existed,
+        "preserved_servers": preserved,
+        "config": merged,
+    }
+
+
+def init_mcp_config(
+    target: str | Path,
+    clients: Iterable[str] = ("claude", "cursor", "antigravity"),
+    project_dir: str | Path = ".",
+    mode: str = "hybrid_cpu",
+    write: bool = False,
+) -> dict[str, Any]:
+    """Build slim 3-tool `kvhawk run ... --profile agent` MCP configs and merge atomically."""
+    client_list = (clients,) if isinstance(clients, str) else tuple(clients)
+    if not client_list:
+        raise ValueError("clients cannot be empty.")
+
+    entry: dict[str, Any] = {
+        "command": "kvhawk",
+        "args": ["run", str(project_dir), "--mode", str(mode), "--profile", "agent"],
+    }
+
+    target_p = Path(target).resolve()
+    is_single_json = target_p.suffix.lower() == ".json" or (target_p.exists() and target_p.is_file())
+
+    configs: dict[str, dict[str, Any]] = {}
+    if is_single_json:
+        key = client_list[0] if len(client_list) == 1 else "+".join(client_list)
+        configs[key] = _merge_mcp_config_file(target_p, entry, write=bool(write))
+    else:
+        for raw_client in client_list:
+            cname = str(raw_client).strip().lower()
+            rel = MCP_CLIENT_RELATIVE_PATHS.get(cname)
+            if rel is None:
+                raise ValueError(
+                    f"Unsupported MCP client {raw_client!r}; expected one of {sorted(MCP_CLIENT_RELATIVE_PATHS)}."
+                )
+            cfg_p = (target_p / rel).resolve()
+            configs[cname] = _merge_mcp_config_file(cfg_p, entry, write=bool(write))
+
+    return {
+        "entry": entry,
+        "project_dir": str(project_dir),
+        "mode": str(mode),
+        "write": bool(write),
+        "configs": configs,
+    }

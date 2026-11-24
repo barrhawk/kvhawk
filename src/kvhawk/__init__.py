@@ -11,17 +11,21 @@ _PKG_DIR = str(Path(__file__).resolve().parent)
 if _PKG_DIR not in sys.path:
     sys.path.insert(0, _PKG_DIR)
 
+from .ann_index import IvfInt8Index
 from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast
 from .firewall import IgnoreFirewall, InlineSecretScanner
-from .images import KVIMAGE_SCHEMA, KVImageStore
+from .images import KVIMAGE_SCHEMA, KVImageStore, OCIRegistryClient, generate_signing_key
 from .json_grammar import JsonSelectorGrammar
 from .layers import KVLAYER_SCHEMA, LayerRecord
+from .local_daemon import UnixSocketKVHawkClient, ensure_local_daemon
+from .mmap_store import CacheFileLock, safe_replace
 from .onnx_embedder import DEFAULT_ONNX_MODEL, ONNX_MODEL_PRESETS, OnnxInt8Embedder
+from .ops import init_mcp_config, pull_onnx_model, run_doctor
 from .symbol_graph import SymbolGraphIndex
-from .tlb import NumpyTokenTLB
+from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 _LAZY_GPU_EXPORTS = {
     "TurboQuantCodec": ("gemma4_turboquant_paging_pt", "TurboQuantCodec"),
@@ -45,16 +49,27 @@ __all__ = [
     "SymbolGraphIndex",
     "KVIMAGE_SCHEMA",
     "KVImageStore",
+    "OCIRegistryClient",
+    "generate_signing_key",
+    "CacheFileLock",
+    "safe_replace",
+    "IvfInt8Index",
     "JsonSelectorGrammar",
     "KVLAYER_SCHEMA",
     "LayerRecord",
+    "UnixSocketKVHawkClient",
+    "ensure_local_daemon",
     "KVHawkWorkspace",
+    "MultiMmapTLB",
     "NumpyTokenTLB",
     "IgnoreFirewall",
     "InlineSecretScanner",
     "OnnxInt8Embedder",
     "DEFAULT_ONNX_MODEL",
     "ONNX_MODEL_PRESETS",
+    "run_doctor",
+    "pull_onnx_model",
+    "init_mcp_config",
     *_LAZY_GPU_EXPORTS.keys(),
 ]
 

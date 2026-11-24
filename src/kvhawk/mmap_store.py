@@ -1,6 +1,9 @@
 """Versioned AST-ready `.kvhawk/` binary mmap store and content-addressed `file_sha256` blob cache."""
 from __future__ import annotations
 
+import copy
+import dataclasses
+import errno
 import hashlib
 import json
 import mmap
@@ -9,10 +12,16 @@ import shutil
 import struct
 import time
 from collections.abc import MutableMapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
+
+if os.name == "nt":
+    import msvcrt  # type: ignore[import-not-found]
+else:
+    import fcntl
 
 MMAP_CACHE_SCHEMA = "kvhawk.mmap_cache/v1"
 MMAP_FORMAT_VERSION = 1
@@ -60,6 +69,120 @@ assert _CHUNK_DTYPE.itemsize == 144
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def safe_replace(src: str | Path, dst: str | Path) -> Path:
+    """Atomically replace `dst` with `src`, falling back cleanly across filesystems."""
+    src_p = Path(src)
+    dst_p = Path(dst)
+    dst_p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.replace(src_p, dst_p)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        stage = dst_p.with_name(f".{dst_p.name}.{os.getpid()}.{time.time_ns()}.tmp")
+        try:
+            shutil.copy2(src_p, stage)
+            os.replace(stage, dst_p)
+            src_p.unlink(missing_ok=True)
+        except Exception:
+            stage.unlink(missing_ok=True)
+            raise
+    return dst_p
+
+
+class CacheFileLock:
+    """Cross-process advisory file lock for `.kvhawk/` cache directories (`fcntl.flock` / `msvcrt.locking`)."""
+
+    def __init__(self, cache_dir: str | Path, exclusive: bool = True, timeout_s: float = 10.0):
+        self.cache_dir = Path(cache_dir)
+        self.lock_path = self.cache_dir / ".kvhawk.lock"
+        self.exclusive = bool(exclusive)
+        self.timeout_s = float(timeout_s)
+        self._fd: int | None = None
+
+    def acquire(self) -> "CacheFileLock":
+        if self._fd is not None:
+            return self
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(self.lock_path), os.O_CREAT | os.O_RDWR, 0o644)
+        deadline = time.monotonic() + max(0.0, self.timeout_s)
+        acquired = False
+        try:
+            while True:
+                try:
+                    if os.name == "nt":
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)  # type: ignore[name-defined]
+                    else:
+                        mode = fcntl.LOCK_EX if self.exclusive else fcntl.LOCK_SH
+                        fcntl.flock(fd, mode | fcntl.LOCK_NB)
+                    acquired = True
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                        raise
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            f"Timed out after {self.timeout_s:.2f}s waiting for cache lock: {self.lock_path}"
+                        ) from exc
+                    time.sleep(0.01)
+
+            if self.exclusive:
+                meta = json.dumps(
+                    {
+                        "pid": os.getpid(),
+                        "exclusive": True,
+                        "acquired_at": round(time.time(), 6),
+                    },
+                    separators=(",", ":"),
+                ).encode("utf-8") + b"\n"
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.ftruncate(fd, 0)
+                os.write(fd, meta)
+            self._fd = fd
+            return self
+        except Exception:
+            if acquired:
+                try:
+                    if os.name == "nt":
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)  # type: ignore[name-defined]
+                    else:
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+
+    def release(self) -> None:
+        fd = self._fd
+        if fd is None:
+            return
+        self._fd = None
+        try:
+            if os.name == "nt":
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)  # type: ignore[name-defined]
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def __enter__(self) -> "CacheFileLock":
+        return self.acquire()
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        self.release()
 
 
 class ContentBlobCache:
@@ -144,7 +267,7 @@ class ContentBlobCache:
         payload = BLOB_MAGIC + struct.pack("<I", len(hdr_raw)) + hdr_raw + i8_raw + sc_raw
         tmp = bp.with_name(f".{bp.name}.{os.getpid()}.tmp")
         tmp.write_bytes(payload)
-        os.replace(tmp, bp)
+        safe_replace(tmp, bp)
 
 
 def validate_manifest(
@@ -313,7 +436,7 @@ def save_mmap_snapshot(
 
         # Promote files atomically into cache_dir
         for fp in stage.iterdir():
-            os.replace(fp, cache_dir / fp.name)
+            safe_replace(fp, cache_dir / fp.name)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
@@ -488,12 +611,25 @@ def open_mmap_snapshot(
     return MmapSnapshot(Path(cache_dir), manifest, block_cls_factory)
 
 
+@dataclass
+class _MountEntry:
+    mount_name: str
+    snap: MmapSnapshot
+    start_bid: int
+    end_bid: int
+    namespace: str
+    source: str
+    deleted: set[int] = field(default_factory=set)
+    hydrated: dict[int, Any] = field(default_factory=dict)
+
+
 class LazyBlockRegistry(MutableMapping):
-    """Unified mapping merging zero-copy mmap base blocks with mutable overlay/layer/patch blocks."""
+    """Unified mapping merging zero-copy mmap base/mount blocks with mutable overlay/layer/patch blocks."""
 
     def __init__(self):
         self._mmap: MmapSnapshot | None = None
         self._base_deleted: set[int] = set()
+        self._mounts: dict[str, _MountEntry] = {}
         self._overlay: dict[int, Any] = {}
 
     def attach_mmap(self, snap: MmapSnapshot | None):
@@ -502,15 +638,101 @@ class LazyBlockRegistry(MutableMapping):
         self._mmap = snap
         self._base_deleted.clear()
 
+    def attach_mount_mmap(
+        self,
+        mount_name: str,
+        snap: MmapSnapshot,
+        start_bid: int,
+        namespace: str = "default",
+        source: str = "mount",
+    ) -> tuple[int, int]:
+        """Attach a read-only mounted MmapSnapshot over `[start_bid, end_bid_exclusive)` with zero hydration."""
+        name = str(mount_name)
+        start = int(start_bid)
+        end = start + int(snap.n_records)
+        if name in self._mounts:
+            self.detach_mount_mmap(name)
+        if end > start:
+            if self._mmap is not None and max(start, 0) < min(end, self._mmap.n_records):
+                raise ValueError(
+                    f"Mount {name!r} range [{start}, {end}) overlaps base mmap range [0, {self._mmap.n_records})."
+                )
+            for other_name, other in self._mounts.items():
+                if other.end_bid > other.start_bid and max(start, other.start_bid) < min(end, other.end_bid):
+                    raise ValueError(
+                        f"Mount {name!r} range [{start}, {end}) overlaps mount {other_name!r} "
+                        f"[{other.start_bid}, {other.end_bid})."
+                    )
+        self._mounts[name] = _MountEntry(
+            mount_name=name,
+            snap=snap,
+            start_bid=start,
+            end_bid=end,
+            namespace=str(namespace or "default"),
+            source=str(source or "mount"),
+        )
+        return (start, end)
+
+    def detach_mount_mmap(self, mount_name: str) -> tuple[int, int] | None:
+        """Close a mounted MmapSnapshot cleanly and clear its block ID range."""
+        entry = self._mounts.pop(str(mount_name), None)
+        if entry is None:
+            return None
+        rng = (entry.start_bid, entry.end_bid)
+        entry.hydrated.clear()
+        entry.deleted.clear()
+        entry.snap.close()
+        return rng
+
+    def get_mount_range(self, mount_name: str) -> tuple[int, int] | None:
+        entry = self._mounts.get(str(mount_name))
+        if entry is None:
+            return None
+        return (entry.start_bid, entry.end_bid)
+
     def clear(self):
         if self._mmap is not None:
             self._mmap.close()
             self._mmap = None
+        for entry in list(self._mounts.values()):
+            entry.hydrated.clear()
+            entry.deleted.clear()
+            entry.snap.close()
+        self._mounts.clear()
         self._base_deleted.clear()
         self._overlay.clear()
 
     def _is_base_bid(self, bid: int) -> bool:
         return self._mmap is not None and 0 <= bid < self._mmap.n_records and bid not in self._base_deleted
+
+    def _find_mount_for_bid(self, bid: int) -> _MountEntry | None:
+        for entry in self._mounts.values():
+            if entry.start_bid <= bid < entry.end_bid and bid not in entry.deleted:
+                return entry
+        return None
+
+    def _is_mounted_bid(self, bid: int) -> bool:
+        return self._find_mount_for_bid(bid) is not None
+
+    @staticmethod
+    def _remap_mount_block(entry: _MountEntry, key: int, orig: Any) -> Any:
+        remapped_edges = tuple(int(e) + entry.start_bid for e in (getattr(orig, "edge_ids", ()) or ()))
+        remapped_ns = entry.namespace if entry.namespace else getattr(orig, "namespace", "default")
+        remapped_src = entry.source if entry.source else getattr(orig, "source", "base")
+        if dataclasses.is_dataclass(orig):
+            return dataclasses.replace(
+                orig,
+                block_id=int(key),
+                namespace=remapped_ns,
+                source=remapped_src,
+                edge_ids=remapped_edges,
+            )
+        bm = copy.copy(orig)
+        bm.block_id = int(key)
+        bm.namespace = remapped_ns
+        bm.source = remapped_src
+        bm.edge_ids = remapped_edges
+        return bm
 
     def __getitem__(self, bid: int) -> Any:
         key = int(bid)
@@ -519,12 +741,26 @@ class LazyBlockRegistry(MutableMapping):
         if self._is_base_bid(key):
             assert self._mmap is not None
             return self._mmap.get_block(key)
+        entry = self._find_mount_for_bid(key)
+        if entry is not None:
+            hit = entry.hydrated.get(key)
+            if hit is not None:
+                return hit
+            local_bid = key - entry.start_bid
+            orig = entry.snap.get_block(local_bid)
+            bm = self._remap_mount_block(entry, key, orig)
+            entry.hydrated[key] = bm
+            return bm
         raise KeyError(bid)
 
     def __setitem__(self, bid: int, value: Any):
         key = int(bid)
         self._overlay[key] = value
         self._base_deleted.discard(key)
+        for entry in self._mounts.values():
+            if entry.start_bid <= key < entry.end_bid:
+                entry.deleted.discard(key)
+                entry.hydrated.pop(key, None)
 
     def __delitem__(self, bid: int):
         key = int(bid)
@@ -533,23 +769,34 @@ class LazyBlockRegistry(MutableMapping):
         if self._is_base_bid(key):
             self._base_deleted.add(key)
             existed = True
+        entry = self._find_mount_for_bid(key)
+        if entry is not None:
+            entry.deleted.add(key)
+            entry.hydrated.pop(key, None)
+            existed = True
         if not existed:
             raise KeyError(bid)
 
     def __contains__(self, bid: object) -> bool:
-        if not isinstance(bid, int):
+        if isinstance(bid, bool) or not isinstance(bid, (int, np.integer)):
             return False
-        return (bid in self._overlay) or self._is_base_bid(bid)
+        key = int(bid)
+        return (key in self._overlay) or self._is_base_bid(key) or self._is_mounted_bid(key)
 
     def __len__(self) -> int:
         base_n = 0 if self._mmap is None else (self._mmap.n_records - len(self._base_deleted))
-        extra_n = sum(1 for k in self._overlay if not self._is_base_bid(k))
-        return base_n + extra_n
+        mount_n = sum((e.end_bid - e.start_bid) - len(e.deleted) for e in self._mounts.values())
+        extra_n = sum(1 for k in self._overlay if not self._is_base_bid(k) and not self._is_mounted_bid(k))
+        return base_n + mount_n + extra_n
 
     def __iter__(self):
         if self._mmap is not None:
             for i in range(self._mmap.n_records):
                 if i not in self._base_deleted and i not in self._overlay:
+                    yield i
+        for entry in self._mounts.values():
+            for i in range(entry.start_bid, entry.end_bid):
+                if i not in entry.deleted and i not in self._overlay:
                     yield i
         for k in self._overlay:
             yield k

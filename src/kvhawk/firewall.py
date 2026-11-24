@@ -11,6 +11,24 @@ DEFAULT_SKIP_DIRS = frozenset({
     "node_modules", ".venv", "venv", "dist", "build", ".egg-info",
 })
 
+DEFAULT_SKIP_LOCKFILES: frozenset[str] = frozenset({
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "Cargo.lock",
+    "poetry.lock",
+    "uv.lock",
+    "composer.lock",
+    "Gemfile.lock",
+})
+
+DEFAULT_SKIP_GENERATED_GLOBS: tuple[str, ...] = (
+    "*.min.js",
+    "*.min.css",
+    "*.map",
+    "*.bundle.js",
+)
+
 HARD_SECRET_FILE_GLOBS: tuple[str, ...] = (
     ".env",
     ".env.*",
@@ -115,8 +133,11 @@ class _IgnoreRule:
     negated: bool
     dir_only: bool
     regex: re.Pattern[str]
+    file_only: bool = False
 
     def matches(self, rel_posix: str, is_dir: bool) -> bool:
+        if self.file_only and is_dir:
+            return False
         if self.base_prefix:
             if not rel_posix.startswith(self.base_prefix):
                 return False
@@ -125,13 +146,42 @@ class _IgnoreRule:
             sub = rel_posix
         if not sub:
             return False
-        m = self.regex.match(sub)
+        m = self.regex.search(sub)
         if not m:
             return False
         if self.dir_only:
             # Matches either the directory itself or any path nested inside it
-            return is_dir or m.end() < len(sub) or ("/" + sub).endswith("/" + sub) and (m.group(0).endswith("/") or is_dir)
+            return is_dir or m.end() < len(sub) or m.group(0).endswith("/")
         return True
+
+
+def _glob_fragment_to_regex(pat: str) -> str:
+    """Convert a single-segment filename glob into a regex fragment (without anchors)."""
+    out: list[str] = []
+    i = 0
+    n = len(pat)
+    while i < n:
+        c = pat[i]
+        if c == "*":
+            out.append("[^/]*")
+            i += 1
+        elif c == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(c))
+            i += 1
+    return "".join(out)
+
+
+def _compile_default_generated_rule() -> _IgnoreRule:
+    parts = [re.escape(name) for name in sorted(DEFAULT_SKIP_LOCKFILES)]
+    parts.extend(_glob_fragment_to_regex(g) for g in DEFAULT_SKIP_GENERATED_GLOBS)
+    rx = re.compile(r"(?:^|/)(?:" + "|".join(parts) + r")\Z")
+    return _IgnoreRule(base_prefix="", negated=False, dir_only=False, regex=rx, file_only=True)
+
+
+_DEFAULT_GENERATED_RULE = _compile_default_generated_rule()
 
 
 def _parse_ignore_file(path: Path, base_prefix: str) -> list[_IgnoreRule]:
@@ -194,11 +244,17 @@ def is_secret_filename(rel_path: str) -> bool:
 class IgnoreFirewall:
     """Respects .gitignore + .kvhawkignore while hard-blocking secret filenames regardless of '!' negations."""
 
-    def __init__(self, repo_root: Path | None = None, block_secrets: bool = True):
+    def __init__(
+        self,
+        repo_root: Path | None = None,
+        block_secrets: bool = True,
+        skip_generated: bool = True,
+    ):
         self.repo_root = Path(repo_root).resolve() if repo_root is not None else None
         self.block_secrets = bool(block_secrets)
+        self.skip_generated = bool(skip_generated)
         self._dir_rules_cache: dict[str, list[_IgnoreRule]] = {}
-        if self.repo_root is not None:
+        if self.repo_root is not None or self.skip_generated:
             self._load_dir_rules("")
 
     def _load_dir_rules(self, rel_dir: str) -> list[_IgnoreRule]:
@@ -208,6 +264,8 @@ class IgnoreFirewall:
         if rel_dir:
             parent = rel_dir.rsplit("/", 1)[0] if "/" in rel_dir else ""
             rules.extend(self._load_dir_rules(parent))
+        elif self.skip_generated:
+            rules.append(_DEFAULT_GENERATED_RULE)
         if self.repo_root is not None:
             dpath = self.repo_root / rel_dir if rel_dir else self.repo_root
             prefix = f"{rel_dir}/" if rel_dir else ""
@@ -251,7 +309,7 @@ class IgnoreFirewall:
         parts = norm.split("/")
         if any(p in DEFAULT_SKIP_DIRS or p.endswith(".egg-info") for p in parts):
             return True
-        if self.repo_root is None:
+        if self.repo_root is None and not self.skip_generated:
             return False
         rules = self.rules_for_path(norm)
         return self.is_ignored_with_rules(norm, rules, is_dir=is_dir)

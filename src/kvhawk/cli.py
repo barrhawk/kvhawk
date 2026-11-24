@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
-from .images import KVImageStore
+from .images import KVImageStore, OCIRegistryClient, generate_signing_key
+from .ops import init_mcp_config, pull_onnx_model, run_doctor
 
 
 def _print_json(obj: Any):
@@ -31,6 +33,8 @@ def _open_workspace(
     store_dir: str | None = None,
     mount_refs: list[str] | None = None,
     use_coreml: bool = False,
+    require_signature: bool = False,
+    key_path: str | None = None,
 ):
     from .workspace import KVHawkWorkspace
 
@@ -58,7 +62,15 @@ def _open_workspace(
             ast_chunking=ast_chunking,
             use_coreml=use_coreml,
         )
-        ws.mount_image("root", target, namespace="default", verify=True, store_dir=store_dir)
+        ws.mount_image(
+            "root",
+            target,
+            namespace="default",
+            verify=True,
+            store_dir=store_dir,
+            require_signature=require_signature,
+            key_path=key_path,
+        )
 
     for idx, m_spec in enumerate(mount_refs or ()):
         if "=" in m_spec:
@@ -67,7 +79,15 @@ def _open_workspace(
             img_ref = m_spec
             ns_name = Path(img_ref).name if Path(img_ref).exists() else img_ref.split(":", 1)[0]
         m_name = f"{ns_name}_{idx}" if ns_name == "root" else ns_name
-        ws.mount_image(m_name, img_ref, namespace=ns_name, verify=True, store_dir=store_dir)
+        ws.mount_image(
+            m_name,
+            img_ref,
+            namespace=ns_name,
+            verify=True,
+            store_dir=store_dir,
+            require_signature=require_signature,
+            key_path=key_path,
+        )
     return ws
 
 
@@ -95,9 +115,41 @@ def main(argv: list[str] | None = None):
     p_insp.add_argument("ref", help="Image reference <name[:tag]> or directory path")
     p_insp.add_argument("--store", default=None)
 
-    p_ver_i = sub.add_parser("verify-image", help="Verify every SHA-256 checksum inside a .kvimage")
+    p_ver_i = sub.add_parser("verify-image", help="Verify every SHA-256 checksum and optional signature inside a .kvimage")
     p_ver_i.add_argument("ref", help="Image reference <name[:tag]> or directory path")
+    p_ver_i.add_argument("--require-signature", action="store_true", help="Require a valid image_signature.json")
+    p_ver_i.add_argument("--key", default=None, help="Path to verification key (or uses KVHAWK_SIGNING_KEY)")
     p_ver_i.add_argument("--store", default=None)
+
+    p_kg = sub.add_parser("keygen", help="Generate Ed25519 or HMAC-SHA256 signing keys for .kvimage bundles")
+    p_kg.add_argument(
+        "--out-dir",
+        default=str(Path(os.environ.get("KVHAWK_HOME", str(Path.home() / ".kvhawk"))) / "keys"),
+        help="Directory to write signing key files",
+    )
+    p_kg.add_argument("--scheme", default="auto", choices=["auto", "ed25519", "hmac-sha256"])
+
+    p_sg = sub.add_parser("sign", help="Sign a verified .kvimage bundle")
+    p_sg.add_argument("ref", help="Image reference <name[:tag]> or directory path")
+    p_sg.add_argument("--key", default=None, help="Path to private/HMAC signing key (or uses KVHAWK_SIGNING_KEY)")
+    p_sg.add_argument("--store", default=None)
+
+    p_pu = sub.add_parser("push", help="Push a .kvimage to a file:// or OCI Distribution v2 HTTP(S) registry")
+    p_pu.add_argument("ref", help="Local image reference <name[:tag]> or directory path")
+    p_pu.add_argument("registry", help="Registry URL (e.g., file:///path or https://registry.example.com)")
+    p_pu.add_argument("--remote-ref", default=None, help="Optional remote repository[:tag] override")
+    p_pu.add_argument("--token", default=os.environ.get("KVHAWK_REGISTRY_TOKEN"), help="Optional registry Bearer token")
+    p_pu.add_argument("--store", default=None)
+
+    p_pl = sub.add_parser("pull", help="Pull a .kvimage from a file:// or OCI Distribution v2 HTTP(S) registry")
+    p_pl.add_argument("remote_ref", help="Remote <repo[:tag]>")
+    p_pl.add_argument("registry", help="Registry URL (e.g., file:///path or https://registry.example.com)")
+    p_pl.add_argument("-t", "--tag", default=None, help="Optional local <name[:tag]> override")
+    p_pl.add_argument("--token", default=os.environ.get("KVHAWK_REGISTRY_TOKEN"), help="Optional registry Bearer token")
+    p_pl.add_argument("--require-signature", action="store_true")
+    p_pl.add_argument("--key", default=None, help="Path to verification key")
+    p_pl.add_argument("--no-verify", action="store_true")
+    p_pl.add_argument("--store", default=None)
 
     p_exp = sub.add_parser("export", help="Export a verified .kvimage to a portable .kvimg.tar.gz archive")
     p_exp.add_argument("ref")
@@ -107,6 +159,8 @@ def main(argv: list[str] | None = None):
     p_imp = sub.add_parser("import", help="Import & verify a .kvimg.tar.gz, directory, or URL into the local registry")
     p_imp.add_argument("source", help=".kvimg.tar.gz file, directory, or https:// URL")
     p_imp.add_argument("-t", "--tag", default=None, help="Optional target <name[:tag]> override")
+    p_imp.add_argument("--require-signature", action="store_true")
+    p_imp.add_argument("--key", default=None)
     p_imp.add_argument("--no-verify", action="store_true")
     p_imp.add_argument("--store", default=None)
 
@@ -114,7 +168,32 @@ def main(argv: list[str] | None = None):
     p_rm.add_argument("ref")
     p_rm.add_argument("--store", default=None)
 
-    p_run = sub.add_parser("run", help="Launch kvhawk-mcp stdio server against a repo or .kvimage")
+    p_doc = sub.add_parser("doctor", help="Inspect host CPU/ONNX/Tree-sitter/KVImage/UDS health")
+    p_doc.add_argument("--store", default=None)
+    p_doc.add_argument("--unix-socket", default=None)
+    p_doc.add_argument("--json", action="store_true")
+
+    p_mod = sub.add_parser("model", help="Manage local ONNX INT8 embedding models")
+    mod_sub = p_mod.add_subparsers(dest="model_cmd", required=True)
+    p_mpull = mod_sub.add_parser("pull", help="Fetch and pin an ONNX INT8 model preset or repo")
+    p_mpull.add_argument("preset_or_id", help="Model preset (minilm, arctic-xs, arctic-s, bge-small), HF ID, or local dir")
+    p_mpull.add_argument("--cache-dir", default=None)
+
+    p_init = sub.add_parser("init", help="Generate/merge slim 3-tool MCP client config files")
+    p_init.add_argument("target", nargs="?", default=".", help="Target root directory or explicit .json config path")
+    p_init.add_argument(
+        "--client",
+        action="append",
+        dest="clients",
+        choices=["claude", "claude_code", "claude_desktop", "cursor", "antigravity"],
+        default=None,
+        help="MCP client config to generate (repeatable; defaults to claude, cursor, antigravity)",
+    )
+    p_init.add_argument("--project-dir", default=".", help="Project directory passed to `kvhawk run`")
+    p_init.add_argument("--mode", default="hybrid_cpu", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
+    p_init.add_argument("--write", action="store_true", help="Write/merge config files atomically")
+
+    p_run = sub.add_parser("run", help="Launch kvhawk-mcp stdio server against a repo, .kvimage, or local UDS daemon")
     p_run.add_argument("target", help="Repository directory or .kvimage ref/path")
     p_run.add_argument("--mount", action="append", default=[], help="Extra [namespace=]<image_ref> to pre-mount")
     p_run.add_argument("--mode", default="hybrid_cpu", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
@@ -126,9 +205,14 @@ def main(argv: list[str] | None = None):
     p_run.add_argument("--no-git-layers", action="store_true")
     p_run.add_argument("--no-ast", action="store_true")
     p_run.add_argument("--use-coreml", action="store_true")
+    p_run.add_argument("--require-signature", action="store_true")
+    p_run.add_argument("--key", default=None)
+    p_run.add_argument("--use-daemon", action="store_true", help="Route MCP calls through local UDS kvhawkd daemon")
+    p_run.add_argument("--unix-socket", default=None, help="Override Unix domain socket path for daemon mode")
+    p_run.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional Bearer token for daemon mode")
     p_run.add_argument("--store", default=None)
 
-    p_srch = sub.add_parser("search", help="One-shot hybrid + symbol graph search over a repo or .kvimage")
+    p_srch = sub.add_parser("search", help="One-shot hybrid + symbol graph search over a repo, .kvimage, or UDS daemon")
     p_srch.add_argument("target")
     p_srch.add_argument("query")
     p_srch.add_argument("--top-k", type=int, default=8)
@@ -136,6 +220,11 @@ def main(argv: list[str] | None = None):
     p_srch.add_argument("--namespace", default=None)
     p_srch.add_argument("--mode", default="hybrid_cpu", choices=["lexical", "hybrid_cpu"])
     p_srch.add_argument("--dense-model", default=None)
+    p_srch.add_argument("--require-signature", action="store_true")
+    p_srch.add_argument("--key", default=None)
+    p_srch.add_argument("--use-daemon", action="store_true", help="Query via local UDS kvhawkd daemon")
+    p_srch.add_argument("--unix-socket", default=None, help="Override Unix domain socket path for daemon mode")
+    p_srch.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional Bearer token for daemon mode")
     p_srch.add_argument("--store", default=None)
 
     p_gr = sub.add_parser("graph", help="Query AST symbol definitions and caller/callee edges")
@@ -160,18 +249,65 @@ def main(argv: list[str] | None = None):
     p_ver.add_argument("--namespace", default=None)
     p_ver.add_argument("--store", default=None)
 
-    p_dae = sub.add_parser("daemon", help="Forward flags to kvhawkd HTTP daemon")
+    p_dae = sub.add_parser("daemon", add_help=False, help="Forward flags to kvhawkd HTTP / UDS daemon")
     p_dae.add_argument("daemon_args", nargs=argparse.REMAINDER)
 
     args = ap.parse_args(argv)
     if args.cmd == "daemon":
         from .server import main as server_main
 
-        sys.argv = ["kvhawkd", *(args.daemon_args or [])]
+        d_args = list(args.daemon_args or [])
+        if d_args and d_args[0] == "--":
+            d_args = d_args[1:]
+        sys.argv = ["kvhawkd", *d_args]
         server_main()
         return
 
-    if args.cmd in ("build", "images", "inspect", "verify-image", "export", "import", "rm"):
+    if args.cmd == "keygen":
+        _print_json(generate_signing_key(args.out_dir, scheme=args.scheme))
+        return
+
+    if args.cmd == "doctor":
+        res = run_doctor(store_dir=args.store, socket_path=args.unix_socket)
+        if args.json:
+            _print_json(res)
+        else:
+            py = res["python"]
+            ort = res["onnxruntime"]
+            ts = res["tree_sitter"]
+            st = res["image_store"]
+            uds = res["uds_daemon"]
+            gpu = res["optional_gpu"]
+            print(f"kvhawk doctor: {'OK' if res['ok'] else 'WARN'}")
+            print(f"  python: {py['version']} ({py['implementation']})")
+            print(f"  onnxruntime: {ort['available']} (version={ort['version']}, providers={ort['providers']})")
+            print(f"  tree_sitter: {ts['available']} (language_pack={ts['language_pack_available']}, languages={ts['language_count']})")
+            print(f"  image_store: {st['store_dir']} ({st['kvimage_count']} images)")
+            print(f"  uds_daemon: healthy={uds.get('healthy')} socket={uds.get('socket_path')}")
+            print(
+                f"  gpu_imported: torch={gpu['torch_imported']} triton={gpu['triton_imported']} transformers={gpu['transformers_imported']}"
+            )
+        return
+
+    if args.cmd == "model":
+        if args.model_cmd == "pull":
+            _print_json(pull_onnx_model(args.preset_or_id, cache_dir=args.cache_dir))
+            return
+
+    if args.cmd == "init":
+        clients = tuple(args.clients) if args.clients else ("claude", "cursor", "antigravity")
+        _print_json(
+            init_mcp_config(
+                args.target,
+                clients=clients,
+                project_dir=args.project_dir,
+                mode=args.mode,
+                write=args.write,
+            )
+        )
+        return
+
+    if args.cmd in ("build", "images", "inspect", "verify-image", "sign", "push", "pull", "export", "import", "rm"):
         store = KVImageStore(args.store)
         if args.cmd == "build":
             from .onnx_embedder import resolve_onnx_model_spec
@@ -207,22 +343,74 @@ def main(argv: list[str] | None = None):
             _print_json(store.inspect_image(args.ref))
             return
         if args.cmd == "verify-image":
-            _print_json(store.verify_image(args.ref))
+            _print_json(
+                store.verify_image(
+                    args.ref,
+                    key_path=args.key,
+                    require_signature=args.require_signature,
+                )
+            )
+            return
+        if args.cmd == "sign":
+            _print_json(store.sign_image(args.ref, key_path=args.key))
+            return
+        if args.cmd == "push":
+            client = OCIRegistryClient(args.registry, token=args.token, store=store)
+            _print_json(client.push_image(args.ref, remote_ref=args.remote_ref))
+            return
+        if args.cmd == "pull":
+            client = OCIRegistryClient(args.registry, token=args.token, store=store)
+            _print_json(
+                client.pull_image(
+                    args.remote_ref,
+                    local_ref=args.tag,
+                    verify=not args.no_verify,
+                    require_signature=args.require_signature,
+                    key_path=args.key,
+                )
+            )
             return
         if args.cmd == "export":
             _print_json(store.export_image(args.ref, args.out))
             return
         if args.cmd == "import":
-            _print_json(store.import_image(args.source, ref=args.tag, verify=not args.no_verify))
+            _print_json(
+                store.import_image(
+                    args.source,
+                    ref=args.tag,
+                    verify=not args.no_verify,
+                    key_path=args.key,
+                    require_signature=args.require_signature,
+                )
+            )
             return
         if args.cmd == "rm":
             _print_json(store.remove_image(args.ref))
             return
 
     if args.cmd == "run":
-        from .mcp_server import run_stdio
+        from .mcp_server import _UnixMCPClient, run_stdio
 
         prof = "full" if args.admin_tools else args.profile
+        if args.use_daemon or args.unix_socket:
+            from .local_daemon import DEFAULT_SOCKET_PATH, ensure_local_daemon
+
+            sock_p = Path(args.unix_socket) if args.unix_socket else DEFAULT_SOCKET_PATH
+            if args.use_daemon:
+                ensure_local_daemon(
+                    socket_path=sock_p,
+                    repo_path=args.target if _is_repo_dir(args.target) else None,
+                    mode=args.mode,
+                    dense_model=args.dense_model,
+                    api_token=args.token,
+                    persist=True,
+                    watch=not args.no_watch,
+                )
+            backend = _UnixMCPClient(sock_p, api_token=args.token)
+            sys.stderr.write(f"[kvhawk] MCP stdio UDS proxy profile={prof} -> {sock_p}\n")
+            run_stdio(backend, profile=prof)
+            return
+
         is_dir = _is_repo_dir(args.target)
         ws = _open_workspace(
             args.target,
@@ -236,6 +424,8 @@ def main(argv: list[str] | None = None):
             store_dir=args.store,
             mount_refs=args.mount,
             use_coreml=args.use_coreml,
+            require_signature=args.require_signature,
+            key_path=args.key,
         )
         try:
             sys.stderr.write(f"[kvhawk] MCP stdio profile={prof} | stats={json.dumps(ws.stats())}\n")
@@ -245,12 +435,40 @@ def main(argv: list[str] | None = None):
         return
 
     if args.cmd == "search":
+        if args.use_daemon or args.unix_socket:
+            from .local_daemon import DEFAULT_SOCKET_PATH, UnixSocketKVHawkClient, ensure_local_daemon
+
+            sock_p = Path(args.unix_socket) if args.unix_socket else DEFAULT_SOCKET_PATH
+            tok = args.token or os.environ.get("KVHAWK_READ_TOKEN")
+            if args.use_daemon:
+                ensure_local_daemon(
+                    socket_path=sock_p,
+                    repo_path=args.target if _is_repo_dir(args.target) else None,
+                    mode=args.mode,
+                    dense_model=args.dense_model,
+                    api_token=args.token,
+                    read_token=os.environ.get("KVHAWK_READ_TOKEN"),
+                    persist=True,
+                )
+            client = UnixSocketKVHawkClient(sock_p, token=tok)
+            payload: dict[str, Any] = {
+                "query": args.query,
+                "top_k": int(args.top_k),
+                "expand_graph": not args.no_expand_graph,
+            }
+            if args.namespace is not None:
+                payload["namespace"] = args.namespace
+            _print_json(client.request("POST", "/v1/search", payload))
+            return
+
         ws = _open_workspace(
             args.target,
             mode=args.mode,
             dense_model=args.dense_model,
             persist=_is_repo_dir(args.target),
             store_dir=args.store,
+            require_signature=args.require_signature,
+            key_path=args.key,
         )
         try:
             _print_json(ws.search(args.query, top_k=args.top_k, namespace=args.namespace, expand_graph=not args.no_expand_graph))

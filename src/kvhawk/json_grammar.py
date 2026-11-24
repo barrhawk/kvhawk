@@ -3,7 +3,99 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import weakref
 from typing import Any
+
+_VOCAB_CACHE_LOCK = threading.RLock()
+_VOCAB_PIECES_CACHE: dict[tuple[int, int], tuple[tuple[int, str], ...]] = {}
+_VOCAB_FINALIZERS: dict[tuple[int, int], weakref.finalize] = {}
+_VOCAB_FALLBACK_KEYS: list[tuple[int, int]] = []
+_VOCAB_FALLBACK_MAX = 16
+
+
+def _evict_vocab_key(key: tuple[int, int]) -> None:
+    with _VOCAB_CACHE_LOCK:
+        _VOCAB_PIECES_CACHE.pop(key, None)
+        _VOCAB_FINALIZERS.pop(key, None)
+        try:
+            _VOCAB_FALLBACK_KEYS.remove(key)
+        except ValueError:
+            pass
+
+
+def clear_vocab_cache() -> None:
+    """Clear the process-wide JsonSelectorGrammar vocab piece cache."""
+    with _VOCAB_CACHE_LOCK:
+        for fin in _VOCAB_FINALIZERS.values():
+            fin.detach()
+        _VOCAB_FINALIZERS.clear()
+        _VOCAB_PIECES_CACHE.clear()
+        _VOCAB_FALLBACK_KEYS.clear()
+
+
+def _scan_vocab_pieces(tok: Any, v_sz: int) -> tuple[tuple[int, str], ...]:
+    pieces: list[tuple[int, str]] = []
+    eos_id = getattr(tok, "eos_token_id", None)
+    pad_id = getattr(tok, "pad_token_id", None)
+    bos_id = getattr(tok, "bos_token_id", None)
+
+    get_vocab_fn = getattr(tok, "get_vocab", None)
+    if callable(get_vocab_fn):
+        try:
+            vocab_map = get_vocab_fn()
+            for raw_tok, tid_obj in vocab_map.items():
+                tid = int(tid_obj)
+                if tid >= v_sz or tid in (pad_id, bos_id):
+                    continue
+                if eos_id is not None and tid == eos_id:
+                    pieces.append((tid, ""))
+                    continue
+                s = str(raw_tok).replace("\u2581", " ").replace("\u0120", " ")
+                if s and all(c.isdigit() or c in (",", "]", "}", "\n", " ") for c in s):
+                    pieces.append((tid, s))
+            if pieces:
+                return tuple(pieces)
+        except Exception:
+            pieces.clear()
+
+    for tid in range(v_sz):
+        if tid in (pad_id, bos_id):
+            continue
+        if eos_id is not None and tid == eos_id:
+            pieces.append((tid, ""))
+            continue
+        try:
+            s = str(tok.decode([tid], skip_special_tokens=False))
+        except Exception:
+            s = ""
+        if not s or "\ufffd" in s:
+            continue
+        if all(c.isdigit() or c in (",", "]", "}", "\n", " ") for c in s):
+            pieces.append((tid, s))
+    return tuple(pieces)
+
+
+def _get_cached_vocab_pieces(tok: Any, v_sz: int) -> tuple[tuple[int, str], ...]:
+    key = (id(tok), int(v_sz))
+    with _VOCAB_CACHE_LOCK:
+        cached = _VOCAB_PIECES_CACHE.get(key)
+        if cached is not None:
+            if key in _VOCAB_FALLBACK_KEYS:
+                _VOCAB_FALLBACK_KEYS.remove(key)
+                _VOCAB_FALLBACK_KEYS.append(key)
+            return cached
+
+        pieces = _scan_vocab_pieces(tok, int(v_sz))
+        _VOCAB_PIECES_CACHE[key] = pieces
+        try:
+            _VOCAB_FINALIZERS[key] = weakref.finalize(tok, _evict_vocab_key, key)
+        except TypeError:
+            _VOCAB_FALLBACK_KEYS.append(key)
+            while len(_VOCAB_FALLBACK_KEYS) > _VOCAB_FALLBACK_MAX:
+                evict_key = _VOCAB_FALLBACK_KEYS.pop(0)
+                _VOCAB_PIECES_CACHE.pop(evict_key, None)
+        return pieces
 
 
 class JsonSelectorGrammar:
@@ -21,7 +113,6 @@ class JsonSelectorGrammar:
         self.n_candidates = max(0, int(n_candidates))
         self.max_selected = max(1, int(max_selected))
         self.valid_edges = tuple(str(e) for e in valid_edges if "->" in str(e))
-        self._pieces_cache: list[tuple[int, str]] | None = None
         self._explicit_vocab_size = int(vocab_size) if vocab_size is not None else None
         self._mask_cache: dict[tuple[str, bool, int], list[int]] = {}
 
@@ -32,47 +123,8 @@ class JsonSelectorGrammar:
         except Exception:
             return ""
 
-    def _vocab_pieces(self, v_sz: int) -> list[tuple[int, str]]:
-        if self._pieces_cache is not None:
-            return self._pieces_cache
-        pieces: list[tuple[int, str]] = []
-        eos_id = getattr(self.tok, "eos_token_id", None)
-        pad_id = getattr(self.tok, "pad_token_id", None)
-        bos_id = getattr(self.tok, "bos_token_id", None)
-
-        get_vocab_fn = getattr(self.tok, "get_vocab", None)
-        if callable(get_vocab_fn):
-            try:
-                vocab_map = get_vocab_fn()
-                for raw_tok, tid_obj in vocab_map.items():
-                    tid = int(tid_obj)
-                    if tid >= v_sz or tid in (pad_id, bos_id):
-                        continue
-                    if eos_id is not None and tid == eos_id:
-                        pieces.append((tid, ""))
-                        continue
-                    s = str(raw_tok).replace("\u2581", " ").replace("\u0120", " ")
-                    if s and all(c.isdigit() or c in (",", "]", "}", "\n", " ") for c in s):
-                        pieces.append((tid, s))
-                if pieces:
-                    self._pieces_cache = pieces
-                    return pieces
-            except Exception:
-                pieces.clear()
-
-        for tid in range(v_sz):
-            if tid in (pad_id, bos_id):
-                continue
-            if eos_id is not None and tid == eos_id:
-                pieces.append((tid, ""))
-                continue
-            s = self._decode_piece(tid)
-            if not s or "\ufffd" in s:
-                continue
-            if all(c.isdigit() or c in (",", "]", "}", "\n", " ") for c in s):
-                pieces.append((tid, s))
-        self._pieces_cache = pieces
-        return pieces
+    def _vocab_pieces(self, v_sz: int) -> tuple[tuple[int, str], ...]:
+        return _get_cached_vocab_pieces(self.tok, v_sz)
 
     def _is_valid_prefix(self, text: str) -> tuple[bool, bool]:
         """Return (is_valid_partial_or_complete_prefix, is_complete_json)."""

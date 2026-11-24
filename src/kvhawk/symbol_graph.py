@@ -4,8 +4,29 @@ from __future__ import annotations
 import json
 import os
 import posixpath
+import struct
+import threading
+import time
 from pathlib import Path
 from typing import Any, Iterable
+
+import numpy as np
+
+from .mmap_store import safe_replace
+
+SG_BINARY_MAGIC = b"KVHKSG01"
+SG_FORMAT_VERSION = 1
+
+# 100-byte header:
+# magic(8), version(u32), flags(u32), n_edges(u64),
+# n_strings(u32), str_bytes_len(u64),
+# n_out_nodes(u32), total_out_edges(u64),
+# n_sym_entries(u32), total_sym_bids(u64),
+# n_ns_files(u32), total_nf_bids(u64),
+# n_file_imps(u32), total_fi_imps(u64),
+# n_meta(u32), n_ref_nodes(u32), total_refs(u64)
+_SG_HEADER_STRUCT = struct.Struct("<8sIIQIQIQIQIQIQIIQ")
+assert _SG_HEADER_STRUCT.size == 100
 
 _EXT_SUFFIX_CANDIDATES: tuple[str, ...] = (
     "",
@@ -66,6 +87,7 @@ class SymbolGraphIndex:
     def __init__(self):
         self._snap: Any = None
         self._lazy_json_path: Path | None = None
+        self._lazy_bin_path: Path | None = None
         self._lazy_n_symbols = 0
         self._suffixes_built = False
         self.symbol_to_bids: dict[str, set[int]] = {}
@@ -80,10 +102,14 @@ class SymbolGraphIndex:
         self.in_edges: dict[int, set[int]] = {}
         self._in_edges_hydrated_from_snap = False
         self.n_edges = 0
+        self._load_lock = threading.RLock()
+        self._mounted_graphs: dict[str, dict[str, Any]] = {}
+        self._pending_mounts: dict[str, tuple[Path, int, str, int, int]] = {}
 
     def clear(self):
         self._snap = None
         self._lazy_json_path = None
+        self._lazy_bin_path = None
         self._lazy_n_symbols = 0
         self._suffixes_built = False
         self.symbol_to_bids.clear()
@@ -98,12 +124,19 @@ class SymbolGraphIndex:
         self.in_edges.clear()
         self._in_edges_hydrated_from_snap = False
         self.n_edges = 0
+        self._mounted_graphs.clear()
+        self._pending_mounts.clear()
 
     @property
     def symbol_count(self) -> int:
-        if self._lazy_json_path is not None and not self.symbol_to_bids:
-            return int(self._lazy_n_symbols)
-        return len(self.symbol_to_bids)
+        base_n = (
+            int(self._lazy_n_symbols)
+            if ((self._lazy_bin_path is not None or self._lazy_json_path is not None) and not self.symbol_to_bids)
+            else len(self.symbol_to_bids)
+        )
+        if self._pending_mounts:
+            return base_n + sum(int(v[3]) for v in self._pending_mounts.values())
+        return base_n
 
     def _ensure_suffix_index(self):
         if self._suffixes_built:
@@ -146,6 +179,7 @@ class SymbolGraphIndex:
                 rev = self.in_edges.get(dst)
                 if rev is not None:
                     rev.discard(bid)
+            self.n_edges = max(0, self.n_edges - len(old_out))
         self.in_edges.pop(bid, None)
         if meta is not None:
             rel_path, ns, *_ = meta
@@ -400,6 +434,11 @@ class SymbolGraphIndex:
             return m
         if self._snap is not None and 0 <= bid < self._snap.n_records:
             return self._snap.get_block_meta_tuple(bid)
+        if self._pending_mounts:
+            self._ensure_loaded()
+            m = self.bid_to_meta.get(bid)
+            if m is not None:
+                return m
         return None
 
     def get_out_edges(self, bid: int) -> tuple[int, ...]:
@@ -407,18 +446,563 @@ class SymbolGraphIndex:
             return self.out_edges[bid]
         if self._snap is not None and 0 <= bid < self._snap.n_records:
             return self._snap.get_edge_ids(bid)
+        if self._pending_mounts:
+            self._ensure_loaded()
+            if bid in self.out_edges:
+                return self.out_edges[bid]
         return ()
 
     def _ensure_in_edges(self):
-        if self._in_edges_hydrated_from_snap or self._snap is None:
-            return
-        for src, dsts in self._snap.iter_base_edges():
-            for d in dsts:
-                self.in_edges.setdefault(d, set()).add(src)
-        self._in_edges_hydrated_from_snap = True
+        with self._load_lock:
+            if self._in_edges_hydrated_from_snap or self._snap is None:
+                return
+            for src, dsts in self._snap.iter_base_edges():
+                for d in dsts:
+                    self.in_edges.setdefault(d, set()).add(src)
+            self._in_edges_hydrated_from_snap = True
+
+    @staticmethod
+    def _resolve_bin_path(path: str | Path) -> Path:
+        p = Path(path)
+        if p.is_dir() or (not p.suffix and p.name != "symbol_graph.bin"):
+            return p / "symbol_graph.bin"
+        return p
+
+    def save_binary(self, path: str | Path) -> Path:
+        """Persist symbol graph to binary CSR format (`KVHKSG01`) with UTF-8 string pool (zero JSON)."""
+        self._ensure_loaded()
+        target = self._resolve_bin_path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        str_to_id: dict[str, int] = {"": 0}
+        str_chunks: list[bytes] = [b""]
+        str_offs: list[int] = [0, 0]
+        str_cursor = 0
+
+        def _intern(val: str) -> int:
+            nonlocal str_cursor
+            s = str(val)
+            hit = str_to_id.get(s)
+            if hit is not None:
+                return hit
+            raw = s.encode("utf-8")
+            idx = len(str_to_id)
+            str_to_id[s] = idx
+            str_chunks.append(raw)
+            str_cursor += len(raw)
+            str_offs.append(str_cursor)
+            return idx
+
+        # Merge any base snap edges not overridden in self.out_edges
+        out_map: dict[int, tuple[int, ...]] = dict(self.out_edges)
+        if self._snap is not None:
+            for src, dsts in self._snap.iter_base_edges():
+                if src not in out_map and dsts:
+                    out_map[src] = dsts
+
+        out_nodes = sorted(out_map.keys())
+        out_offs: list[int] = [0]
+        out_edges_flat: list[int] = []
+        for u in out_nodes:
+            dsts = out_map[u]
+            out_edges_flat.extend(int(d) for d in dsts)
+            out_offs.append(len(out_edges_flat))
+
+        sym_items = [(sym, sorted(bids)) for sym, bids in self.symbol_to_bids.items() if bids]
+        sym_items.sort(key=lambda kv: kv[0])
+        sym_sids: list[int] = []
+        sym_offs: list[int] = [0]
+        sym_bids_flat: list[int] = []
+        for sym, blist in sym_items:
+            sym_sids.append(_intern(sym))
+            sym_bids_flat.extend(int(b) for b in blist)
+            sym_offs.append(len(sym_bids_flat))
+
+        nf_items = sorted(self.ns_file_to_bids.items(), key=lambda kv: kv[0])
+        nf_ns_sids: list[int] = []
+        nf_rel_sids: list[int] = []
+        nf_offs: list[int] = [0]
+        nf_bids_flat: list[int] = []
+        for (ns, rel), blist in nf_items:
+            if not blist:
+                continue
+            nf_ns_sids.append(_intern(ns))
+            nf_rel_sids.append(_intern(rel))
+            nf_bids_flat.extend(int(b) for b in blist)
+            nf_offs.append(len(nf_bids_flat))
+
+        fi_items = sorted(((k, v) for k, v in self.file_imports.items() if v), key=lambda kv: kv[0])
+        fi_ns_sids: list[int] = []
+        fi_rel_sids: list[int] = []
+        fi_offs: list[int] = [0]
+        fi_imp_sids: list[int] = []
+        for (ns, rel), imps in fi_items:
+            fi_ns_sids.append(_intern(ns))
+            fi_rel_sids.append(_intern(rel))
+            fi_imp_sids.extend(_intern(imp) for imp in imps)
+            fi_offs.append(len(fi_imp_sids))
+
+        meta_items = sorted(self.bid_to_meta.items(), key=lambda kv: kv[0])
+        meta_bids: list[int] = []
+        meta_rel_sids: list[int] = []
+        meta_ns_sids: list[int] = []
+        meta_sym_sids: list[int] = []
+        meta_scope_sids: list[int] = []
+        meta_kind_sids: list[int] = []
+        for bid, (rel, ns, sym, scope, kind) in meta_items:
+            meta_bids.append(int(bid))
+            meta_rel_sids.append(_intern(rel))
+            meta_ns_sids.append(_intern(ns))
+            meta_sym_sids.append(_intern(sym))
+            meta_scope_sids.append(_intern(scope))
+            meta_kind_sids.append(_intern(kind))
+
+        ref_items = sorted(((b, r) for b, r in self.bid_to_refs.items() if r), key=lambda kv: kv[0])
+        ref_bids: list[int] = []
+        ref_offs: list[int] = [0]
+        ref_sids: list[int] = []
+        for bid, refs in ref_items:
+            ref_bids.append(int(bid))
+            ref_sids.extend(_intern(r) for r in refs)
+            ref_offs.append(len(ref_sids))
+
+        str_pool_bytes = b"".join(str_chunks)
+        hdr = _SG_HEADER_STRUCT.pack(
+            SG_BINARY_MAGIC,
+            SG_FORMAT_VERSION,
+            0,
+            int(max(self.n_edges, len(out_edges_flat))),
+            len(str_to_id),
+            len(str_pool_bytes),
+            len(out_nodes),
+            len(out_edges_flat),
+            len(sym_sids),
+            len(sym_bids_flat),
+            len(nf_ns_sids),
+            len(nf_bids_flat),
+            len(fi_ns_sids),
+            len(fi_imp_sids),
+            len(meta_bids),
+            len(ref_bids),
+            len(ref_sids),
+        )
+
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.{time.time_ns()}.tmp")
+        try:
+            with tmp.open("wb") as fh:
+                fh.write(hdr)
+                fh.write(np.asarray(str_offs, dtype="<u8").tobytes())
+                if str_pool_bytes:
+                    fh.write(str_pool_bytes)
+
+                fh.write(np.asarray(out_nodes, dtype="<i8").tobytes())
+                fh.write(np.asarray(out_offs, dtype="<i8").tobytes())
+                fh.write(np.asarray(out_edges_flat, dtype="<i8").tobytes())
+
+                fh.write(np.asarray(sym_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(sym_offs, dtype="<u8").tobytes())
+                fh.write(np.asarray(sym_bids_flat, dtype="<i8").tobytes())
+
+                fh.write(np.asarray(nf_ns_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(nf_rel_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(nf_offs, dtype="<u8").tobytes())
+                fh.write(np.asarray(nf_bids_flat, dtype="<i8").tobytes())
+
+                fh.write(np.asarray(fi_ns_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(fi_rel_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(fi_offs, dtype="<u8").tobytes())
+                fh.write(np.asarray(fi_imp_sids, dtype="<u4").tobytes())
+
+                fh.write(np.asarray(meta_bids, dtype="<i8").tobytes())
+                fh.write(np.asarray(meta_rel_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(meta_ns_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(meta_sym_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(meta_scope_sids, dtype="<u4").tobytes())
+                fh.write(np.asarray(meta_kind_sids, dtype="<u4").tobytes())
+
+                fh.write(np.asarray(ref_bids, dtype="<i8").tobytes())
+                fh.write(np.asarray(ref_offs, dtype="<u8").tobytes())
+                fh.write(np.asarray(ref_sids, dtype="<u4").tobytes())
+            safe_replace(tmp, target)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
+        return target
+
+    def _read_binary_into(
+        self,
+        bin_path: Path,
+        clear_first: bool = True,
+        bid_offset: int = 0,
+        override_namespace: str | None = None,
+        mount_tracker: dict[str, Any] | None = None,
+    ) -> bool:
+        if not bin_path.is_file():
+            return False
+        raw = bin_path.read_bytes()
+        if len(raw) < _SG_HEADER_STRUCT.size:
+            raise ValueError(f"Truncated symbol_graph binary header in {bin_path}")
+        (
+            magic,
+            ver,
+            _flags,
+            n_edges_hdr,
+            n_strings,
+            str_bytes_len,
+            n_out_nodes,
+            total_out_edges,
+            n_sym_entries,
+            total_sym_bids,
+            n_ns_files,
+            total_nf_bids,
+            n_file_imps,
+            total_fi_imps,
+            n_meta,
+            n_ref_nodes,
+            total_refs,
+        ) = _SG_HEADER_STRUCT.unpack_from(raw, 0)
+        if magic != SG_BINARY_MAGIC or ver != SG_FORMAT_VERSION:
+            raise ValueError(f"Invalid symbol_graph binary magic={magic!r} version={ver}")
+
+        mv = memoryview(raw)
+        pos = _SG_HEADER_STRUCT.size
+
+        def _take_arr(dtype: Any, count: int) -> np.ndarray:
+            nonlocal pos
+            item_sz = np.dtype(dtype).itemsize
+            nbytes = int(count) * item_sz
+            if pos + nbytes > len(raw):
+                raise ValueError(f"Truncated symbol_graph binary payload in {bin_path}")
+            arr = np.frombuffer(mv, dtype=dtype, count=int(count), offset=pos)
+            pos += nbytes
+            return arr
+
+        str_offs = _take_arr("<u8", n_strings + 1)
+        if pos + str_bytes_len > len(raw):
+            raise ValueError(f"Truncated string pool in {bin_path}")
+        str_pool_bytes = raw[pos : pos + str_bytes_len]
+        pos += str_bytes_len
+        strs = [
+            str_pool_bytes[int(s) : int(e)].decode("utf-8")
+            for s, e in zip(str_offs[:-1].tolist(), str_offs[1:].tolist())
+        ]
+
+        out_nodes = _take_arr("<i8", n_out_nodes)
+        out_offs = _take_arr("<i8", n_out_nodes + 1)
+        out_edges_flat = _take_arr("<i8", total_out_edges)
+
+        sym_sids = _take_arr("<u4", n_sym_entries)
+        sym_offs = _take_arr("<u8", n_sym_entries + 1)
+        sym_bids_flat = _take_arr("<i8", total_sym_bids)
+
+        nf_ns_sids = _take_arr("<u4", n_ns_files)
+        nf_rel_sids = _take_arr("<u4", n_ns_files)
+        nf_offs = _take_arr("<u8", n_ns_files + 1)
+        nf_bids_flat = _take_arr("<i8", total_nf_bids)
+
+        fi_ns_sids = _take_arr("<u4", n_file_imps)
+        fi_rel_sids = _take_arr("<u4", n_file_imps)
+        fi_offs = _take_arr("<u8", n_file_imps + 1)
+        fi_imp_sids = _take_arr("<u4", total_fi_imps)
+
+        meta_bids = _take_arr("<i8", n_meta)
+        meta_rel_sids = _take_arr("<u4", n_meta)
+        meta_ns_sids = _take_arr("<u4", n_meta)
+        meta_sym_sids = _take_arr("<u4", n_meta)
+        meta_scope_sids = _take_arr("<u4", n_meta)
+        meta_kind_sids = _take_arr("<u4", n_meta)
+
+        ref_bids = _take_arr("<i8", n_ref_nodes)
+        ref_offs = _take_arr("<u8", n_ref_nodes + 1)
+        ref_sids = _take_arr("<u4", total_refs)
+
+        if clear_first:
+            self.clear()
+
+        off = int(bid_offset)
+        ns_ov = str(override_namespace) if override_namespace else None
+
+        # 1) Symbol tables
+        sym_bids_list = sym_bids_flat.tolist()
+        for sid, s0, e0 in zip(sym_sids.tolist(), sym_offs[:-1].tolist(), sym_offs[1:].tolist()):
+            sym = strs[sid]
+            if not sym:
+                continue
+            remapped = [int(b) + off for b in sym_bids_list[int(s0) : int(e0)]]
+            if not remapped:
+                continue
+            self.symbol_to_bids.setdefault(sym, set()).update(remapped)
+            self.symbol_lower_to_keys.setdefault(sym.lower(), set()).add(sym)
+            for b in remapped:
+                prev = self.bid_to_symbols.get(b)
+                if prev is None:
+                    self.bid_to_symbols[b] = (sym,)
+                elif sym not in prev:
+                    self.bid_to_symbols[b] = (*prev, sym)
+                if mount_tracker is not None:
+                    mount_tracker["bids"].add(b)
+
+        # 2) ns_file_to_bids
+        nf_bids_list = nf_bids_flat.tolist()
+        for ns_id, rel_id, s0, e0 in zip(
+            nf_ns_sids.tolist(), nf_rel_sids.tolist(), nf_offs[:-1].tolist(), nf_offs[1:].tolist()
+        ):
+            ns = ns_ov if ns_ov is not None else (strs[ns_id] or "default")
+            rel = strs[rel_id]
+            remapped = [int(b) + off for b in nf_bids_list[int(s0) : int(e0)]]
+            if not remapped:
+                continue
+            key = (ns, rel)
+            cur = self.ns_file_to_bids.get(key)
+            if cur is None:
+                self.ns_file_to_bids[key] = remapped
+            else:
+                cur_set = set(cur)
+                cur.extend(b for b in remapped if b not in cur_set)
+            if mount_tracker is not None:
+                mount_tracker["ns_file_keys"].add(key)
+                mount_tracker["bids"].update(remapped)
+
+        # 3) file_imports
+        fi_imp_list = fi_imp_sids.tolist()
+        for ns_id, rel_id, s0, e0 in zip(
+            fi_ns_sids.tolist(), fi_rel_sids.tolist(), fi_offs[:-1].tolist(), fi_offs[1:].tolist()
+        ):
+            ns = ns_ov if ns_ov is not None else (strs[ns_id] or "default")
+            rel = strs[rel_id]
+            imps = tuple(strs[idx] for idx in fi_imp_list[int(s0) : int(e0)])
+            if not imps:
+                continue
+            key = (ns, rel)
+            prev_imps = self.file_imports.get(key)
+            self.file_imports[key] = imps if prev_imps is None else tuple(dict.fromkeys((*prev_imps, *imps)))
+            if mount_tracker is not None:
+                mount_tracker["file_imp_keys"].add(key)
+
+        # 4) bid_meta table
+        for b_raw, r_id, n_id, sy_id, sc_id, k_id in zip(
+            meta_bids.tolist(),
+            meta_rel_sids.tolist(),
+            meta_ns_sids.tolist(),
+            meta_sym_sids.tolist(),
+            meta_scope_sids.tolist(),
+            meta_kind_sids.tolist(),
+        ):
+            b = int(b_raw) + off
+            ns = ns_ov if ns_ov is not None else (strs[n_id] or "default")
+            self.bid_to_meta[b] = (strs[r_id], ns, strs[sy_id], strs[sc_id], strs[k_id])
+            if mount_tracker is not None:
+                mount_tracker["bids"].add(b)
+
+        # 5) bid_to_refs
+        ref_sid_list = ref_sids.tolist()
+        for b_raw, s0, e0 in zip(ref_bids.tolist(), ref_offs[:-1].tolist(), ref_offs[1:].tolist()):
+            b = int(b_raw) + off
+            refs = tuple(strs[idx] for idx in ref_sid_list[int(s0) : int(e0)])
+            if refs:
+                self.bid_to_refs[b] = refs
+                if mount_tracker is not None:
+                    mount_tracker["bids"].add(b)
+
+        # 6) CSR out_edges & in_edges
+        oe_list = out_edges_flat.tolist()
+        for u_raw, s0, e0 in zip(out_nodes.tolist(), out_offs[:-1].tolist(), out_offs[1:].tolist()):
+            u = int(u_raw) + off
+            dsts = tuple(int(d) + off for d in oe_list[int(s0) : int(e0)])
+            self._set_out_edges(u, dsts)
+            if mount_tracker is not None:
+                mount_tracker["bids"].add(u)
+
+        if clear_first or mount_tracker is None:
+            self.n_edges = int(max(self.n_edges, n_edges_hdr))
+        if n_out_nodes > 0 or n_edges_hdr == 0:
+            self._in_edges_hydrated_from_snap = True
+        self._suffixes_built = False
+        return True
+
+    def load_binary(self, path: str | Path) -> bool:
+        """Load symbol graph from binary CSR format (`KVHKSG01`) with zero `json.loads()`."""
+        target = self._resolve_bin_path(path)
+        return self._read_binary_into(target, clear_first=True)
+
+    def _read_json_into(
+        self,
+        json_path: Path,
+        bid_offset: int = 0,
+        override_namespace: str | None = None,
+        mount_tracker: dict[str, Any] | None = None,
+    ) -> bool:
+        if not json_path.is_file():
+            return False
+        raw = json.loads(json_path.read_text(encoding="utf-8"))
+        off = int(bid_offset)
+        ns_ov = str(override_namespace) if override_namespace else None
+
+        bid_first_sym: dict[int, str] = {}
+        for sym, bids in raw.get("symbol_to_bids", {}).items():
+            remapped = {int(b) + off for b in bids}
+            if not remapped:
+                continue
+            self.symbol_to_bids.setdefault(sym, set()).update(remapped)
+            self.symbol_lower_to_keys.setdefault(sym.lower(), set()).add(sym)
+            for b in remapped:
+                bid_first_sym.setdefault(b, sym)
+                prev = self.bid_to_symbols.get(b)
+                if prev is None:
+                    self.bid_to_symbols[b] = (sym,)
+                elif sym not in prev:
+                    self.bid_to_symbols[b] = (*prev, sym)
+                if mount_tracker is not None:
+                    mount_tracker["bids"].add(b)
+
+        for ns_orig, fdict in raw.get("ns_file_to_bids", {}).items():
+            ns = ns_ov if ns_ov is not None else (str(ns_orig) or "default")
+            for rel, bids in fdict.items():
+                remapped = [int(b) + off for b in bids]
+                if not remapped:
+                    continue
+                key = (ns, rel)
+                cur = self.ns_file_to_bids.get(key)
+                if cur is None:
+                    self.ns_file_to_bids[key] = remapped
+                else:
+                    cur_set = set(cur)
+                    cur.extend(b for b in remapped if b not in cur_set)
+                for b in remapped:
+                    if b not in self.bid_to_meta:
+                        self.bid_to_meta[b] = (rel, ns, bid_first_sym.get(b, ""), "", "")
+                if mount_tracker is not None:
+                    mount_tracker["ns_file_keys"].add(key)
+                    mount_tracker["bids"].update(remapped)
+
+        for ns_orig, fdict in raw.get("file_imports", {}).items():
+            ns = ns_ov if ns_ov is not None else (str(ns_orig) or "default")
+            for rel, imps in fdict.items():
+                tup = tuple(imps)
+                if not tup:
+                    continue
+                key = (ns, rel)
+                prev_imps = self.file_imports.get(key)
+                self.file_imports[key] = tup if prev_imps is None else tuple(dict.fromkeys((*prev_imps, *tup)))
+                if mount_tracker is not None:
+                    mount_tracker["file_imp_keys"].add(key)
+
+        if mount_tracker is None:
+            self.n_edges = int(raw.get("n_edges", self.n_edges))
+        self._suffixes_built = False
+        return True
+
+    def save(self, cache_dir: str | Path) -> Path:
+        """Persist symbol graph preferring binary CSR `symbol_graph.bin`."""
+        return self.save_binary(Path(cache_dir) / "symbol_graph.bin")
+
+    def load(self, cache_dir: str | Path) -> bool:
+        """Load symbol graph preferring `symbol_graph.bin` with `symbol_graph.json` fallback."""
+        cdir = Path(cache_dir)
+        bin_p = cdir / "symbol_graph.bin"
+        if bin_p.is_file():
+            return self.load_binary(bin_p)
+        json_p = cdir / "symbol_graph.json"
+        if json_p.is_file():
+            self.clear()
+            return self._read_json_into(json_p)
+        return False
+
+    def attach_mounted_graph(
+        self,
+        mount_name: str,
+        img_dir: str | Path,
+        bid_offset: int,
+        namespace: str = "default",
+        lazy: bool = True,
+        n_symbols: int = 0,
+        n_edges: int = 0,
+    ) -> bool:
+        """Attach a mounted image's `symbol_graph.bin` (or `.json` fallback) with `bid_offset` remapping."""
+        with self._load_lock:
+            name = str(mount_name)
+            if name in self._mounted_graphs or name in self._pending_mounts:
+                self.detach_mounted_graph(name)
+
+            mdir = Path(img_dir)
+            bin_p = mdir / "symbol_graph.bin"
+            json_p = mdir / "symbol_graph.json"
+            if not bin_p.is_file() and not json_p.is_file():
+                return False
+
+            ns = str(namespace or "default")
+            if lazy:
+                self._pending_mounts[name] = (
+                    mdir,
+                    int(bid_offset),
+                    ns,
+                    int(n_symbols),
+                    int(n_edges),
+                )
+                self.n_edges += int(n_edges)
+                return True
+
+            self._ensure_loaded()
+            tracker: dict[str, Any] = {
+                "bids": set(),
+                "ns_file_keys": set(),
+                "file_imp_keys": set(),
+                "bid_offset": int(bid_offset),
+                "namespace": ns,
+            }
+            if bin_p.is_file():
+                ok = self._read_binary_into(
+                    bin_p,
+                    clear_first=False,
+                    bid_offset=int(bid_offset),
+                    override_namespace=ns,
+                    mount_tracker=tracker,
+                )
+            else:
+                ok = self._read_json_into(
+                    json_p,
+                    bid_offset=int(bid_offset),
+                    override_namespace=ns,
+                    mount_tracker=tracker,
+                )
+            if ok:
+                self._mounted_graphs[name] = tracker
+            return ok
+
+    def detach_mounted_graph(self, mount_name: str) -> bool:
+        """Remove all symbol/file/edge entries belonging to a mounted image graph cleanly."""
+        with self._load_lock:
+            name = str(mount_name)
+            pend = self._pending_mounts.pop(name, None)
+            if pend is not None:
+                self.n_edges = max(0, self.n_edges - int(pend[4]))
+                return True
+            tracker = self._mounted_graphs.pop(name, None)
+            if tracker is None:
+                return False
+            self._ensure_loaded()
+            bids: set[int] = tracker["bids"]
+            for bid in bids:
+                self._unregister_bid(bid)
+            for key in tracker["ns_file_keys"]:
+                lst = self.ns_file_to_bids.get(key)
+                if lst is not None:
+                    rem = [b for b in lst if b not in bids]
+                    if rem:
+                        self.ns_file_to_bids[key] = rem
+                    else:
+                        self.ns_file_to_bids.pop(key, None)
+            for key in tracker["file_imp_keys"]:
+                if key not in self.ns_file_to_bids:
+                    self.file_imports.pop(key, None)
+            self.ns_suffix_to_rels.clear()
+            self._suffixes_built = False
+            return True
 
     def save_json(self, cache_dir: Path):
         self._ensure_loaded()
+        cache_dir = Path(cache_dir)
+        cache_dir.mkdir(parents=True, exist_ok=True)
         sym_map = {k: sorted(v) for k, v in self.symbol_to_bids.items() if v}
         ns_files: dict[str, dict[str, list[int]]] = {}
         for (ns, rel), bids in self.ns_file_to_bids.items():
@@ -435,46 +1019,80 @@ class SymbolGraphIndex:
         }
         tmp = cache_dir / f".symbol_graph_{os.getpid()}.json"
         tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-        os.replace(tmp, cache_dir / "symbol_graph.json")
+        safe_replace(tmp, cache_dir / "symbol_graph.json")
 
     def load_mmap(self, cache_dir: Path, snap: Any, n_symbols: int = 0, n_edges: int = 0) -> bool:
-        """Bind read-only MmapSnapshot & defer symbol_graph.json hydration until first query/mutation."""
-        p = Path(cache_dir) / "symbol_graph.json"
+        """Bind read-only MmapSnapshot & defer symbol_graph.bin / .json hydration until first query/mutation."""
+        cdir = Path(cache_dir)
+        bin_p = cdir / "symbol_graph.bin"
+        json_p = cdir / "symbol_graph.json"
         self.clear()
         self._snap = snap
         self._lazy_n_symbols = int(n_symbols)
         self.n_edges = int(n_edges)
-        if not p.is_file():
-            return False
-        self._lazy_json_path = p
-        return True
+        if bin_p.is_file():
+            self._lazy_bin_path = bin_p
+            return True
+        if json_p.is_file():
+            self._lazy_json_path = json_p
+            return True
+        return False
 
     def _ensure_loaded(self):
-        p = self._lazy_json_path
-        if p is None:
-            return
-        self._lazy_json_path = None
-        if not p.is_file():
-            return
-        try:
-            raw = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return
-        for sym, bids in raw.get("symbol_to_bids", {}).items():
-            bset = {int(b) for b in bids}
-            if bset:
-                self.symbol_to_bids[sym] = bset
-                self.symbol_lower_to_keys.setdefault(sym.lower(), set()).add(sym)
-                for b in bset:
-                    prev = self.bid_to_symbols.get(b)
-                    self.bid_to_symbols[b] = (sym,) if prev is None else (*prev, sym)
-        for ns, fdict in raw.get("ns_file_to_bids", {}).items():
-            for rel, bids in fdict.items():
-                self.ns_file_to_bids[(ns, rel)] = [int(b) for b in bids]
-        for ns, fdict in raw.get("file_imports", {}).items():
-            for rel, imps in fdict.items():
-                self.file_imports[(ns, rel)] = tuple(imps)
-        self.n_edges = int(raw.get("n_edges", self.n_edges))
+        with self._load_lock:
+            bp = self._lazy_bin_path
+            if bp is not None:
+                self._lazy_bin_path = None
+                if bp.is_file():
+                    try:
+                        self._read_binary_into(bp, clear_first=False)
+                    except Exception:
+                        pass
+            else:
+                p = self._lazy_json_path
+                if p is not None:
+                    self._lazy_json_path = None
+                    if p.is_file():
+                        try:
+                            self._read_json_into(p)
+                        except Exception:
+                            pass
+
+            if self._pending_mounts:
+                pending = list(self._pending_mounts.items())
+                self._pending_mounts.clear()
+                for m_name, (mdir, bid_off, ns, _est_syms, est_edges) in pending:
+                    self.n_edges = max(0, self.n_edges - int(est_edges))
+                    bin_p = mdir / "symbol_graph.bin"
+                    json_p = mdir / "symbol_graph.json"
+                    tracker: dict[str, Any] = {
+                        "bids": set(),
+                        "ns_file_keys": set(),
+                        "file_imp_keys": set(),
+                        "bid_offset": int(bid_off),
+                        "namespace": ns,
+                    }
+                    ok = False
+                    try:
+                        if bin_p.is_file():
+                            ok = self._read_binary_into(
+                                bin_p,
+                                clear_first=False,
+                                bid_offset=int(bid_off),
+                                override_namespace=ns,
+                                mount_tracker=tracker,
+                            )
+                        elif json_p.is_file():
+                            ok = self._read_json_into(
+                                json_p,
+                                bid_offset=int(bid_off),
+                                override_namespace=ns,
+                                mount_tracker=tracker,
+                            )
+                    except Exception:
+                        ok = False
+                    if ok:
+                        self._mounted_graphs[m_name] = tracker
 
     def find_symbol(
         self,

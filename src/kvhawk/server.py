@@ -1,15 +1,211 @@
-"""Remote HTTP Daemon (`kvhawkd`) exposing a KVHawkWorkspace over LAN/Tailscale/cloud."""
+"""Remote HTTP Daemon (`kvhawkd`) exposing a KVHawkWorkspace over LAN/Tailscale/cloud or local UDS."""
 from __future__ import annotations
 
 import argparse
+import collections
+import datetime
 import hmac
 import json
+import math
 import os
+import signal
+import ssl
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from .workspace import KVHawkWorkspace
+
+DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024
+DEFAULT_REQUEST_TIMEOUT_S = 30.0
+
+READ_ROUTES: frozenset[str] = frozenset({
+    "/health",
+    "/metrics",
+    "/v1/layers",
+    "/v1/search",
+    "/v1/locate",
+    "/v1/brief",
+    "/v1/select",
+    "/v1/symbol",
+    "/v1/graph",
+    "/v1/impact",
+    "/v1/verify",
+})
+
+WRITE_ROUTES: frozenset[str] = frozenset({
+    "/v1/index",
+    "/v1/patch",
+    "/v1/mount",
+    "/v1/mount_image",
+    "/v1/unmount",
+    "/v1/layers/commit",
+    "/v1/layers/load",
+    "/v1/layers/pop",
+})
+
+
+class PayloadTooLargeError(Exception):
+    """Raised when an HTTP request body exceeds `max_body_bytes`."""
+
+
+class DaemonMetrics:
+    """Thread-safe request, error, latency, and workspace gauge metrics for `kvhawkd`."""
+
+    def __init__(self, max_latency_samples: int = 1024):
+        self._lock = threading.Lock()
+        self.started_at = time.monotonic()
+        self.requests_total = 0
+        self.errors_4xx = 0
+        self.errors_5xx = 0
+        self.status_counts: dict[str, int] = {"2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0}
+        self.route_counts: dict[str, int] = {}
+        self.latency_ms_sum = 0.0
+        self.latency_ms_count = 0
+        self.latency_ms_max = 0.0
+        self._latency_samples: collections.deque[float] = collections.deque(maxlen=max(16, int(max_latency_samples)))
+
+    def record(self, method: str, route: str, status: int, latency_ms: float) -> None:
+        lat = max(0.0, float(latency_ms))
+        st = int(status)
+        with self._lock:
+            self.requests_total += 1
+            if 200 <= st < 300:
+                self.status_counts["2xx"] += 1
+            elif 300 <= st < 400:
+                self.status_counts["3xx"] += 1
+            elif 400 <= st < 500:
+                self.status_counts["4xx"] += 1
+                self.errors_4xx += 1
+            elif 500 <= st < 600:
+                self.status_counts["5xx"] += 1
+                self.errors_5xx += 1
+            rkey = f"{method} {route}"
+            self.route_counts[rkey] = self.route_counts.get(rkey, 0) + 1
+            self.latency_ms_sum += lat
+            self.latency_ms_count += 1
+            if lat > self.latency_ms_max:
+                self.latency_ms_max = lat
+            self._latency_samples.append(lat)
+
+    @staticmethod
+    def _percentile(sorted_vals: list[float], pct: float) -> float:
+        if not sorted_vals:
+            return 0.0
+        idx = min(len(sorted_vals) - 1, max(0, int(math.ceil((pct / 100.0) * len(sorted_vals))) - 1))
+        return round(sorted_vals[idx], 3)
+
+    def _workspace_gauges(self, workspace: KVHawkWorkspace) -> dict[str, Any]:
+        try:
+            st = workspace.stats()
+        except Exception:
+            st = {}
+        active = int(st.get("active_blocks", 0) or 0)
+        tombstoned = int(st.get("tombstoned_blocks", 0) or 0)
+        total = int(st.get("total_blocks", active + tombstoned) or 0)
+        return {
+            "active_blocks": active,
+            "tombstoned_blocks": tombstoned,
+            "total_blocks": total,
+            "n_files": int(st.get("n_files", 0) or 0),
+            "n_symbols": int(st.get("n_symbols", 0) or 0),
+            "n_graph_edges": int(st.get("n_graph_edges", 0) or 0),
+            "mode": str(st.get("mode", "unknown")),
+        }
+
+    def snapshot(self, workspace: KVHawkWorkspace) -> dict[str, Any]:
+        with self._lock:
+            samples = sorted(self._latency_samples)
+            lat_count = self.latency_ms_count
+            lat_sum = self.latency_ms_sum
+            lat_max = self.latency_ms_max
+            req_total = self.requests_total
+            err_4xx = self.errors_4xx
+            err_5xx = self.errors_5xx
+            status_counts = dict(self.status_counts)
+            route_counts = dict(self.route_counts)
+            uptime_s = max(0.0, time.monotonic() - self.started_at)
+
+        gauges = self._workspace_gauges(workspace)
+        avg_ms = (lat_sum / lat_count) if lat_count > 0 else 0.0
+        return {
+            "uptime_s": round(uptime_s, 3),
+            "requests_total": req_total,
+            "errors_4xx": err_4xx,
+            "errors_5xx": err_5xx,
+            "status_counts": status_counts,
+            "routes": route_counts,
+            "latency_ms": {
+                "count": lat_count,
+                "sum": round(lat_sum, 3),
+                "avg": round(avg_ms, 3),
+                "p50": self._percentile(samples, 50.0),
+                "p95": self._percentile(samples, 95.0),
+                "max": round(lat_max, 3),
+            },
+            "active_blocks": gauges["active_blocks"],
+            "tombstoned_blocks": gauges["tombstoned_blocks"],
+            "total_blocks": gauges["total_blocks"],
+            "gauges": gauges,
+        }
+
+    def render_prometheus(self, workspace: KVHawkWorkspace) -> str:
+        snap = self.snapshot(workspace)
+        lat = snap["latency_ms"]
+        gauges = snap["gauges"]
+        lines = [
+            "# HELP kvhawk_requests_total Total HTTP requests handled by kvhawkd.",
+            "# TYPE kvhawk_requests_total counter",
+            f"kvhawk_requests_total {snap['requests_total']}",
+            "# HELP kvhawk_requests_4xx_total Total HTTP 4xx responses returned by kvhawkd.",
+            "# TYPE kvhawk_requests_4xx_total counter",
+            f"kvhawk_requests_4xx_total {snap['errors_4xx']}",
+            "# HELP kvhawk_requests_5xx_total Total HTTP 5xx responses returned by kvhawkd.",
+            "# TYPE kvhawk_requests_5xx_total counter",
+            f"kvhawk_requests_5xx_total {snap['errors_5xx']}",
+            "# HELP kvhawk_request_duration_ms_sum Cumulative HTTP request duration in milliseconds.",
+            "# TYPE kvhawk_request_duration_ms_sum counter",
+            f"kvhawk_request_duration_ms_sum {lat['sum']}",
+            "# HELP kvhawk_request_duration_ms_count Total timed HTTP requests.",
+            "# TYPE kvhawk_request_duration_ms_count counter",
+            f"kvhawk_request_duration_ms_count {lat['count']}",
+            "# HELP kvhawk_request_duration_ms_p50 Recent p50 HTTP request latency in milliseconds.",
+            "# TYPE kvhawk_request_duration_ms_p50 gauge",
+            f"kvhawk_request_duration_ms_p50 {lat['p50']}",
+            "# HELP kvhawk_request_duration_ms_p95 Recent p95 HTTP request latency in milliseconds.",
+            "# TYPE kvhawk_request_duration_ms_p95 gauge",
+            f"kvhawk_request_duration_ms_p95 {lat['p95']}",
+            "# HELP kvhawk_request_duration_ms_max Maximum observed HTTP request latency in milliseconds.",
+            "# TYPE kvhawk_request_duration_ms_max gauge",
+            f"kvhawk_request_duration_ms_max {lat['max']}",
+            "# HELP kvhawk_active_blocks Number of active indexed blocks in workspace.",
+            "# TYPE kvhawk_active_blocks gauge",
+            f"kvhawk_active_blocks {gauges['active_blocks']}",
+            "# HELP kvhawk_tombstoned_blocks Number of tombstoned blocks in workspace.",
+            "# TYPE kvhawk_tombstoned_blocks gauge",
+            f"kvhawk_tombstoned_blocks {gauges['tombstoned_blocks']}",
+            "# HELP kvhawk_total_blocks Total blocks (active + tombstoned) in workspace.",
+            "# TYPE kvhawk_total_blocks gauge",
+            f"kvhawk_total_blocks {gauges['total_blocks']}",
+            "# HELP kvhawk_files_indexed Number of indexed files in workspace.",
+            "# TYPE kvhawk_files_indexed gauge",
+            f"kvhawk_files_indexed {gauges['n_files']}",
+            "# HELP kvhawk_uptime_seconds Daemon uptime in seconds.",
+            "# TYPE kvhawk_uptime_seconds gauge",
+            f"kvhawk_uptime_seconds {snap['uptime_s']}",
+        ]
+        if snap["routes"]:
+            lines.append("# HELP kvhawk_route_requests_total HTTP requests partitioned by method and route.")
+            lines.append("# TYPE kvhawk_route_requests_total counter")
+            for rkey, cnt in sorted(snap["routes"].items()):
+                method, _, route = rkey.partition(" ")
+                esc_method = method.replace("\\", "\\\\").replace('"', '\\"')
+                esc_route = route.replace("\\", "\\\\").replace('"', '\\"')
+                lines.append(f'kvhawk_route_requests_total{{method="{esc_method}",route="{esc_route}"}} {cnt}')
+        return "\n".join(lines) + "\n"
 
 
 def _check_auth(headers, api_token: str | None) -> bool:
@@ -20,74 +216,210 @@ def _check_auth(headers, api_token: str | None) -> bool:
     return hmac.compare_digest(auth.encode("utf-8"), expected.encode("utf-8"))
 
 
-def create_server(
+def _resolve_auth_role(headers, api_token: str | None, read_token: str | None) -> str | None:
+    """Resolve caller role: 'admin', 'read', or None (unauthorized)."""
+    if not api_token and not read_token:
+        return "admin"
+    auth = headers.get("Authorization", "")
+    auth_b = auth.encode("utf-8")
+    if api_token and hmac.compare_digest(auth_b, f"Bearer {api_token}".encode("utf-8")):
+        return "admin"
+    if read_token and hmac.compare_digest(auth_b, f"Bearer {read_token}".encode("utf-8")):
+        return "read"
+    return None
+
+
+def _emit_log(json_logs: bool, event: str, message: str, **fields: Any) -> None:
+    if json_logs:
+        rec = {
+            "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "service": "kvhawkd",
+            "event": event,
+            "message": message,
+            **fields,
+        }
+        sys.stderr.write(json.dumps(rec, separators=(",", ":")) + "\n")
+    else:
+        sys.stderr.write(f"[kvhawkd] {message}\n")
+
+
+def _build_handler_class(
     workspace: KVHawkWorkspace,
-    host: str = "127.0.0.1",
-    port: int = 8420,
     api_token: str | None = None,
-) -> ThreadingHTTPServer:
-    """Create a multi-threaded HTTP server bound to `workspace`."""
+    read_token: str | None = None,
+    max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
+    request_timeout_s: float = DEFAULT_REQUEST_TIMEOUT_S,
+    json_logs: bool = False,
+    metrics: DaemonMetrics | None = None,
+) -> type[BaseHTTPRequestHandler]:
+    """Build an HTTP request handler class bound to `workspace` (reused by TCP and UDS servers)."""
+    metrics_obj = metrics if metrics is not None else DaemonMetrics()
+    max_body = int(max_body_bytes)
+    req_timeout = float(request_timeout_s) if request_timeout_s is not None and float(request_timeout_s) > 0 else None
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = req_timeout
 
-        def log_message(self, format: str, *args: Any):
-            sys.stderr.write(f"[kvhawkd] {self.address_string()} - {format % args}\n")
+        def setup(self) -> None:
+            super().setup()
+            if req_timeout is not None and getattr(self, "connection", None) is not None:
+                try:
+                    self.connection.settimeout(req_timeout)
+                except OSError:
+                    pass
 
-        def _send_json(self, status: int, payload: dict):
-            raw = json.dumps(payload).encode("utf-8")
+        def address_string(self) -> str:
+            addr = getattr(self, "client_address", None)
+            if isinstance(addr, tuple) and addr:
+                return str(addr[0])
+            if isinstance(addr, str) and addr:
+                return addr
+            return "unix"
+
+        def log_message(self, format: str, *args: Any) -> None:
+            if json_logs:
+                # Structured per-request access logs are emitted in _send_bytes; only emit unexpected stdlib messages.
+                if getattr(self, "_structured_logged", False):
+                    return
+                _emit_log(True, "http", format % args, client=self.address_string())
+            else:
+                sys.stderr.write(f"[kvhawkd] {self.address_string()} - {format % args}\n")
+
+        def _begin_request(self, method: str) -> tuple[str, str]:
+            self._req_t0 = time.perf_counter()
+            self._req_method = method
+            self._structured_logged = False
+            parsed = urlsplit(self.path)
+            self._req_route = parsed.path or "/"
+            return self._req_route, parsed.query
+
+        def _send_bytes(self, status: int, raw: bytes, content_type: str) -> None:
+            lat_ms = (time.perf_counter() - getattr(self, "_req_t0", time.perf_counter())) * 1000.0
+            method = getattr(self, "_req_method", self.command or "GET")
+            route = getattr(self, "_req_route", self.path.split("?", 1)[0])
+            metrics_obj.record(method, route, status, lat_ms)
+            if json_logs:
+                self._structured_logged = True
+                _emit_log(
+                    True,
+                    "access",
+                    f"{method} {route} -> {status}",
+                    client=self.address_string(),
+                    method=method,
+                    path=route,
+                    status=int(status),
+                    bytes=len(raw),
+                    latency_ms=round(lat_ms, 3),
+                )
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(raw)))
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(raw)
+
+        def _send_json(self, status: int, payload: dict) -> None:
+            raw = json.dumps(payload).encode("utf-8")
+            self._send_bytes(status, raw, "application/json")
+
+        def _send_text(self, status: int, text: str, content_type: str = "text/plain; charset=utf-8") -> None:
+            raw = text.encode("utf-8")
+            self._send_bytes(status, raw, content_type)
 
         def _read_json(self) -> dict:
             te = (self.headers.get("Transfer-Encoding") or "").lower()
             if "chunked" in te:
                 chunks = bytearray()
                 while True:
-                    size_line = self.rfile.readline()
+                    size_line = self.rfile.readline(65536)
                     if not size_line:
                         break
                     size_str = size_line.split(b";", 1)[0].strip()
                     if not size_str:
                         continue
-                    size = int(size_str, 16)
+                    try:
+                        size = int(size_str, 16)
+                    except ValueError as exc:
+                        raise ValueError(f"Invalid chunk size: {size_str!r}") from exc
+                    if size < 0:
+                        raise ValueError("Invalid negative chunk size")
                     if size == 0:
                         while True:
-                            trailer = self.rfile.readline()
+                            trailer = self.rfile.readline(65536)
                             if not trailer or trailer in (b"\r\n", b"\n"):
                                 break
                         break
-                    chunks.extend(self.rfile.read(size))
+                    if max_body > 0 and (len(chunks) + size) > max_body:
+                        raise PayloadTooLargeError(
+                            f"Chunked request body exceeds max_body_bytes ({max_body})"
+                        )
+                    part = self.rfile.read(size)
+                    if len(part) < size:
+                        raise ValueError("Truncated chunked request body")
+                    chunks.extend(part)
                     self.rfile.read(2)  # trailing CRLF after chunk payload
                 if not chunks:
                     return {}
                 return json.loads(chunks.decode("utf-8"))
-            cl = int(self.headers.get("Content-Length", "0") or 0)
-            if cl <= 0:
+
+            cl_raw = self.headers.get("Content-Length")
+            if not cl_raw:
+                return {}
+            try:
+                cl = int(cl_raw)
+            except ValueError as exc:
+                raise ValueError(f"Invalid Content-Length: {cl_raw!r}") from exc
+            if cl < 0:
+                raise ValueError(f"Invalid negative Content-Length: {cl}")
+            if max_body > 0 and cl > max_body:
+                raise PayloadTooLargeError(
+                    f"Request Content-Length {cl} exceeds max_body_bytes ({max_body})"
+                )
+            if cl == 0:
                 return {}
             body = self.rfile.read(cl)
+            if len(body) < cl:
+                raise ValueError("Truncated request body")
             return json.loads(body.decode("utf-8"))
 
-        def do_GET(self):
-            if not _check_auth(self.headers, api_token):
+        def do_GET(self) -> None:
+            path, query_str = self._begin_request("GET")
+            role = _resolve_auth_role(self.headers, api_token, read_token)
+            if role is None:
+                self.close_connection = True
                 self._send_json(401, {"error": "Unauthorized"})
                 return
-            path = self.path.split("?", 1)[0]
             if path == "/health":
                 self._send_json(200, {"ok": True, **workspace.stats()})
+            elif path == "/metrics":
+                qs = parse_qs(query_str)
+                fmt = (qs.get("format", [""])[0] or "").lower()
+                if fmt == "json":
+                    self._send_json(200, metrics_obj.snapshot(workspace))
+                else:
+                    self._send_text(
+                        200,
+                        metrics_obj.render_prometheus(workspace),
+                        content_type="text/plain; version=0.0.4; charset=utf-8",
+                    )
             elif path == "/v1/layers":
                 self._send_json(200, {"layers": workspace.list_layers()})
             else:
                 self._send_json(404, {"error": f"Unknown route: {path}"})
 
-        def do_POST(self):
-            if not _check_auth(self.headers, api_token):
+        def do_POST(self) -> None:
+            path, _ = self._begin_request("POST")
+            role = _resolve_auth_role(self.headers, api_token, read_token)
+            if role is None:
+                self.close_connection = True
                 self._send_json(401, {"error": "Unauthorized"})
                 return
-            path = self.path.split("?", 1)[0]
+            if role == "read" and path in WRITE_ROUTES:
+                self.close_connection = True
+                self._send_json(403, {"error": f"Forbidden: read-only token cannot access {path}"})
+                return
             try:
                 req = self._read_json()
                 if path == "/v1/index":
@@ -208,6 +540,15 @@ def create_server(
                     self._send_json(404, {"error": f"Unknown route: {path}"})
                     return
                 self._send_json(200, out)
+            except PayloadTooLargeError as exc:
+                self.close_connection = True
+                self._send_json(413, {"error": str(exc)})
+            except TimeoutError as exc:
+                self.close_connection = True
+                try:
+                    self._send_json(408, {"error": f"Request timeout: {exc}"})
+                except OSError:
+                    pass
             except FileNotFoundError as exc:
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:
@@ -217,13 +558,54 @@ def create_server(
             except Exception as exc:
                 self._send_json(500, {"error": str(exc)})
 
-    return ThreadingHTTPServer((host, int(port)), Handler)
+    Handler.metrics = metrics_obj  # type: ignore[attr-defined]
+    return Handler
+
+
+def create_server(
+    workspace: KVHawkWorkspace,
+    host: str = "127.0.0.1",
+    port: int = 8420,
+    api_token: str | None = None,
+    read_token: str | None = None,
+    max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
+    request_timeout_s: float = DEFAULT_REQUEST_TIMEOUT_S,
+    json_logs: bool = False,
+    tls_cert: str | None = None,
+    tls_key: str | None = None,
+) -> ThreadingHTTPServer:
+    """Create a multi-threaded HTTP(S) server bound to `workspace`."""
+    if bool(tls_cert) != bool(tls_key):
+        raise ValueError("Both tls_cert and tls_key must be provided together to enable TLS.")
+
+    metrics = DaemonMetrics()
+    handler_cls = _build_handler_class(
+        workspace,
+        api_token=api_token,
+        read_token=read_token,
+        max_body_bytes=max_body_bytes,
+        request_timeout_s=request_timeout_s,
+        json_logs=json_logs,
+        metrics=metrics,
+    )
+    srv = ThreadingHTTPServer((host, int(port)), handler_cls)
+    srv.daemon_threads = True
+    srv.metrics = metrics  # type: ignore[attr-defined]
+
+    if tls_cert and tls_key:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(certfile=str(tls_cert), keyfile=str(tls_key))
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+
+    return srv
 
 
 def main():
-    ap = argparse.ArgumentParser(description="KVHawk System-1 remote HTTP server")
+    ap = argparse.ArgumentParser(description="KVHawk System-1 remote HTTP / local UDS daemon")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8420)
+    ap.add_argument("--unix-socket", default=None, help="Bind local Unix domain socket path instead of TCP host:port")
     ap.add_argument("--repo", default=None, help="Initial repository directory to index")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
     ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (minilm, arctic-xs, arctic-s, bge-small)")
@@ -241,8 +623,14 @@ def main():
     ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
     ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
     ap.add_argument("--no-ast", action="store_true", help="Disable Tree-sitter AST chunking and symbol graph")
-    ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional Bearer token")
-    ap.add_argument("--prewarm", action="store_true", help="Preload GPU model/router or CPU dense encoder before binding HTTP port")
+    ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional admin Bearer token")
+    ap.add_argument("--read-token", default=os.environ.get("KVHAWK_READ_TOKEN"), help="Optional read-only Bearer token")
+    ap.add_argument("--max-body-bytes", type=int, default=DEFAULT_MAX_BODY_BYTES, help="Maximum request payload size in bytes")
+    ap.add_argument("--request-timeout", type=float, default=DEFAULT_REQUEST_TIMEOUT_S, help="Per-request socket timeout in seconds")
+    ap.add_argument("--json-logs", action="store_true", help="Emit structured JSON logs to stderr")
+    ap.add_argument("--tls-cert", default=None, help="Path to PEM TLS certificate file")
+    ap.add_argument("--tls-key", default=None, help="Path to PEM TLS private key file")
+    ap.add_argument("--prewarm", action="store_true", help="Preload GPU model/router or CPU dense encoder before binding server")
     args = ap.parse_args()
 
     ws = KVHawkWorkspace(
@@ -266,8 +654,53 @@ def main():
     )
     if args.prewarm:
         ws.warmup()
-    srv = create_server(ws, host=args.host, port=args.port, api_token=args.token)
-    sys.stderr.write(f"[kvhawkd] Listening on http://{args.host}:{args.port} | stats={json.dumps(ws.stats())}\n")
+
+    if args.unix_socket:
+        from .local_daemon import create_unix_server
+
+        srv = create_unix_server(
+            ws,
+            socket_path=args.unix_socket,
+            api_token=args.token,
+            read_token=args.read_token,
+            max_body_bytes=args.max_body_bytes,
+            request_timeout_s=args.request_timeout,
+            json_logs=args.json_logs,
+        )
+        listen_desc = f"unix://{args.unix_socket}"
+    else:
+        srv = create_server(
+            ws,
+            host=args.host,
+            port=args.port,
+            api_token=args.token,
+            read_token=args.read_token,
+            max_body_bytes=args.max_body_bytes,
+            request_timeout_s=args.request_timeout,
+            json_logs=args.json_logs,
+            tls_cert=args.tls_cert,
+            tls_key=args.tls_key,
+        )
+        scheme = "https" if (args.tls_cert and args.tls_key) else "http"
+        listen_desc = f"{scheme}://{args.host}:{args.port}"
+
+    stop_once = threading.Event()
+
+    def _handle_signal(signum: int, _frame: Any) -> None:
+        if stop_once.is_set():
+            return
+        stop_once.set()
+        _emit_log(args.json_logs, "shutdown", f"Received signal {signum}; shutting down gracefully", signal=signum)
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                signal.signal(sig, _handle_signal)
+            except (OSError, ValueError):
+                pass
+
+    _emit_log(args.json_logs, "startup", f"Listening on {listen_desc} | stats={json.dumps(ws.stats())}", listen=listen_desc)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -275,6 +708,7 @@ def main():
     finally:
         srv.server_close()
         ws.close()
+        _emit_log(args.json_logs, "stopped", f"Stopped {listen_desc}", listen=listen_desc)
 
 
 if __name__ == "__main__":

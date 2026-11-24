@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kvhawk"
-version = "0.2.0"
-description = "OS Virtual Memory for LLMs: Fused 3-Bit Triton Attention + Mutable Pre-RoPE KV Swap (.kvrepo)"
+version = "0.3.0"
+description = "KVHawk — The Docker of AI Memory: Portable Verified Context Snapshots (.kvimage), Zero-PyTorch ONNX INT8 CPU Engine, and Mutable Pre-RoPE 3-Bit KV Swap"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
@@ -25,6 +25,7 @@ kvhawk-mcp = "kvhawk.mcp_server:main"
 kvhawkd = "kvhawk.server:main"
 
 [project.optional-dependencies]
+crypto = ["cryptography>=42.0"]
 gpu = ["torch>=2.5.0", "transformers>=5.19.0", "triton>=3.0.0"]
 dev = ["pytest>=8.0"]
 benchmarks = ["datasets>=2.20.0", "accelerate>=1.2.0", "safetensors>=0.4.5", "torch>=2.5.0", "transformers>=5.19.0"]

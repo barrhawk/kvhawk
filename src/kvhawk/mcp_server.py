@@ -546,6 +546,27 @@ class _RemoteKVHawkClient:
         return self._req("POST", "/v1/mount_image", payload)
 
 
+class _UnixMCPClient(_RemoteKVHawkClient):
+    """Zero-dependency MCP proxy backend talking to a local `kvhawkd --unix-socket` daemon."""
+
+    def __init__(self, socket_path: str | Path, api_token: str | None = None, timeout_s: float = 120.0):
+        from .local_daemon import UnixSocketKVHawkClient
+
+        self.socket_path = Path(socket_path).expanduser()
+        self.base_url = f"unix://{self.socket_path}"
+        self.api_token = api_token
+        self.timeout_s = float(timeout_s)
+        self._uds = UnixSocketKVHawkClient(self.socket_path, token=api_token, timeout_s=self.timeout_s)
+
+    def _req(self, method: str, path: str, body: dict | None = None) -> dict:
+        t0 = time.perf_counter()
+        out = self._uds.request(method, path, payload=body)
+        if not isinstance(out, dict):
+            raise RuntimeError(f"Unexpected non-JSON response from UDS daemon on {path}")
+        out["client_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        return out
+
+
 class MCPServer:
     """Minimal spec-compliant MCP JSON-RPC 2.0 handler over any local or remote KVHawk backend."""
 
@@ -706,7 +727,7 @@ class MCPServer:
                 result = {
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "kvhawk-mcp", "version": "0.2.0"},
+                    "serverInfo": {"name": "kvhawk-mcp", "version": "0.3.0"},
                 }
             elif method == "ping":
                 result = {}
@@ -784,12 +805,16 @@ def main():
     ap.add_argument("--mount-image", action="append", default=[], help="Pre-mount portable [namespace=]<image_ref_or_path>")
     ap.add_argument("--store", default=None, help="Override .kvimage store directory for --mount-image")
     ap.add_argument("--remote-url", default=os.environ.get("KVHAWK_REMOTE_URL"), help="Remote kvhawkd URL (proxy mode)")
-    ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Bearer token for remote kvhawkd")
+    ap.add_argument("--unix-socket", default=None, help="Local kvhawkd Unix domain socket path (UDS proxy mode)")
+    ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Bearer token for remote/UDS kvhawkd")
     args = ap.parse_args()
 
     prof = "full" if args.admin_tools else args.profile
 
-    if args.remote_url:
+    if args.unix_socket:
+        backend = _UnixMCPClient(args.unix_socket, api_token=args.token)
+        sys.stderr.write(f"[kvhawk-mcp] UDS proxy mode ({prof}) -> {args.unix_socket}\n")
+    elif args.remote_url:
         backend = _RemoteKVHawkClient(args.remote_url, api_token=args.token)
         sys.stderr.write(f"[kvhawk-mcp] Proxy mode ({prof}) -> {args.remote_url}\n")
     else:

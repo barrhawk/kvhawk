@@ -1,0 +1,15 @@
+.git
+.github
+.kvhawk
+.pytest_cache
+.mypy_cache
+.venv
+venv
+checkpoints
+results
+dist
+build
+*.egg-info
+__pycache__
+*.py[cod]
+.DS_Store
