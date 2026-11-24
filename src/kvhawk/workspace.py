@@ -1,4 +1,4 @@
-"""KVHawk System-1 Workspace Controller (Local CPU Lexical / GPU 3-Bit KV + Triton)."""
+"""KVHawk System-1 Workspace Controller (Zero-PyTorch ONNX/mmap CPU + 3-Bit KV Triton GPU)."""
 from __future__ import annotations
 
 import json
@@ -12,20 +12,36 @@ import time
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Iterable
 
 import numpy as np
 
+from .firewall import IgnoreFirewall, InlineSecretScanner
+from .git_layers import GitLayerManager, git_head_sha, is_git_repo
 from .layers import KVLAYER_SCHEMA, LayerRecord, compute_layer_digest, layer_base_bid
+from .mmap_store import (
+    ContentBlobCache,
+    LazyBlockRegistry,
+    MmapSnapshot,
+    open_mmap_snapshot,
+    save_mmap_snapshot,
+    sha256_bytes,
+    validate_manifest,
+)
+from .onnx_embedder import DEFAULT_ONNX_MODEL, QUANT_DTYPE_INT8, CpuDenseInt8Store, OnnxInt8Embedder
+from .tlb import NumpyTokenTLB
+from .watcher import WorkspaceWatcher
 
 BINARY_EXTS = {
     ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".pdf", ".bin", ".o", ".a", ".so",
     ".xz", ".gz", ".bz2", ".zip", ".ttf", ".woff", ".woff2", ".pyc", ".bmp", ".ppm",
     ".pbm", ".pgm", ".webp", ".tiff", ".tif", ".exe", ".dll", ".dylib", ".tar",
     ".pt", ".pth", ".safetensors", ".npy", ".npz", ".gguf", ".onnx", ".sqlite", ".db",
+    ".kvb",
 }
 
 SKIP_DIRS = {
-    ".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache",
+    ".git", ".kvhawk", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache",
     "node_modules", ".venv", "venv", "dist", "build", ".egg-info",
 }
 
@@ -45,7 +61,6 @@ class _RegexVocabTokenizer:
         ids: list[int] = []
         for m in _TOKEN_RE.finditer(text):
             tok_s = m.group(0)
-            # Hash identically across processes via CRC32; split snake/camel subtokens too for strong recall
             ids.append((zlib.crc32(tok_s.encode("utf-8")) % 262130) + 10)
             if "_" in tok_s:
                 for sub in tok_s.split("_"):
@@ -58,6 +73,9 @@ class _RegexVocabTokenizer:
 
 
 def _has_supported_cuda() -> bool:
+    # Fast-path guard keeps CPU-only hosts from ever importing torch in auto mode.
+    if not (os.path.exists("/dev/nvidiactl") or os.path.exists("/dev/nvidia0")):
+        return False
     try:
         import torch
 
@@ -69,32 +87,109 @@ def _has_supported_cuda() -> bool:
         return False
 
 
-def _iter_repo_files(root: Path, max_file_bytes: int = 2 * 1024 * 1024) -> list[tuple[Path, str]]:
-    out: list[tuple[Path, str]] = []
+def _iter_repo_stats(
+    root: Path,
+    firewall: IgnoreFirewall | None = None,
+    max_file_bytes: int = 2 * 1024 * 1024,
+) -> tuple[dict[str, tuple[str | Path, int, int]], int]:
+    """Fast stat-only scandir repo walk honoring ignore rules and hard secret filename blocks."""
+    out: dict[str, tuple[str | Path, int, int]] = {}
+    blocked_secret_files = 0
     if root.is_file():
-        return [(root, root.name)]
-    for cur_root, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(
-            d for d in dirnames
-            if d not in SKIP_DIRS and not d.endswith(".egg-info") and not (Path(cur_root) / d).is_symlink()
-        )
-        for fn in sorted(filenames):
-            p = Path(cur_root) / fn
-            if p.is_symlink() or p.suffix.lower() in BINARY_EXTS:
+        rel = root.name
+        if firewall is not None:
+            skip, reason = firewall.should_skip(rel, is_dir=False)
+            if skip:
+                return out, (1 if reason == "secret_filename" else 0)
+        st = root.stat()
+        out[rel] = (root, int(st.st_size), int(st.st_mtime_ns))
+        return out, 0
+
+    fw_block_secrets = bool(firewall and firewall.block_secrets)
+    is_secret_base = None
+    if fw_block_secrets:
+        from .firewall import is_secret_basename as _is_sec_base
+        is_secret_base = _is_sec_base
+
+    root_rules = firewall.rules_for_dir("") if firewall is not None else []
+    stack: list[tuple[str, str, list[Any]]] = [(str(root), "", root_rules)]
+    while stack:
+        cur_p, rel_dir, parent_rules = stack.pop()
+        try:
+            with os.scandir(cur_p) as it:
+                entries = list(it)
+        except OSError:
+            continue
+
+        if firewall is not None:
+            if rel_dir and any(e.name in (".gitignore", ".kvhawkignore") for e in entries):
+                dir_rules = firewall.rules_for_dir(rel_dir)
+            else:
+                dir_rules = parent_rules
+        else:
+            dir_rules = []
+
+        prefix = f"{rel_dir}/" if rel_dir else ""
+        has_rules = bool(dir_rules)
+
+        for ent in entries:
+            name = ent.name
+            if ent.is_symlink():
+                continue
+            if ent.is_dir(follow_symlinks=False):
+                if name in SKIP_DIRS or name.endswith(".egg-info"):
+                    continue
+                rel_d = f"{prefix}{name}"
+                if has_rules and firewall.is_ignored_with_rules(rel_d, dir_rules, is_dir=True):
+                    continue
+                stack.append((ent.path, rel_d, dir_rules))
+                continue
+
+            if not ent.is_file(follow_symlinks=False):
+                continue
+            dot = name.rfind(".")
+            if dot > 0 and name[dot:].lower() in BINARY_EXTS:
+                continue
+            if fw_block_secrets and is_secret_base is not None and is_secret_base(name):
+                blocked_secret_files += 1
+                continue
+            rel = f"{prefix}{name}"
+            if firewall is not None and (
+                name in SKIP_DIRS
+                or name.endswith(".egg-info")
+                or (has_rules and firewall.is_ignored_with_rules(rel, dir_rules, is_dir=False))
+            ):
                 continue
             try:
-                sz = p.stat().st_size
+                st = ent.stat(follow_symlinks=False)
             except OSError:
                 continue
+            sz = int(st.st_size)
             if sz <= 0 or sz > max_file_bytes:
                 continue
-            try:
-                head = p.read_bytes()[:4096]
-            except OSError:
-                continue
-            if b"\x00" in head:
-                continue
-            out.append((p, p.relative_to(root).as_posix()))
+            out[rel] = (ent.path, sz, int(st.st_mtime_ns))
+
+    return out, blocked_secret_files
+
+
+def _iter_repo_files(
+    root: Path,
+    max_file_bytes: int = 2 * 1024 * 1024,
+    firewall: IgnoreFirewall | None = None,
+) -> list[tuple[Path, str]]:
+    fw = firewall if firewall is not None else IgnoreFirewall(root if root.is_dir() else root.parent, block_secrets=True)
+    stats_map, _ = _iter_repo_stats(root, firewall=fw, max_file_bytes=max_file_bytes)
+    out: list[tuple[Path, str]] = []
+    for rel in sorted(stats_map.keys()):
+        p, _, _ = stats_map[rel]
+        try:
+            with open(p, "rb") as fh:
+                head = fh.read(4096)
+        except OSError:
+            continue
+        if b"\x00" in head:
+            continue
+        out.append((Path(p), rel))
     return out
 
 
@@ -112,20 +207,28 @@ def collect_text_files(
     root: str | Path,
     max_files: int = 3000,
     max_total_bytes: int = 32 * 1024 * 1024,
+    secret_firewall: bool = True,
+    secret_policy: str = "block",
 ) -> dict[str, str]:
-    """Collect normalized relative-path UTF-8 text files under `root` within size bounds."""
+    """Collect normalized relative-path UTF-8 text files under `root` within firewall and size bounds."""
     root_p = Path(root).resolve()
     if not root_p.exists():
         raise FileNotFoundError(f"Directory not found: {root_p}")
+    fw = IgnoreFirewall(root_p if root_p.is_dir() else root_p.parent, block_secrets=secret_firewall)
+    scanner = InlineSecretScanner() if secret_firewall else None
     out: dict[str, str] = {}
     total_b = 0
-    for fp, rel in _iter_repo_files(root_p):
+    for fp, rel in _iter_repo_files(root_p, firewall=fw):
         if len(out) >= max_files:
             break
         try:
             txt = fp.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        if scanner is not None:
+            ok, txt, _ = scanner.scan_chunk(txt, policy=secret_policy)
+            if not ok:
+                continue
         b_len = len(txt.encode("utf-8", errors="replace"))
         if out and total_b + b_len > max_total_bytes:
             break
@@ -155,18 +258,25 @@ class BlockMeta:
     token_ids: list[int]
     tok_set: set[int]
     source: str = "base"
+    namespace: str = "default"
+    file_sha256: str = ""
+    symbol_name: str = ""
+    enclosing_scope: str = ""
+    ast_kind: str = ""
+    edge_ids: tuple[int, ...] = ()
+    flags: int = 0
 
 
-def _chunk_file_lines(
+def _chunk_file_lines_with_bodies(
     rel_path: str,
     content: str,
     tok,
     block_size: int,
-) -> list[tuple[int, int, str, list[int]]]:
+) -> list[tuple[int, int, str, str, list[int]]]:
     lines = content.splitlines(keepends=True)
     if not lines:
         return []
-    blocks: list[tuple[int, int, str, list[int]]] = []
+    blocks: list[tuple[int, int, str, str, list[int]]] = []
     cur_lines: list[str] = []
     cur_toks: list[int] = []
     start_ln = 1
@@ -177,7 +287,7 @@ def _chunk_file_lines(
         hdr_t = tok.encode(hdr, add_special_tokens=False)[: max(4, block_size // 4)]
         pay_cap = max(8, block_size - len(hdr_t))
         seq = (hdr_t + body_t[:pay_cap])[:block_size]
-        blocks.append((l_start, l_end, f"{hdr}{raw_txt}", seq))
+        blocks.append((l_start, l_end, f"{hdr}{raw_txt}", raw_txt, seq))
 
     cur_ln = 1
     for ln in lines:
@@ -185,7 +295,6 @@ def _chunk_file_lines(
         if not lt:
             lt = tok.encode(ln.strip() or " ", add_special_tokens=False)
         if len(lt) > block_size - 8:
-            # Long single line: flush accumulated block then slice long line safely
             if cur_lines:
                 _emit(start_ln, cur_ln - 1, cur_lines, cur_toks)
                 cur_lines = []
@@ -213,6 +322,15 @@ def _chunk_file_lines(
     return blocks
 
 
+def _chunk_file_lines(
+    rel_path: str,
+    content: str,
+    tok,
+    block_size: int,
+) -> list[tuple[int, int, str, list[int]]]:
+    return [(ls, le, btxt, toks) for ls, le, btxt, _, toks in _chunk_file_lines_with_bodies(rel_path, content, tok, block_size)]
+
+
 def _format_context_packet(query: str, hits: list[dict], brief_text: str | None = None) -> str:
     parts = [f"<kvhawk_context query={query!r} n_hits={len(hits)}>"]
     if brief_text:
@@ -220,7 +338,7 @@ def _format_context_packet(query: str, hits: list[dict], brief_text: str | None 
     for h in hits:
         parts.append(
             f"<span rank={h['rank']} block_id={h['block_id']} file={h['rel_path']!r} "
-            f"lines='{h['line_start']}-{h['line_end']}' score={h['score']}>\n"
+            f"lines='{h['line_start']}-{h['line_end']}' namespace={h.get('namespace', 'default')!r} score={h['score']}>\n"
             f"{h['text'].rstrip()}\n</span>"
         )
     parts.append("</kvhawk_context>")
@@ -242,140 +360,15 @@ def _format_selector_packet(
     for h in hits:
         parts.append(
             f"<span rank={h['rank']} block_id={h['block_id']} file={h['rel_path']!r} "
-            f"lines='{h['line_start']}-{h['line_end']}' score={h['score']}>\n"
+            f"lines='{h['line_start']}-{h['line_end']}' namespace={h.get('namespace', 'default')!r} score={h['score']}>\n"
             f"{h['text'].rstrip()}\n</span>"
         )
     parts.append("</kvhawk_selected_context>")
     return "\n".join(parts)
 
 
-class _CpuDenseInt8Index:
-    """CPU-only INT8 quantized dense encoder (zero GPU calls) for hybrid RRF retrieval."""
-
-    def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5"):
-        self.model_name = str(model_name or "BAAI/bge-small-en-v1.5")
-        self._is_hash_test = self.model_name == "hash_int8_test"
-        self._tok = None
-        self._model = None
-        self.dim = 128 if self._is_hash_test else 384
-        self.bids: list[int] = []
-        self.bid_to_row: dict[int, int] = {}
-        self.d_i8 = np.zeros((0, self.dim), dtype=np.int8)
-        self.d_sc = np.zeros((0,), dtype=np.float16)
-
-    def clear(self):
-        self.bids.clear()
-        self.bid_to_row.clear()
-        self.d_i8 = np.zeros((0, self.dim), dtype=np.int8)
-        self.d_sc = np.zeros((0,), dtype=np.float16)
-
-    def ensure_loaded(self):
-        if self._is_hash_test or self._model is not None:
-            return
-        import torch
-        from transformers import AutoModel, AutoTokenizer
-
-        self._tok = AutoTokenizer.from_pretrained(self.model_name)
-        self._model = AutoModel.from_pretrained(self.model_name).to(torch.device("cpu")).eval()
-        for param in self._model.parameters():
-            param.requires_grad_(False)
-        self.dim = int(getattr(self._model.config, "hidden_size", self.dim))
-        if self.d_i8.shape[0] == 0 and self.d_i8.shape[1] != self.dim:
-            self.d_i8 = np.zeros((0, self.dim), dtype=np.int8)
-
-    def _encode_texts(self, texts: list[str], is_query: bool = False) -> np.ndarray:
-        if not texts:
-            return np.zeros((0, self.dim), dtype=np.float32)
-        if self._is_hash_test:
-            mat = np.zeros((len(texts), self.dim), dtype=np.float32)
-            for ri, txt in enumerate(texts):
-                words = re.findall(r"[a-z0-9_]{2,}", txt.lower())
-                grams = list(words)
-                for w in words:
-                    if len(w) >= 4:
-                        grams.extend(w[j : j + 3] for j in range(len(w) - 2))
-                for g in grams:
-                    h = zlib.crc32(g.encode("utf-8"))
-                    idx = h % self.dim
-                    sign = 1.0 if ((h >> 16) & 1) else -1.0
-                    mat[ri, idx] += sign
-                norm = float(np.linalg.norm(mat[ri]))
-                if norm > 0.0:
-                    mat[ri] /= norm
-            return mat
-
-        import torch
-
-        self.ensure_loaded()
-        assert self._tok is not None and self._model is not None
-        if is_query and "bge" in self.model_name.lower():
-            texts = [f"Represent this sentence for searching relevant passages: {t}" for t in texts]
-        outs = []
-        bs = 32
-        with torch.no_grad():
-            for s0 in range(0, len(texts), bs):
-                batch = texts[s0 : s0 + bs]
-                enc = self._tok(batch, padding=True, truncation=True, max_length=128, return_tensors="pt")
-                res = self._model(**enc)
-                if "bge" in self.model_name.lower():
-                    pooled = res.last_hidden_state[:, 0, :]
-                else:
-                    mask = enc["attention_mask"].unsqueeze(-1).to(res.last_hidden_state.dtype)
-                    pooled = (res.last_hidden_state * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-6)
-                pooled = torch.nn.functional.normalize(pooled, p=2, dim=-1)
-                outs.append(pooled.cpu().numpy().astype(np.float32))
-        return np.concatenate(outs, axis=0)
-
-    def remove_bids(self, bids: list[int]):
-        drop = {int(b) for b in bids if int(b) in self.bid_to_row}
-        if not drop:
-            return
-        keep_rows = [i for i, b in enumerate(self.bids) if b not in drop]
-        self.bids = [self.bids[i] for i in keep_rows]
-        self.bid_to_row = {b: idx for idx, b in enumerate(self.bids)}
-        if keep_rows:
-            self.d_i8 = self.d_i8[keep_rows]
-            self.d_sc = self.d_sc[keep_rows]
-        else:
-            self.d_i8 = np.zeros((0, self.dim), dtype=np.int8)
-            self.d_sc = np.zeros((0,), dtype=np.float16)
-
-    def add_blocks(self, blocks: list[BlockMeta]):
-        if not blocks:
-            return
-        self.remove_bids([bm.block_id for bm in blocks])
-        vecs = self._encode_texts([bm.text for bm in blocks], is_query=False)
-        max_abs = np.maximum(np.max(np.abs(vecs), axis=1), 1e-6)
-        sc = (max_abs / 127.0).astype(np.float16)
-        i8 = np.clip(np.round(vecs / sc.astype(np.float32)[:, None]), -127, 127).astype(np.int8)
-        start_idx = len(self.bids)
-        for off, bm in enumerate(blocks):
-            self.bid_to_row[int(bm.block_id)] = start_idx + off
-            self.bids.append(int(bm.block_id))
-        if self.d_i8.shape[0] == 0:
-            self.d_i8 = i8
-            self.d_sc = sc
-        else:
-            self.d_i8 = np.concatenate([self.d_i8, i8], axis=0)
-            self.d_sc = np.concatenate([self.d_sc, sc], axis=0)
-
-    def score(self, query: str, tombstones: set[int], top_k: int = 64) -> list[tuple[float, int]]:
-        if not self.bids:
-            return []
-        qv = self._encode_texts([query], is_query=True)[0]
-        sims = (self.d_i8.astype(np.float32) * self.d_sc.astype(np.float32)[:, None]) @ qv
-        for i, bid in enumerate(self.bids):
-            if bid in tombstones:
-                sims[i] = -1e9
-        k = min(max(1, int(top_k)), len(self.bids))
-        idx = np.argpartition(sims, -k)[-k:]
-        out = [(float(sims[i]), int(self.bids[i])) for i in idx if sims[i] > -1e8]
-        out.sort(key=lambda x: x[0], reverse=True)
-        return out
-
-
 class KVHawkWorkspace:
-    """Thread-safe local System-1 workspace supporting CPU lexical/hybrid_cpu and full 3-bit KV + Triton GPU modes."""
+    """Thread-safe System-1 workspace: Zero-PyTorch ONNX/mmap/Git CPU engine + 3-bit KV Triton GPU mode."""
 
     def __init__(
         self,
@@ -386,6 +379,18 @@ class KVHawkWorkspace:
         shard_dir: str | Path | None = None,
         max_blocks: int = 50000,
         dense_model: str | None = None,
+        persist: bool = False,
+        cache_dir: str | Path | None = None,
+        watch: bool = False,
+        debounce_ms: int = 75,
+        git_layers: bool = False,
+        secret_firewall: bool = True,
+        secret_policy: str = "block",
+        dense_max_tokens: int = 128,
+        compact_tombstone_ratio: float = 0.25,
+        compact_diff_ratio: float = 0.25,
+        compact_min_delta_files: int = 32,
+        namespace: str = "default",
     ):
         self._lock = threading.RLock()
         req_mode = (mode or "auto").lower()
@@ -398,30 +403,76 @@ class KVHawkWorkspace:
 
         self.model_dir = str(model_dir) if model_dir else None
         self.router_ckpt = str(router_ckpt) if router_ckpt else None
-        self.dense_model = dense_model or ("BAAI/bge-small-en-v1.5" if self.mode == "hybrid_cpu" else None)
+        self.dense_model = dense_model or (DEFAULT_ONNX_MODEL if self.mode == "hybrid_cpu" else None)
+        self.dense_max_tokens = max(16, int(dense_max_tokens))
         self._owns_shard_dir = shard_dir is None
         self._shard_root = Path(shard_dir) if shard_dir else Path(tempfile.mkdtemp(prefix="kvhawk_ws_"))
         self._temp_dirs: list[Path] = []
+
+        self.persist_enabled = bool(persist or cache_dir is not None)
+        self._explicit_cache_dir = Path(cache_dir).resolve() if cache_dir is not None else None
+        self._persist_dir: Path | None = self._explicit_cache_dir
+        self.watch_enabled = bool(watch)
+        self.debounce_ms = int(debounce_ms)
+        self.git_layers_enabled = bool(git_layers)
+        self.secret_firewall_enabled = bool(secret_firewall)
+        if secret_policy not in ("block", "redact"):
+            raise ValueError(f"Unsupported secret_policy={secret_policy!r}; expected 'block' or 'redact'.")
+        self.secret_policy = str(secret_policy)
+        self.default_namespace = str(namespace or "default")
 
         self.repo_path: Path | None = None
         self.device_str = "cpu"
         self.tok = _RegexVocabTokenizer()
         self.block_size = 511
 
-        self.blocks: dict[int, BlockMeta] = {}
+        self.blocks = LazyBlockRegistry()
         self.file_to_bids: dict[str, list[int]] = {}
         self.tombstones: set[int] = set()
         self.n_base_blocks = 0
         self.next_bid = 0
+        self._base_files_count = 0
 
-        # Lexical / CPU hybrid index structures
-        self._lex_tlb = None
+        # Namespace isolation + secret firewall + mmap telemetry
+        self._ns_to_bids: dict[str, set[int]] = {}
+        self._firewall: IgnoreFirewall | None = None
+        self._secret_scanner = InlineSecretScanner() if self.secret_firewall_enabled else None
+        self.secrets_blocked_files = 0
+        self.secrets_blocked_chunks = 0
+        self.loaded_from_mmap = False
+        self.cold_reload_ms = 0.0
+        self.reencoded_files = 0
+        self.reused_blob_files = 0
+
+        # Blob cache (keyed strictly by file_sha256)
+        self._blob_cache: ContentBlobCache | None = ContentBlobCache(
+            (self._persist_dir / "blobs") if self._persist_dir else (self._shard_root / "blobs")
+        )
+        self._file_stats: dict[str, dict[str, Any]] = {}
+
+        # Git .kvlayer + watcher managers
+        self._git_mgr = GitLayerManager(
+            compact_tombstone_ratio=compact_tombstone_ratio,
+            compact_diff_ratio=compact_diff_ratio,
+            compact_min_delta_files=compact_min_delta_files,
+        )
+        self._watcher: WorkspaceWatcher | None = None
+
+        # Zero-PyTorch CPU Lexical + ONNX INT8 hybrid structures
+        self._lex_tlb: NumpyTokenTLB | None = None
         self._lex_overlay: dict[int, BlockMeta] = {}
         self._lex_mounts: dict[str, list[int]] = {}
+        self._mount_namespaces: dict[str, str] = {}
         self._layer_stack: list[LayerRecord] = []
         self._max_idf_fallback = 12.0
-        self._cpu_dense: _CpuDenseInt8Index | None = (
-            _CpuDenseInt8Index(self.dense_model or "BAAI/bge-small-en-v1.5") if self.mode == "hybrid_cpu" else None
+
+        self._embedder: OnnxInt8Embedder | None = (
+            OnnxInt8Embedder(model_id=self.dense_model, max_tokens=self.dense_max_tokens)
+            if self.mode == "hybrid_cpu"
+            else None
+        )
+        self._cpu_dense: CpuDenseInt8Store | None = (
+            CpuDenseInt8Store(self._embedder) if self._embedder is not None else None
         )
 
         # GPU / mock_triton mode runtime handles (lazy-loaded only when needed)
@@ -531,36 +582,293 @@ class KVHawkWorkspace:
     def _is_cpu_mode(self) -> bool:
         return self.mode in ("lexical", "hybrid_cpu")
 
-    def _reset_store(self):
+    def _dense_header_spec(self) -> tuple[str, int, str, int]:
+        if self._embedder is None:
+            return ("lexical", 0, "none", 0)
+        return (
+            self._embedder.model_id,
+            int(self._embedder.vector_dim),
+            self._embedder.quant_dtype,
+            int(self._embedder.max_tokens),
+        )
+
+    def _has_layer(self, name: str) -> bool:
+        return any(layer.name == name for layer in self._layer_stack)
+
+    def _git_layer_bundle_dir(self, base_sha: str, target_sha: str) -> Path | None:
+        base_root = self._persist_dir or self._shard_root
+        return base_root / "git_layers" / f"{base_sha[:12]}__{target_sha[:12]}.kvlayer"
+
+    def _n_base_files_count(self) -> int:
+        return max(self._base_files_count, 1)
+
+    def _add_ns_bids(self, namespace: str, bids: Iterable[int]):
+        s = self._ns_to_bids.setdefault(str(namespace), set())
+        s.update(int(b) for b in bids)
+
+    def _remove_ns_bids(self, bids: Iterable[int]):
+        drop = {int(b) for b in bids}
+        if not drop:
+            return
+        empty_ns: list[str] = []
+        for ns, s in self._ns_to_bids.items():
+            s.difference_update(drop)
+            if not s and ns != self.default_namespace:
+                empty_ns.append(ns)
+        for ns in empty_ns:
+            self._ns_to_bids.pop(ns, None)
+
+    def _allowed_bids_for_namespaces(self, namespace: str | None, namespaces: list[str] | None) -> tuple[set[str] | None, set[int] | None]:
+        req_ns: set[str] | None = None
+        if namespaces is not None:
+            req_ns = {str(n).strip() for n in namespaces if str(n).strip()}
+        elif namespace is not None:
+            req_ns = {str(namespace).strip()}
+        if req_ns is None:
+            return None, None
+        allowed: set[int] = set()
+        for ns in req_ns:
+            allowed.update(self._ns_to_bids.get(ns, ()))
+        return req_ns, allowed
+
+    def _reset_store(self, stop_watcher_flag: bool = True):
+        if stop_watcher_flag and self._watcher is not None:
+            self._watcher.stop()
+            self._watcher = None
         if self._store is not None:
             self._store.close()
             self._store = None
+        if self._lex_tlb is not None:
+            self._lex_tlb.close()
+            self._lex_tlb = None
+        self.blocks.clear()
         if self._shard_root.exists():
             shutil.rmtree(self._shard_root, ignore_errors=True)
         self._shard_root.mkdir(parents=True, exist_ok=True)
         for td in self._temp_dirs:
             shutil.rmtree(td, ignore_errors=True)
         self._temp_dirs.clear()
-        self.blocks.clear()
         self.file_to_bids.clear()
         self.tombstones.clear()
-        self._lex_tlb = None
         self._lex_overlay.clear()
         self._lex_mounts.clear()
+        self._mount_namespaces.clear()
+        self._ns_to_bids.clear()
         self._layer_stack.clear()
+        self._file_stats.clear()
         if self._cpu_dense is not None:
             self._cpu_dense.clear()
         self._overlay = None
         self.n_base_blocks = 0
         self.next_bid = 0
+        self._base_files_count = 0
+        self.secrets_blocked_files = 0
+        self.secrets_blocked_chunks = 0
+        self.loaded_from_mmap = False
+        self.cold_reload_ms = 0.0
+        self.reencoded_files = 0
+        self.reused_blob_files = 0
 
     def warmup(self) -> dict:
         with self._lock:
             if not self._is_cpu_mode:
                 self._ensure_kv_runtime()
-            elif self._cpu_dense is not None:
-                self._cpu_dense.ensure_loaded()
+            elif self._embedder is not None:
+                self._embedder.ensure_loaded()
             return self.stats()
+
+    def _scan_and_prepare_file(
+        self,
+        rel_path: str,
+        raw_bytes: bytes,
+        full_rel: str,
+    ) -> tuple[str, list[dict[str, Any]], np.ndarray | None, np.ndarray | None, bool, bool]:
+        """Prepare sanitized chunks + optional cached INT8 dense vectors via file_sha256 ContentBlobCache."""
+        file_sha = sha256_bytes(raw_bytes)
+        model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+
+        if self._blob_cache is not None and not self._secret_scanner:
+            cached = self._blob_cache.get(file_sha, model_id, v_dim, q_dtype, max_tok)
+            if cached is not None:
+                return file_sha, cached["chunks"], cached["dense_i8"], cached["dense_sc"], True, True
+
+        if self._blob_cache is not None:
+            cached = self._blob_cache.get(file_sha, model_id, v_dim, q_dtype, max_tok)
+            if cached is not None:
+                chunks = []
+                for ch in cached["chunks"]:
+                    hdr = f"/* === FILE: {full_rel}:{ch['line_start']}-{ch['line_end']} === */\n"
+                    btxt = hdr + ch["text_body"]
+                    toks = list(ch["token_ids"]) if full_rel == rel_path else self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
+                    chunks.append({**ch, "text": btxt, "token_ids": toks})
+                return file_sha, chunks, cached["dense_i8"], cached["dense_sc"], True, True
+
+        txt = raw_bytes.decode("utf-8", errors="replace")
+        raw_chunks = _chunk_file_lines_with_bodies(full_rel, txt, self.tok, self.block_size)
+        kept_chunks: list[dict[str, Any]] = []
+        saw_secret = False
+        for ls, le, btxt, body_txt, btoks in raw_chunks:
+            if self._secret_scanner is not None:
+                ok, clean_txt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
+                if kinds:
+                    saw_secret = True
+                    self.secrets_blocked_chunks += 1
+                if not ok:
+                    continue
+                if kinds and self.secret_policy == "redact":
+                    btxt = clean_txt
+                    _, body_clean, _ = self._secret_scanner.scan_chunk(body_txt, policy="redact")
+                    body_txt = body_clean
+                    btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
+            kept_chunks.append({
+                "line_start": int(ls),
+                "line_end": int(le),
+                "text": btxt,
+                "text_body": body_txt,
+                "token_ids": list(btoks),
+                "symbol_name": "",
+                "enclosing_scope": "",
+                "ast_kind": "",
+                "edge_ids": [],
+            })
+        return file_sha, kept_chunks, None, None, False, (not saw_secret)
+
+    def _encode_and_ingest_cpu(
+        self,
+        file_entries: list[tuple[str, str, bytes, dict[str, Any] | None]],
+        start_bid: int,
+        source_tag: str,
+        namespace: str,
+    ) -> tuple[list[BlockMeta], list[np.ndarray], list[np.ndarray], dict[str, dict[str, Any]], int, int]:
+        """Process files with ContentBlobCache lookup + single batched ONNX INT8 encode for misses."""
+        blocks_out: list[BlockMeta] = []
+        dense_batches_i8: list[tuple[int, np.ndarray]] = []
+        dense_batches_sc: list[tuple[int, np.ndarray]] = []
+        file_stats: dict[str, dict[str, Any]] = {}
+
+        miss_records: list[tuple[str, str, list[dict[str, Any]], bool, int]] = []
+        miss_texts: list[str] = []
+        reused_blobs = 0
+        encoded_files = 0
+        cur_bid = int(start_bid)
+        model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+
+        for rel_path, full_rel, raw_bytes, st_meta in file_entries:
+            file_sha, chunks, c_i8, c_sc, hit, cacheable = self._scan_and_prepare_file(rel_path, raw_bytes, full_rel)
+            if not chunks:
+                continue
+            bids_for_file: list[int] = []
+            start_off = len(blocks_out)
+            for idx, ch in enumerate(chunks):
+                bid = cur_bid
+                cur_bid += 1
+                btoks = list(ch["token_ids"])
+                bm = BlockMeta(
+                    block_id=bid,
+                    rel_path=full_rel,
+                    line_start=int(ch["line_start"]),
+                    line_end=int(ch["line_end"]),
+                    text=ch["text"],
+                    token_ids=btoks,
+                    tok_set=set(btoks),
+                    source=source_tag,
+                    namespace=namespace,
+                    file_sha256=file_sha,
+                    symbol_name=str(ch.get("symbol_name", "")),
+                    enclosing_scope=str(ch.get("enclosing_scope", "")),
+                    ast_kind=str(ch.get("ast_kind", "")),
+                    edge_ids=tuple(int(e) for e in ch.get("edge_ids", [])),
+                )
+                blocks_out.append(bm)
+                bids_for_file.append(bid)
+
+            if self._cpu_dense is not None:
+                if hit and c_i8 is not None and c_sc is not None:
+                    dense_batches_i8.append((start_off, c_i8))
+                    dense_batches_sc.append((start_off, c_sc))
+                    reused_blobs += 1
+                else:
+                    miss_records.append((file_sha, full_rel, chunks, cacheable, start_off))
+                    miss_texts.extend(ch["text"] for ch in chunks)
+                    encoded_files += 1
+            elif self._blob_cache is not None and not hit and cacheable:
+                zero_i8 = np.zeros((len(chunks), 0), dtype=np.int8)
+                zero_sc = np.zeros((len(chunks),), dtype=np.float16)
+                blob_chunks = [
+                    {k: v for k, v in ch.items() if k != "text"}
+                    for ch in chunks
+                ]
+                self._blob_cache.put(file_sha, model_id, v_dim, q_dtype, max_tok, blob_chunks, zero_i8, zero_sc)
+
+            if st_meta is not None:
+                file_stats[full_rel] = {
+                    **st_meta,
+                    "sha256": file_sha,
+                    "bids": bids_for_file,
+                    "namespace": namespace,
+                }
+
+        if self._embedder is not None and miss_texts:
+            all_i8, all_sc = self._embedder.encode_int8(miss_texts, is_query=False)
+            model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+            cursor = 0
+            for file_sha, _full_rel, chunks, cacheable, start_off in miss_records:
+                n_c = len(chunks)
+                sub_i8 = all_i8[cursor : cursor + n_c]
+                sub_sc = all_sc[cursor : cursor + n_c]
+                cursor += n_c
+                dense_batches_i8.append((start_off, sub_i8))
+                dense_batches_sc.append((start_off, sub_sc))
+                if self._blob_cache is not None and cacheable:
+                    blob_chunks = [{k: v for k, v in ch.items() if k != "text"} for ch in chunks]
+                    self._blob_cache.put(file_sha, model_id, v_dim, q_dtype, max_tok, blob_chunks, sub_i8, sub_sc)
+
+        i8_ordered: list[np.ndarray] = []
+        sc_ordered: list[np.ndarray] = []
+        if self._cpu_dense is not None and blocks_out:
+            _, v_dim_now, _, _ = self._dense_header_spec()
+            full_i8 = np.empty((len(blocks_out), v_dim_now), dtype=np.int8)
+            full_sc = np.empty((len(blocks_out),), dtype=np.float16)
+            for off, arr in dense_batches_i8:
+                full_i8[off : off + arr.shape[0]] = arr
+            for off, arr in dense_batches_sc:
+                full_sc[off : off + arr.shape[0]] = arr
+            i8_ordered.append(full_i8)
+            sc_ordered.append(full_sc)
+
+        return blocks_out, i8_ordered, sc_ordered, file_stats, reused_blobs, encoded_files
+
+    def save_mmap_cache(self, cache_dir: str | Path | None = None, base_commit_sha: str | None = None) -> Path:
+        """Persist current base blocks + dense INT8 + TLB + AST/graph schema to atomic binary mmap."""
+        with self._lock:
+            target = Path(cache_dir).resolve() if cache_dir is not None else self._persist_dir
+            if target is None:
+                raise RuntimeError("No persist cache_dir configured.")
+            self._persist_dir = target
+            if self._lex_tlb is None:
+                raise RuntimeError("No TLB index built to persist.")
+
+            base_blocks = [self.blocks[i] for i in range(self.n_base_blocks) if i in self.blocks]
+            dense_i8 = None
+            dense_sc = None
+            if self._cpu_dense is not None and len(self._cpu_dense.base_bids) == len(base_blocks):
+                dense_i8 = np.asarray(self._cpu_dense.base_i8, dtype=np.int8)
+                dense_sc = np.asarray(self._cpu_dense.base_sc, dtype=np.float16)
+
+            model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+            man_meta = {
+                "repo_path": str(self.repo_path) if self.repo_path else None,
+                "mode": self.mode,
+                "model_id": model_id,
+                "vector_dim": int(v_dim),
+                "quant_dtype": q_dtype,
+                "max_tokens": int(max_tok),
+                "block_size": int(self.block_size),
+                "base_commit_sha": base_commit_sha if base_commit_sha is not None else self._git_mgr.base_commit_sha,
+                "namespace": self.default_namespace,
+            }
+            save_mmap_snapshot(target, base_blocks, dense_i8, dense_sc, self._lex_tlb, self._file_stats, man_meta)
+            return target
 
     def index_files(self, files: dict[str, str], repo_label: str = "<remote>", max_blocks: int = 50000) -> dict:
         if not isinstance(files, dict):
@@ -577,57 +885,218 @@ class KVHawkWorkspace:
             shutil.rmtree(stage_dir, ignore_errors=True)
             raise
 
+    def _try_reload_mmap(self, root: Path, persist_dir: Path) -> bool:
+        t0 = time.perf_counter()
+        model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
+        man = validate_manifest(
+            persist_dir,
+            expected_mode=self.mode,
+            expected_model_id=model_id,
+            expected_vector_dim=v_dim,
+            expected_quant_dtype=q_dtype,
+            expected_max_tokens=max_tok,
+        )
+        if man is None:
+            return False
+
+        try:
+            snap = open_mmap_snapshot(persist_dir, man, BlockMeta)
+            tlb = NumpyTokenTLB.load_mmap(
+                persist_dir,
+                n_blocks=snap.n_records,
+                block_size=int(man.get("_block_size", self.block_size)),
+                vocab_size=int(man.get("vocab_size", 262144)),
+                top_rare_per_block=int(man.get("top_rare_per_block", 64)),
+            )
+        except Exception:
+            return False
+
+        self.blocks.attach_mmap(snap)
+        self._lex_tlb = tlb
+        self._max_idf_fallback = float(max(8.0, math.log((max(1, snap.n_records) + 0.5) / 1.5 + 1.0)))
+        self.n_base_blocks = snap.n_records
+        self.next_bid = snap.n_records
+        self._file_stats = dict(snap.file_stats)
+        self._base_files_count = len(self._file_stats)
+
+        ns_set = self._ns_to_bids.setdefault(self.default_namespace, set())
+        for rel, fmeta in self._file_stats.items():
+            bids = [int(b) for b in fmeta.get("bids", ())]
+            if bids:
+                self.file_to_bids[rel] = bids
+                ns_set.update(bids)
+        if not self._file_stats and snap.n_records > 0:
+            for bid in range(snap.n_records):
+                bm = snap.get_block(bid)
+                self.file_to_bids.setdefault(bm.rel_path, []).append(bid)
+                self._add_ns_bids(bm.namespace, (bid,))
+
+        if self._cpu_dense is not None and snap.dense_i8 is not None and snap.dense_sc is not None:
+            self._cpu_dense.attach_mmap(snap.base_bids, snap.dense_i8, snap.dense_sc)
+
+        base_sha = man.get("base_commit_sha")
+        if self.git_layers_enabled and is_git_repo(root) and base_sha:
+            self._git_mgr.reset(base_sha=str(base_sha))
+
+        # Reconcile dirty/deleted/added worktree files at O(stat) cost (zero re-encode on clean files)
+        self._firewall = IgnoreFirewall(root if root.is_dir() else root.parent, block_secrets=self.secret_firewall_enabled)
+        cur_stats, blocked_fn = _iter_repo_stats(root, firewall=self._firewall)
+        self.secrets_blocked_files = blocked_fn
+
+        if not (self.git_layers_enabled and is_git_repo(root) and base_sha and base_sha != git_head_sha(root)):
+            deleted_rels = [r for r in list(self._file_stats.keys()) if r not in cur_stats]
+            dirty_rels = [
+                r for r, (_p, sz, mns) in cur_stats.items()
+                if r not in self._file_stats
+                or int(self._file_stats[r].get("size", -1)) != sz
+                or int(self._file_stats[r].get("mtime_ns", -1)) != mns
+            ]
+            for drel in deleted_rels:
+                old_bids = [b for b in self.file_to_bids.get(drel, []) if b not in self.tombstones]
+                self._tombstone_bids(old_bids)
+                if self._cpu_dense is not None and old_bids:
+                    self._cpu_dense.remove_bids(old_bids)
+                self.file_to_bids.pop(drel, None)
+            for mrel in dirty_rels:
+                self.patch_file(mrel)
+
+        self.loaded_from_mmap = True
+        self.cold_reload_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        return True
+
     def index_repo(self, repo_path: str | Path, max_blocks: int = 50000) -> dict:
         with self._lock:
             t0 = time.perf_counter()
             root = Path(repo_path).resolve()
             if not root.exists():
                 raise FileNotFoundError(f"Repository path not found: {root}")
-            self._reset_store()
+            self._reset_store(stop_watcher_flag=True)
             self.repo_path = root
+
+            if self.persist_enabled:
+                self._persist_dir = self._explicit_cache_dir or (root / ".kvhawk")
+                self._persist_dir.mkdir(parents=True, exist_ok=True)
+                self._blob_cache = ContentBlobCache(self._persist_dir / "blobs")
+            else:
+                self._persist_dir = None
+                self._blob_cache = ContentBlobCache(self._shard_root / "blobs")
+
+            self._firewall = IgnoreFirewall(root if root.is_dir() else root.parent, block_secrets=self.secret_firewall_enabled)
 
             if self.mode in ("gpu", "mock_triton"):
                 self._ensure_kv_runtime()
 
-            raw_blocks: list[BlockMeta] = []
-            files = _iter_repo_files(root)
-            for fp, rel in files:
-                try:
-                    txt = fp.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    continue
-                for ls, le, btxt, btoks in _chunk_file_lines(rel, txt, self.tok, self.block_size):
-                    bid = len(raw_blocks)
-                    bm = BlockMeta(
-                        block_id=bid, rel_path=rel, line_start=ls, line_end=le,
-                        text=btxt, token_ids=btoks, tok_set=set(btoks), source="base",
+            reloaded = False
+            if self._is_cpu_mode and self.persist_enabled and self._persist_dir is not None:
+                reloaded = self._try_reload_mmap(root, self._persist_dir)
+
+            if not reloaded:
+                if self._is_cpu_mode:
+                    stats_map, blocked_fn = _iter_repo_stats(root, firewall=self._firewall)
+                    self.secrets_blocked_files = blocked_fn
+                    entries: list[tuple[str, str, bytes, dict[str, Any] | None]] = []
+                    est_blocks = 0
+                    for rel in sorted(stats_map.keys()):
+                        fp, sz, mns = stats_map[rel]
+                        try:
+                            with open(fp, "rb") as fh:
+                                raw_b = fh.read()
+                        except OSError:
+                            continue
+                        if b"\x00" in raw_b[:4096]:
+                            continue
+                        entries.append((rel, rel, raw_b, {"size": sz, "mtime_ns": mns}))
+                        est_blocks += 1
+                        if len(entries) >= max_blocks:
+                            break
+
+                    raw_blocks, i8_list, sc_list, fstats, reused_b, enc_f = self._encode_and_ingest_cpu(
+                        entries,
+                        start_bid=0,
+                        source_tag="base",
+                        namespace=self.default_namespace,
                     )
-                    raw_blocks.append(bm)
-                    self.blocks[bid] = bm
-                    self.file_to_bids.setdefault(rel, []).append(bid)
-                    if len(raw_blocks) >= max_blocks:
-                        break
-                if len(raw_blocks) >= max_blocks:
-                    break
+                    if len(raw_blocks) > max_blocks:
+                        raw_blocks = raw_blocks[:max_blocks]
+                        if i8_list:
+                            i8_list = [i8_list[0][:max_blocks]]
+                            sc_list = [sc_list[0][:max_blocks]]
 
-            self.n_base_blocks = len(raw_blocks)
-            self.next_bid = self.n_base_blocks
+                    for bm in raw_blocks:
+                        self.blocks[bm.block_id] = bm
+                        self.file_to_bids.setdefault(bm.rel_path, []).append(bm.block_id)
+                        self._add_ns_bids(bm.namespace, (bm.block_id,))
 
-            if self._is_cpu_mode:
-                import hawk1b_engine as H1B
+                    self.n_base_blocks = len(raw_blocks)
+                    self.next_bid = self.n_base_blocks
+                    self._base_files_count = len(fstats)
+                    self._file_stats = fstats
+                    self.reused_blob_files = reused_b
+                    self.reencoded_files = enc_f
 
-                n_rows = max(1, self.n_base_blocks)
-                arr = np.zeros((n_rows, self.block_size), dtype=np.uint32)
-                for i, bm in enumerate(raw_blocks):
-                    t_slice = bm.token_ids[: self.block_size]
-                    if t_slice:
-                        arr[i, : len(t_slice)] = np.asarray(t_slice, dtype=np.uint32)
-                self._lex_tlb = H1B.NativeGemmaTokenTLB(arr, vocab_size=262144, top_rare_per_block=64)
-                self._max_idf_fallback = float(max(8.0, math.log((n_rows + 0.5) / 1.5 + 1.0)))
-                if self._cpu_dense is not None:
-                    self._cpu_dense.add_blocks(raw_blocks)
-            else:
-                self._build_kv_index(raw_blocks)
+                    n_rows = max(1, self.n_base_blocks)
+                    arr = np.zeros((n_rows, self.block_size), dtype=np.uint32)
+                    for i, bm in enumerate(raw_blocks):
+                        t_slice = bm.token_ids[: self.block_size]
+                        if t_slice:
+                            arr[i, : len(t_slice)] = np.asarray(t_slice, dtype=np.uint32)
+                    self._lex_tlb = NumpyTokenTLB(arr, vocab_size=262144, top_rare_per_block=64)
+                    self._max_idf_fallback = float(max(8.0, math.log((n_rows + 0.5) / 1.5 + 1.0)))
+
+                    if self._cpu_dense is not None and i8_list:
+                        self._cpu_dense.add_vectors(
+                            [bm.block_id for bm in raw_blocks],
+                            i8_list[0],
+                            sc_list[0],
+                            is_base=True,
+                        )
+
+                    base_sha = git_head_sha(root) if (self.git_layers_enabled and is_git_repo(root)) else None
+                    self._git_mgr.reset(base_sha=base_sha)
+                    if self.persist_enabled and self._persist_dir is not None:
+                        self.save_mmap_cache(self._persist_dir, base_commit_sha=base_sha)
+                else:
+                    raw_blocks_gpu: list[BlockMeta] = []
+                    for fp, rel in _iter_repo_files(root, firewall=self._firewall):
+                        try:
+                            raw_b = fp.read_bytes()
+                        except OSError:
+                            continue
+                        file_sha = sha256_bytes(raw_b)
+                        txt = raw_b.decode("utf-8", errors="replace")
+                        for ls, le, btxt, btoks in _chunk_file_lines(rel, txt, self.tok, self.block_size):
+                            if self._secret_scanner is not None:
+                                ok, btxt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
+                                if kinds:
+                                    self.secrets_blocked_chunks += 1
+                                if not ok:
+                                    continue
+                                if kinds and self.secret_policy == "redact":
+                                    btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
+                            bid = len(raw_blocks_gpu)
+                            bm = BlockMeta(
+                                block_id=bid, rel_path=rel, line_start=ls, line_end=le,
+                                text=btxt, token_ids=btoks, tok_set=set(btoks),
+                                source="base", namespace=self.default_namespace, file_sha256=file_sha,
+                            )
+                            raw_blocks_gpu.append(bm)
+                            self.blocks[bid] = bm
+                            self.file_to_bids.setdefault(rel, []).append(bid)
+                            self._add_ns_bids(self.default_namespace, (bid,))
+                            if len(raw_blocks_gpu) >= max_blocks:
+                                break
+                        if len(raw_blocks_gpu) >= max_blocks:
+                            break
+                    self.n_base_blocks = len(raw_blocks_gpu)
+                    self.next_bid = self.n_base_blocks
+                    self._base_files_count = len(self.file_to_bids)
+                    self._build_kv_index(raw_blocks_gpu)
+
+            if self.git_layers_enabled and is_git_repo(root):
+                self._git_mgr.sync_git_state(self, allow_background_compact=False)
+
+            if self.watch_enabled and root.is_dir():
+                self.start_watcher()
 
             el_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             st = self.stats()
@@ -647,7 +1116,6 @@ class KVHawkWorkspace:
 
         self._store = S25.FlatNVMeKVShardStore(self._shard_root, self._cache.codecs, k_archive_bits=3)
 
-        # Archive prompt header slot -1
         hdr_body = "Answer concisely using the code archive below.\n--- ARCHIVE ---\n"
         if hasattr(self.tok, "apply_chat_template"):
             try:
@@ -736,13 +1204,20 @@ class KVHawkWorkspace:
             "line_end": bm.line_end,
             "score": round(float(score), 4),
             "source": bm.source,
+            "namespace": bm.namespace,
             "text": bm.text,
         }
 
-    def locate(self, query: str, top_k: int = 8) -> dict:
+    def locate(
+        self,
+        query: str,
+        top_k: int = 8,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
         with self._lock:
             t_req0 = time.perf_counter()
-            if not self.blocks:
+            if len(self.blocks) == 0:
                 return {
                     "query": query,
                     "mode": self.mode,
@@ -753,17 +1228,27 @@ class KVHawkWorkspace:
                     "hits": [],
                     "tombstoned_skipped": len(self.tombstones),
                 }
+
             tk = max(1, int(top_k))
+            req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
             if self._is_cpu_mode:
                 t0 = time.perf_counter()
                 q_ids = self.tok.encode(query, add_special_tokens=False)
                 q_set = set(int(x) for x in q_ids)
                 candidates: list[tuple[float, int]] = []
-                if self._lex_tlb is not None and self.n_base_blocks > 0:
+                allow_default_base = (req_ns is None) or (self.default_namespace in req_ns)
+
+                if self._lex_tlb is not None and self.n_base_blocks > 0 and allow_default_base:
                     scores, _ = self._lex_tlb.score_query_ids(q_ids)
                     for tb in self.tombstones:
                         if 0 <= tb < self.n_base_blocks:
                             scores[tb] = -1e9
+                    if allowed_bids is not None:
+                        base_mask = np.zeros((self.n_base_blocks,), dtype=bool)
+                        for ab in allowed_bids:
+                            if 0 <= ab < self.n_base_blocks:
+                                base_mask[ab] = True
+                        scores[~base_mask] = -1e9
                     pool_k = min(max(64, tk * 8) if self.mode == "hybrid_cpu" else tk, self.n_base_blocks)
                     idx_b = np.argpartition(scores, -pool_k)[-pool_k:]
                     for bi in idx_b:
@@ -784,6 +1269,8 @@ class KVHawkWorkspace:
                     for bid, bm in self._lex_overlay.items():
                         if bid in self.tombstones:
                             continue
+                        if req_ns is not None and bm.namespace not in req_ns:
+                            continue
                         sc = sum(idf_v for tid, idf_v in q_idfs if tid in bm.tok_set)
                         candidates.append((float(sc), int(bid)))
 
@@ -791,7 +1278,9 @@ class KVHawkWorkspace:
                 if self.mode == "hybrid_cpu" and self._cpu_dense is not None:
                     pool_n = max(64, tk * 8)
                     lex_pos = [(sc, bid) for sc, bid in candidates if sc > 0.0][:pool_n]
-                    dense_ranked = self._cpu_dense.score(query, self.tombstones, top_k=pool_n)
+                    dense_ranked = self._cpu_dense.score(
+                        query, self.tombstones, top_k=pool_n, allowed_bids=allowed_bids,
+                    )
                     rrf_scores: dict[int, float] = {}
                     top_lex = lex_pos[0][0] if lex_pos else 0.0
                     w_lex = 1.0 if top_lex >= 8.0 else 0.35
@@ -799,7 +1288,10 @@ class KVHawkWorkspace:
                         rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_lex / (60.0 + float(r_i))
                     for r_i, (d_sc, bid) in enumerate(dense_ranked):
                         rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 1.0 / (60.0 + float(r_i)) + 1e-5 * float(d_sc)
-                    fused = sorted(((sc, bid) for bid, sc in rrf_scores.items() if bid not in self.tombstones), reverse=True)
+                    fused = sorted(
+                        ((sc, bid) for bid, sc in rrf_scores.items() if bid not in self.tombstones),
+                        reverse=True,
+                    )
                     top = fused[:tk]
                 else:
                     top = candidates[:tk]
@@ -828,8 +1320,12 @@ class KVHawkWorkspace:
             with torch.no_grad():
                 qf = S2.extract_batched_l14_features(self._model, q_ids, torch.ones_like(q_ids), self._nope_mask, return_kv=False)
                 qv = self._router.encode_query(qf["h_mid"], qf["k_nope"], qf["valid_mask"])[0]
-            bids, st = self._overlay.search(qv, q_tok_ids=q_toks, k_coarse=max(512, tk * 16), top_k=tk, use_rrf=True)
-            valid_bids = [b for b in bids if b in self.blocks and b not in self.tombstones]
+            fetch_k = tk if allowed_bids is None else max(64, tk * 8)
+            bids, st = self._overlay.search(qv, q_tok_ids=q_toks, k_coarse=max(512, fetch_k * 16), top_k=fetch_k, use_rrf=True)
+            valid_bids = [
+                b for b in bids
+                if b in self.blocks and b not in self.tombstones and (allowed_bids is None or b in allowed_bids)
+            ][:tk]
             hits = [self._hit_dict(i + 1, bid, 1.0 / (1.0 + i)) for i, bid in enumerate(valid_bids)]
             return {
                 "query": query,
@@ -842,10 +1338,17 @@ class KVHawkWorkspace:
                 "hits": hits,
             }
 
-    def brief(self, query: str, page_blocks: int = 8, max_new_tokens: int = 128) -> dict:
+    def brief(
+        self,
+        query: str,
+        page_blocks: int = 8,
+        max_new_tokens: int = 128,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
         with self._lock:
             t_req0 = time.perf_counter()
-            loc = self.locate(query, top_k=page_blocks)
+            loc = self.locate(query, top_k=page_blocks, namespace=namespace, namespaces=namespaces)
             hits = loc["hits"]
             if self._is_cpu_mode or not hits:
                 pkt = _format_context_packet(query, hits)
@@ -919,6 +1422,8 @@ class KVHawkWorkspace:
         candidate_blocks: int = 48,
         max_selected: int = 6,
         max_new_tokens: int = 48,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
     ) -> dict:
         """Page candidate windows into 3-bit Pre-RoPE KV memory and run JSON index tournament -> verbatim spans."""
         with self._lock:
@@ -926,7 +1431,7 @@ class KVHawkWorkspace:
             max_tok = max(1, min(48, int(max_new_tokens)))
             max_sel = max(1, int(max_selected))
             cand_k = max(max_sel, int(candidate_blocks))
-            loc = self.locate(query, top_k=cand_k)
+            loc = self.locate(query, top_k=cand_k, namespace=namespace, namespaces=namespaces)
             cand_all = loc["hits"]
 
             if self._is_cpu_mode or not cand_all:
@@ -1203,49 +1708,97 @@ class KVHawkWorkspace:
             except ValueError:
                 rel = p.name
 
+            fw = self._firewall or IgnoreFirewall(self.repo_path, block_secrets=self.secret_firewall_enabled)
+            skip, reason = fw.should_skip(rel, is_dir=False)
             old_bids = [b for b in self.file_to_bids.get(rel, []) if b not in self.tombstones]
+
+            if skip:
+                if reason == "secret_filename":
+                    self.secrets_blocked_files += 1
+                tomb_ms = self._tombstone_bids(old_bids)
+                if self._cpu_dense is not None and old_bids:
+                    self._cpu_dense.remove_bids(old_bids)
+                self._file_stats.pop(rel, None)
+                return {
+                    "rel_path": rel,
+                    "tombstoned_bids": old_bids,
+                    "new_bids": [],
+                    "tombstone_ms": tomb_ms,
+                    "encode_ms": 0.0,
+                    "append_ms": 0.0,
+                    "skipped_reason": reason,
+                    "total_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+                }
+
             tomb_ms = self._tombstone_bids(old_bids)
             if self._cpu_dense is not None and old_bids:
                 self._cpu_dense.remove_bids(old_bids)
 
             new_bids: list[int] = []
-            new_bms: list[BlockMeta] = []
             encode_ms = 0.0
             append_ms = 0.0
-            if p.exists() and p.is_file():
-                txt = p.read_text(encoding="utf-8", errors="replace")
-                chunks = _chunk_file_lines(rel, txt, self.tok, self.block_size)
-                if chunks:
+            if p.exists() and p.is_file() and p.suffix.lower() not in BINARY_EXTS:
+                raw_b = p.read_bytes()
+                if b"\x00" not in raw_b[:4096]:
+                    st = p.stat()
+                    st_meta = {"size": int(st.st_size), "mtime_ns": int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)))}
                     if self._is_cpu_mode:
+                        te0 = time.perf_counter()
+                        bms, i8_list, sc_list, fstats, reused_b, enc_f = self._encode_and_ingest_cpu(
+                            [(rel, rel, raw_b, st_meta)],
+                            start_bid=self.next_bid,
+                            source_tag=f"patch:{rel}",
+                            namespace=self.default_namespace,
+                        )
+                        encode_ms = round((time.perf_counter() - te0) * 1000.0, 3)
+                        self.reused_blob_files += reused_b
+                        self.reencoded_files += enc_f
                         ta0 = time.perf_counter()
-                        for ls, le, btxt, btoks in chunks:
-                            bid = self.next_bid
-                            self.next_bid += 1
-                            bm = BlockMeta(
-                                block_id=bid, rel_path=rel, line_start=ls, line_end=le,
-                                text=btxt, token_ids=btoks, tok_set=set(btoks), source=f"patch:{rel}",
-                            )
-                            self.blocks[bid] = bm
-                            self._lex_overlay[bid] = bm
-                            new_bids.append(bid)
-                            new_bms.append(bm)
-                        if self._cpu_dense is not None:
-                            self._cpu_dense.add_blocks(new_bms)
+                        for bm in bms:
+                            self.blocks[bm.block_id] = bm
+                            self._lex_overlay[bm.block_id] = bm
+                            new_bids.append(bm.block_id)
+                        if new_bids:
+                            self.next_bid = max(self.next_bid, max(new_bids) + 1)
+                            self._add_ns_bids(self.default_namespace, new_bids)
+                        if self._cpu_dense is not None and i8_list and new_bids:
+                            self._cpu_dense.add_vectors(new_bids, i8_list[0], sc_list[0], is_base=False)
+                        if rel in fstats:
+                            self._file_stats[rel] = fstats[rel]
+                        else:
+                            self._file_stats.pop(rel, None)
                         append_ms = round((time.perf_counter() - ta0) * 1000.0, 3)
                     else:
-                        assert self._overlay is not None
-                        tok_slices = [ch[3][: self.block_size] for ch in chunks]
-                        kv_global_pre, d_vecs, lens, start_indices, encode_ms = self._encode_kv_chunks(tok_slices)
-                        new_bids, append_ms = self._overlay.append_blocks(
-                            f"patch:{rel}", kv_global_pre, d_vecs, lens, tok_slices,
-                            start_indices=start_indices,
-                        )
-                        self.next_bid = self._overlay.next_bid
-                        for bid, (ls, le, btxt, btoks) in zip(new_bids, chunks):
-                            self.blocks[bid] = BlockMeta(
-                                block_id=bid, rel_path=rel, line_start=ls, line_end=le,
-                                text=btxt, token_ids=btoks, tok_set=set(btoks), source=f"patch:{rel}",
+                        txt = raw_b.decode("utf-8", errors="replace")
+                        raw_chunks = _chunk_file_lines(rel, txt, self.tok, self.block_size)
+                        kept_chunks: list[tuple[int, int, str, list[int]]] = []
+                        for ls, le, btxt, btoks in raw_chunks:
+                            if self._secret_scanner is not None:
+                                ok, btxt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
+                                if kinds:
+                                    self.secrets_blocked_chunks += 1
+                                if not ok:
+                                    continue
+                                if kinds and self.secret_policy == "redact":
+                                    btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
+                            kept_chunks.append((ls, le, btxt, btoks))
+                        if kept_chunks:
+                            assert self._overlay is not None
+                            tok_slices = [ch[3][: self.block_size] for ch in kept_chunks]
+                            kv_global_pre, d_vecs, lens, start_indices, encode_ms = self._encode_kv_chunks(tok_slices)
+                            new_bids, append_ms = self._overlay.append_blocks(
+                                f"patch:{rel}", kv_global_pre, d_vecs, lens, tok_slices,
+                                start_indices=start_indices,
                             )
+                            self.next_bid = self._overlay.next_bid
+                            fsha = sha256_bytes(raw_b)
+                            for bid, (ls, le, btxt, btoks) in zip(new_bids, kept_chunks):
+                                self.blocks[bid] = BlockMeta(
+                                    block_id=bid, rel_path=rel, line_start=ls, line_end=le,
+                                    text=btxt, token_ids=btoks, tok_set=set(btoks),
+                                    source=f"patch:{rel}", namespace=self.default_namespace, file_sha256=fsha,
+                                )
+                            self._add_ns_bids(self.default_namespace, new_bids)
 
             self.file_to_bids[rel] = list(new_bids)
             return {
@@ -1258,12 +1811,24 @@ class KVHawkWorkspace:
                 "total_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             }
 
-    def mount_cartridge(self, name: str, path: str | Path) -> dict:
+    def mount_repo(self, name: str, path: str | Path, namespace: str | None = None) -> dict:
+        """Mount a secondary repository or directory into an isolated namespace."""
+        return self.mount_cartridge(name, path, namespace=namespace or name)
+
+    def unmount_repo(self, name: str) -> dict:
+        return self.unmount_cartridge(name)
+
+    def list_namespaces(self) -> list[str]:
+        with self._lock:
+            return sorted(ns for ns, bids in self._ns_to_bids.items() if bids)
+
+    def mount_cartridge(self, name: str, path: str | Path, namespace: str | None = None) -> dict:
         with self._lock:
             t0 = time.perf_counter()
             cpath = Path(path).resolve()
             if not cpath.exists():
                 raise FileNotFoundError(f"Cartridge or directory not found: {cpath}")
+            ns = str(namespace or name)
             if not self._is_cpu_mode and (cpath / "cartridge_meta.json").exists():
                 assert self._overlay is not None
                 bids, m_ms = self._overlay.mount_cartridge(name, cpath)
@@ -1275,41 +1840,64 @@ class KVHawkWorkspace:
                     tstr = texts_map.get(str(bid), f"[cartridge:{name} block={bid}]")
                     self.blocks[bid] = BlockMeta(
                         block_id=bid, rel_path=f"{name}#{bid}", line_start=1, line_end=1,
-                        text=tstr, token_ids=tl, tok_set=set(tl), source=f"cartridge:{name}",
+                        text=tstr, token_ids=tl, tok_set=set(tl),
+                        source=f"cartridge:{name}", namespace=ns,
                     )
-                return {"name": name, "mounted_blocks": len(bids), "block_ids": bids, "mount_ms": m_ms}
+                self._add_ns_bids(ns, bids)
+                self._mount_namespaces[name] = ns
+                return {"name": name, "namespace": ns, "mounted_blocks": len(bids), "block_ids": bids, "mount_ms": m_ms}
 
-            # Lexical / CPU hybrid (or directory mount in CPU mode)
             if name in self._lex_mounts:
                 self.unmount_cartridge(name)
+
+            fw = IgnoreFirewall(cpath if cpath.is_dir() else cpath.parent, block_secrets=self.secret_firewall_enabled)
+            files_list = _iter_repo_files(cpath, firewall=fw)
+            entries: list[tuple[str, str, bytes, dict[str, Any] | None]] = []
+            for fp, rel in files_list:
+                try:
+                    raw_b = fp.read_bytes()
+                except OSError:
+                    continue
+                entries.append((rel, f"{name}/{rel}", raw_b, None))
+
+            mounted_bms, i8_list, sc_list, _, reused_b, enc_f = self._encode_and_ingest_cpu(
+                entries,
+                start_bid=self.next_bid,
+                source_tag=f"cartridge:{name}",
+                namespace=ns,
+            )
+            self.reused_blob_files += reused_b
+            self.reencoded_files += enc_f
             bids: list[int] = []
-            mounted_bms: list[BlockMeta] = []
-            for fp, rel in _iter_repo_files(cpath):
-                txt = fp.read_text(encoding="utf-8", errors="replace")
-                for ls, le, btxt, btoks in _chunk_file_lines(f"{name}/{rel}", txt, self.tok, self.block_size):
-                    bid = self.next_bid
-                    self.next_bid += 1
-                    bm = BlockMeta(
-                        block_id=bid, rel_path=f"{name}/{rel}", line_start=ls, line_end=le,
-                        text=btxt, token_ids=btoks, tok_set=set(btoks), source=f"cartridge:{name}",
-                    )
-                    self.blocks[bid] = bm
-                    self._lex_overlay[bid] = bm
-                    bids.append(bid)
-                    mounted_bms.append(bm)
-            if self._cpu_dense is not None and mounted_bms:
-                self._cpu_dense.add_blocks(mounted_bms)
+            for bm in mounted_bms:
+                self.blocks[bm.block_id] = bm
+                self._lex_overlay[bm.block_id] = bm
+                bids.append(bm.block_id)
+            if bids:
+                self.next_bid = max(self.next_bid, max(bids) + 1)
+                self._add_ns_bids(ns, bids)
+            if self._cpu_dense is not None and i8_list and bids:
+                self._cpu_dense.add_vectors(bids, i8_list[0], sc_list[0], is_base=False)
             self._lex_mounts[name] = bids
-            return {"name": name, "mounted_blocks": len(bids), "block_ids": bids, "mount_ms": round((time.perf_counter() - t0) * 1000.0, 3)}
+            self._mount_namespaces[name] = ns
+            return {
+                "name": name,
+                "namespace": ns,
+                "mounted_blocks": len(bids),
+                "block_ids": bids,
+                "mount_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+            }
 
     def unmount_cartridge(self, name: str) -> dict:
         with self._lock:
+            self._mount_namespaces.pop(name, None)
             if not self._is_cpu_mode and self._overlay is not None and name in self._overlay.cartridges:
                 bids_rem = list(self._overlay.cartridges[name]["bids"])
                 n_rem, u_ms = self._overlay.unmount_cartridge(name)
                 for b in bids_rem:
                     self.blocks.pop(b, None)
                     self.tombstones.discard(b)
+                self._remove_ns_bids(bids_rem)
                 return {"name": name, "unmounted_blocks": n_rem, "unmount_ms": u_ms}
             t0 = time.perf_counter()
             bids = self._lex_mounts.pop(name, [])
@@ -1319,6 +1907,7 @@ class KVHawkWorkspace:
                 self._lex_overlay.pop(b, None)
                 self.blocks.pop(b, None)
                 self.tombstones.discard(b)
+            self._remove_ns_bids(bids)
             return {"name": name, "unmounted_blocks": len(bids), "unmount_ms": round((time.perf_counter() - t0) * 1000.0, 3)}
 
     def _allocate_layer_base_bid(self, name: str) -> int:
@@ -1332,11 +1921,24 @@ class KVHawkWorkspace:
             return []
         exact = set(targets)
         prefixes = tuple(f"{t}/" for t in targets)
-        return sorted(
-            bid
-            for bid, bm in self.blocks.items()
-            if bid not in self.tombstones and (bm.rel_path in exact or bm.rel_path.startswith(prefixes))
-        )
+        out: list[int] = []
+        # Fast O(paths) lookup via file_to_bids before scanning overlay/prefix paths
+        matched_paths = [
+            rp for rp in self.file_to_bids
+            if rp in exact or rp.startswith(prefixes)
+        ]
+        seen: set[int] = set()
+        for rp in matched_paths:
+            for bid in self.file_to_bids.get(rp, ()):
+                if bid not in self.tombstones and bid not in seen:
+                    seen.add(bid)
+                    out.append(bid)
+        for bid, bm in self._lex_overlay.items():
+            if bid not in self.tombstones and bid not in seen and (bm.rel_path in exact or bm.rel_path.startswith(prefixes)):
+                seen.add(bid)
+                out.append(bid)
+        out.sort()
+        return out
 
     def _register_layer_file_bids(self, rel_to_bids: dict[str, list[int]]):
         for rel, bids in rel_to_bids.items():
@@ -1346,6 +1948,126 @@ class KVHawkWorkspace:
     def list_layers(self) -> list[dict]:
         with self._lock:
             return [rec.to_dict() for rec in self._layer_stack]
+
+    def _commit_paths_layer(
+        self,
+        name: str,
+        rel_paths: list[str],
+        whiteout_paths: list[str],
+        layer_dir: str | Path | None = None,
+    ) -> dict | None:
+        """Commit a `.kvlayer` delta directly from repo relative paths using ContentBlobCache."""
+        if self.repo_path is None:
+            return None
+        fw = self._firewall or IgnoreFirewall(self.repo_path, block_secrets=self.secret_firewall_enabled)
+        entries: list[tuple[str, str, bytes, dict[str, Any] | None]] = []
+        norm_whiteouts = list(whiteout_paths)
+        for raw_rel in rel_paths:
+            rel = _sanitize_rel_path(raw_rel)
+            fp = self.repo_path / rel
+            if not fp.is_file() or fp.is_symlink() or fp.suffix.lower() in BINARY_EXTS:
+                continue
+            skip, reason = fw.should_skip(rel, is_dir=False)
+            if skip:
+                if reason == "secret_filename":
+                    self.secrets_blocked_files += 1
+                continue
+            try:
+                raw_b = fp.read_bytes()
+            except OSError:
+                continue
+            if b"\x00" in raw_b[:4096]:
+                continue
+            entries.append((rel, rel, raw_b, None))
+
+        if not entries and not norm_whiteouts:
+            return None
+
+        base_bid = self._allocate_layer_base_bid(name)
+        cart_key = f"layer:{name}"
+        layer_bms, i8_list, sc_list, _, reused_b, enc_f = self._encode_and_ingest_cpu(
+            entries,
+            start_bid=base_bid,
+            source_tag=cart_key,
+            namespace=self.default_namespace,
+        )
+        self.reused_blob_files += reused_b
+        self.reencoded_files += enc_f
+        if not layer_bms and not norm_whiteouts:
+            return None
+
+        added_files = sorted({bm.rel_path for bm in layer_bms})
+        shadow_targets = sorted(set(added_files) | {str(w).strip().strip("/") for w in norm_whiteouts if str(w).strip()})
+        shadowed_bids = self._find_active_bids_for_paths(shadow_targets)
+        parent_name = self._layer_stack[-1].name if self._layer_stack else None
+
+        dest_dir = Path(layer_dir).resolve() if layer_dir is not None else (self._shard_root / "layers" / name)
+        shutil.rmtree(dest_dir, ignore_errors=True)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        added_bids: list[int] = []
+        block_metas: list[dict] = []
+        rel_to_bids: dict[str, list[int]] = {}
+        for bm in layer_bms:
+            self.blocks[bm.block_id] = bm
+            self._lex_overlay[bm.block_id] = bm
+            added_bids.append(bm.block_id)
+            rel_to_bids.setdefault(bm.rel_path, []).append(bm.block_id)
+            block_metas.append({
+                "block_id": int(bm.block_id),
+                "rel_path": bm.rel_path,
+                "line_start": bm.line_start,
+                "line_end": bm.line_end,
+                "text": bm.text,
+                "file_sha256": bm.file_sha256,
+                "namespace": bm.namespace,
+            })
+
+        if added_bids:
+            self._lex_mounts[cart_key] = list(added_bids)
+            self._add_ns_bids(self.default_namespace, added_bids)
+        if self._cpu_dense is not None and i8_list and added_bids:
+            self._cpu_dense.add_vectors(added_bids, i8_list[0], sc_list[0], is_base=False)
+            np.save(dest_dir / "dense_i8.npy", i8_list[0])
+            np.save(dest_dir / "dense_sc.npy", sc_list[0])
+
+        self._register_layer_file_bids(rel_to_bids)
+        self._tombstone_bids(shadowed_bids)
+
+        layer_mode = self.mode if layer_bms else "whiteout"
+        manifest_core = {
+            "schema": KVLAYER_SCHEMA,
+            "name": name,
+            "parent": parent_name,
+            "mode": layer_mode,
+            "base_bid": int(base_bid),
+            "added_bids": [int(b) for b in added_bids],
+            "added_files": added_files,
+            "whiteout_paths": sorted(norm_whiteouts),
+            "block_metas": block_metas,
+        }
+        digest = compute_layer_digest(manifest_core, dest_dir)
+        (dest_dir / "layer_manifest.json").write_text(
+            json.dumps({**manifest_core, "content_sha256": digest}, indent=2),
+            encoding="utf-8",
+        )
+        rec = LayerRecord(
+            name=name,
+            parent=parent_name,
+            mode=layer_mode,
+            base_bid=int(base_bid),
+            added_bids=added_bids,
+            added_files=added_files,
+            shadowed_bids=shadowed_bids,
+            whiteout_paths=sorted(norm_whiteouts),
+            layer_dir=str(dest_dir),
+            content_sha256=digest,
+        )
+        self._layer_stack.append(rec)
+        out = rec.to_dict()
+        out["reused_blobs"] = reused_b
+        out["encoded_files"] = enc_f
+        return out
 
     def commit_layer(
         self,
@@ -1408,26 +2130,40 @@ class KVHawkWorkspace:
             if src_root is None and not norm_whiteouts:
                 raise ValueError("commit_layer requires source_dir and/or whiteout_paths.")
 
-            raw_chunks: list[tuple[str, int, int, str, list[int]]] = []
+            fw = IgnoreFirewall(src_root, block_secrets=self.secret_firewall_enabled) if src_root is not None else None
+            cpu_entries: list[tuple[str, str, bytes, dict[str, Any] | None]] = []
+            raw_chunks_gpu: list[tuple[str, int, int, str, list[int], str]] = []
+
             if src_root is not None:
-                for fp, rel in _iter_repo_files(src_root):
+                for fp, rel in _iter_repo_files(src_root, firewall=fw):
                     try:
-                        txt = fp.read_text(encoding="utf-8", errors="replace")
+                        raw_b = fp.read_bytes()
                     except OSError:
                         continue
-                    for ls, le, btxt, btoks in _chunk_file_lines(rel, txt, self.tok, self.block_size):
-                        raw_chunks.append((rel, ls, le, btxt, btoks))
-                        if len(raw_chunks) >= max_blocks:
+                    if self._is_cpu_mode:
+                        cpu_entries.append((rel, rel, raw_b, None))
+                        if len(cpu_entries) >= max_blocks:
                             break
-                    if len(raw_chunks) >= max_blocks:
-                        break
+                    else:
+                        fsha = sha256_bytes(raw_b)
+                        txt = raw_b.decode("utf-8", errors="replace")
+                        for ls, le, btxt, btoks in _chunk_file_lines(rel, txt, self.tok, self.block_size):
+                            if self._secret_scanner is not None:
+                                ok, btxt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
+                                if kinds:
+                                    self.secrets_blocked_chunks += 1
+                                if not ok:
+                                    continue
+                                if kinds and self.secret_policy == "redact":
+                                    btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
+                            raw_chunks_gpu.append((rel, ls, le, btxt, btoks, fsha))
+                            if len(raw_chunks_gpu) >= max_blocks:
+                                break
+                        if len(raw_chunks_gpu) >= max_blocks:
+                            break
 
-            added_files = sorted({ch[0] for ch in raw_chunks})
-            shadow_targets = sorted(set(added_files) | set(norm_whiteouts))
-            shadowed_bids = self._find_active_bids_for_paths(shadow_targets)
             parent_name = self._layer_stack[-1].name if self._layer_stack else None
             base_bid = self._allocate_layer_base_bid(clean_name)
-
             dest_dir = Path(layer_dir).resolve() if layer_dir is not None else (self._shard_root / "layers" / clean_name)
             shutil.rmtree(dest_dir, ignore_errors=True)
             dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1436,61 +2172,94 @@ class KVHawkWorkspace:
             block_metas: list[dict] = []
             rel_to_bids: dict[str, list[int]] = {}
             encode_ms = 0.0
+            added_files: list[str] = []
 
-            if not self._is_cpu_mode and raw_chunks:
-                import stage25_flat_nvme_kv as S25
+            if not self._is_cpu_mode:
+                added_files = sorted({ch[0] for ch in raw_chunks_gpu})
+                shadow_targets = sorted(set(added_files) | set(norm_whiteouts))
+                shadowed_bids = self._find_active_bids_for_paths(shadow_targets)
+                if raw_chunks_gpu:
+                    import stage25_flat_nvme_kv as S25
 
-                if self._overlay is None or self._cache is None:
-                    raise RuntimeError("No base workspace indexed; call index_repo() first.")
-                tok_slices = [ch[4][: self.block_size] for ch in raw_chunks]
-                kv_global_pre, d_vecs, valid_lens, start_indices, encode_ms = self._encode_kv_chunks(tok_slices)
-                added_bids = S25.DynamicKVRepoOverlay.save_standalone_cartridge(
-                    dest_dir,
-                    self._cache.codecs,
-                    kv_global_pre,
-                    d_vecs,
-                    valid_lens,
-                    tok_slices,
-                    base_bid=base_bid,
-                    start_indices=start_indices,
-                )
-                texts_map = {str(bid): ch[3] for bid, ch in zip(added_bids, raw_chunks)}
-                (dest_dir / "block_texts.json").write_text(json.dumps(texts_map), encoding="utf-8")
-
-                cart_key = f"layer:{clean_name}"
-                mounted_bids, _ = self._overlay.mount_cartridge(cart_key, dest_dir)
-                if list(mounted_bids) != list(added_bids):
-                    raise RuntimeError(f"Mounted layer block IDs mismatch for {clean_name!r}.")
-                self.next_bid = self._overlay.next_bid
-                for bid, (rel, ls, le, btxt, btoks) in zip(added_bids, raw_chunks):
-                    bm = BlockMeta(
-                        block_id=int(bid), rel_path=rel, line_start=ls, line_end=le,
-                        text=btxt, token_ids=btoks, tok_set=set(btoks), source=cart_key,
+                    if self._overlay is None or self._cache is None:
+                        raise RuntimeError("No base workspace indexed; call index_repo() first.")
+                    tok_slices = [ch[4][: self.block_size] for ch in raw_chunks_gpu]
+                    kv_global_pre, d_vecs, valid_lens, start_indices, encode_ms = self._encode_kv_chunks(tok_slices)
+                    added_bids = S25.DynamicKVRepoOverlay.save_standalone_cartridge(
+                        dest_dir,
+                        self._cache.codecs,
+                        kv_global_pre,
+                        d_vecs,
+                        valid_lens,
+                        tok_slices,
+                        base_bid=base_bid,
+                        start_indices=start_indices,
                     )
-                    self.blocks[int(bid)] = bm
-                    rel_to_bids.setdefault(rel, []).append(int(bid))
-                    block_metas.append({"block_id": int(bid), "rel_path": rel, "line_start": ls, "line_end": le, "text": btxt})
-                layer_mode = "3bit_kv"
+                    texts_map = {str(bid): ch[3] for bid, ch in zip(added_bids, raw_chunks_gpu)}
+                    (dest_dir / "block_texts.json").write_text(json.dumps(texts_map), encoding="utf-8")
+
+                    cart_key = f"layer:{clean_name}"
+                    mounted_bids, _ = self._overlay.mount_cartridge(cart_key, dest_dir)
+                    if list(mounted_bids) != list(added_bids):
+                        raise RuntimeError(f"Mounted layer block IDs mismatch for {clean_name!r}.")
+                    self.next_bid = self._overlay.next_bid
+                    for bid, (rel, ls, le, btxt, btoks, fsha) in zip(added_bids, raw_chunks_gpu):
+                        bm = BlockMeta(
+                            block_id=int(bid), rel_path=rel, line_start=ls, line_end=le,
+                            text=btxt, token_ids=btoks, tok_set=set(btoks),
+                            source=cart_key, namespace=self.default_namespace, file_sha256=fsha,
+                        )
+                        self.blocks[int(bid)] = bm
+                        rel_to_bids.setdefault(rel, []).append(int(bid))
+                        block_metas.append({"block_id": int(bid), "rel_path": rel, "line_start": ls, "line_end": le, "text": btxt})
+                    self._add_ns_bids(self.default_namespace, added_bids)
+                    layer_mode = "3bit_kv"
+                else:
+                    layer_mode = "whiteout"
             else:
                 cart_key = f"layer:{clean_name}"
-                layer_bms: list[BlockMeta] = []
-                for idx, (rel, ls, le, btxt, btoks) in enumerate(raw_chunks):
-                    bid = base_bid + idx
-                    bm = BlockMeta(
-                        block_id=bid, rel_path=rel, line_start=ls, line_end=le,
-                        text=btxt, token_ids=btoks, tok_set=set(btoks), source=cart_key,
-                    )
-                    self.blocks[bid] = bm
-                    self._lex_overlay[bid] = bm
-                    layer_bms.append(bm)
-                    added_bids.append(bid)
-                    rel_to_bids.setdefault(rel, []).append(bid)
-                    block_metas.append({"block_id": bid, "rel_path": rel, "line_start": ls, "line_end": le, "text": btxt})
-                if self._cpu_dense is not None and layer_bms:
-                    self._cpu_dense.add_blocks(layer_bms)
+                te0 = time.perf_counter()
+                layer_bms, i8_list, sc_list, _, reused_b, enc_f = self._encode_and_ingest_cpu(
+                    cpu_entries,
+                    start_bid=base_bid,
+                    source_tag=cart_key,
+                    namespace=self.default_namespace,
+                )
+                encode_ms = round((time.perf_counter() - te0) * 1000.0, 2)
+                self.reused_blob_files += reused_b
+                self.reencoded_files += enc_f
+                if len(layer_bms) > max_blocks:
+                    layer_bms = layer_bms[:max_blocks]
+                    if i8_list:
+                        i8_list = [i8_list[0][:max_blocks]]
+                        sc_list = [sc_list[0][:max_blocks]]
+
+                added_files = sorted({bm.rel_path for bm in layer_bms})
+                shadow_targets = sorted(set(added_files) | set(norm_whiteouts))
+                shadowed_bids = self._find_active_bids_for_paths(shadow_targets)
+
+                for bm in layer_bms:
+                    self.blocks[bm.block_id] = bm
+                    self._lex_overlay[bm.block_id] = bm
+                    added_bids.append(bm.block_id)
+                    rel_to_bids.setdefault(bm.rel_path, []).append(bm.block_id)
+                    block_metas.append({
+                        "block_id": bm.block_id,
+                        "rel_path": bm.rel_path,
+                        "line_start": bm.line_start,
+                        "line_end": bm.line_end,
+                        "text": bm.text,
+                        "file_sha256": bm.file_sha256,
+                        "namespace": bm.namespace,
+                    })
+                if self._cpu_dense is not None and i8_list and added_bids:
+                    self._cpu_dense.add_vectors(added_bids, i8_list[0], sc_list[0], is_base=False)
+                    np.save(dest_dir / "dense_i8.npy", i8_list[0])
+                    np.save(dest_dir / "dense_sc.npy", sc_list[0])
                 if added_bids:
                     self._lex_mounts[cart_key] = list(added_bids)
-                layer_mode = (self.mode if raw_chunks else "whiteout")
+                    self._add_ns_bids(self.default_namespace, added_bids)
+                layer_mode = (self.mode if layer_bms else "whiteout")
 
             self._register_layer_file_bids(rel_to_bids)
             tomb_ms = self._tombstone_bids(shadowed_bids)
@@ -1530,7 +2299,7 @@ class KVHawkWorkspace:
             return out
 
     def load_layer(self, layer_dir: str | Path, verify: bool = True) -> dict:
-        """Verify and stack a saved `.kvlayer` bundle onto this workspace without re-encoding 3-bit KV shards."""
+        """Verify and stack a saved `.kvlayer` bundle onto this workspace without re-encoding."""
         with self._lock:
             t0 = time.perf_counter()
             lpath = Path(layer_dir).resolve()
@@ -1592,10 +2361,12 @@ class KVHawkWorkspace:
                     btxt = str(meta.get("text", f"[{cart_key} block={bid}]"))
                     self.blocks[int(bid)] = BlockMeta(
                         block_id=int(bid), rel_path=rel, line_start=ls, line_end=le,
-                        text=btxt, token_ids=tl, tok_set=set(tl), source=cart_key,
+                        text=btxt, token_ids=tl, tok_set=set(tl),
+                        source=cart_key, namespace=str(meta.get("namespace", self.default_namespace)),
                     )
                     rel_to_bids.setdefault(rel, []).append(int(bid))
                     added_bids.append(int(bid))
+                self._add_ns_bids(self.default_namespace, added_bids)
                 active_mode = "3bit_kv"
             else:
                 loaded_bms: list[BlockMeta] = []
@@ -1608,17 +2379,32 @@ class KVHawkWorkspace:
                     btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
                     bm = BlockMeta(
                         block_id=bid, rel_path=rel, line_start=ls, line_end=le,
-                        text=btxt, token_ids=btoks, tok_set=set(btoks), source=cart_key,
+                        text=btxt, token_ids=btoks, tok_set=set(btoks),
+                        source=cart_key,
+                        namespace=str(meta.get("namespace", self.default_namespace)),
+                        file_sha256=str(meta.get("file_sha256", "")),
                     )
                     self.blocks[bid] = bm
                     self._lex_overlay[bid] = bm
                     loaded_bms.append(bm)
                     rel_to_bids.setdefault(rel, []).append(bid)
                     added_bids.append(bid)
+
                 if self._cpu_dense is not None and loaded_bms:
-                    self._cpu_dense.add_blocks(loaded_bms)
+                    di8_p = lpath / "dense_i8.npy"
+                    dsc_p = lpath / "dense_sc.npy"
+                    if di8_p.is_file() and dsc_p.is_file():
+                        d_i8 = np.load(di8_p)
+                        d_sc = np.load(dsc_p)
+                        if d_i8.shape[0] == len(loaded_bms) and d_i8.shape[1] == self._cpu_dense.dim:
+                            self._cpu_dense.add_vectors(added_bids, d_i8, d_sc, is_base=False)
+                        else:
+                            self._cpu_dense.add_texts(added_bids, [bm.text for bm in loaded_bms], is_base=False)
+                    else:
+                        self._cpu_dense.add_texts(added_bids, [bm.text for bm in loaded_bms], is_base=False)
                 if added_bids:
                     self._lex_mounts[cart_key] = list(added_bids)
+                    self._add_ns_bids(self.default_namespace, added_bids)
                 active_mode = raw.get("mode", self.mode if added_bids else "whiteout")
 
             self._register_layer_file_bids(rel_to_bids)
@@ -1666,6 +2452,7 @@ class KVHawkWorkspace:
                 self._lex_overlay.pop(bid, None)
                 self.blocks.pop(bid, None)
                 self.tombstones.discard(bid)
+            self._remove_ns_bids(added_set)
             for rel in rec.added_files:
                 rem = [b for b in self.file_to_bids.get(rel, []) if b not in added_set]
                 if rem:
@@ -1683,6 +2470,57 @@ class KVHawkWorkspace:
                 "pop_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             }
 
+    def sync_git_state(self, allow_background_compact: bool = True) -> dict:
+        """Synchronize commit-SHA pinned base/branch `.kvlayer` stack to current git HEAD."""
+        return self._git_mgr.sync_git_state(self, allow_background_compact=allow_background_compact)
+
+    def compact_base(self) -> dict:
+        """Flatten active layers + tombstone deletions into a fresh mmap base pinned at current HEAD SHA."""
+        with self._lock:
+            if self.repo_path is None or not self._is_cpu_mode:
+                return {"compacted": False}
+            t0 = time.perf_counter()
+            root = self.repo_path
+            preserved_mounts = [
+                (m_name, self._mount_namespaces.get(m_name, m_name))
+                for m_name in sorted(self._lex_mounts.keys())
+                if not m_name.startswith("layer:")
+            ]
+            # Wait: collect mount source paths? Currently mounts come from mount_repo paths if recorded; preserve blobs cleanly
+            if self._persist_dir is not None:
+                man_p = self._persist_dir / "cache_manifest.json"
+                if man_p.is_file():
+                    man_p.unlink()
+            cur_sha = git_head_sha(root) if (self.git_layers_enabled and is_git_repo(root)) else None
+            was_watch = self._watcher is not None and self._watcher.active
+            self.index_repo(root)
+            if cur_sha is not None:
+                self._git_mgr.reset(base_sha=cur_sha)
+            self._git_mgr.compaction_count += 1
+            if was_watch and (self._watcher is None or not self._watcher.active):
+                self.start_watcher()
+            return {
+                "compacted": True,
+                "base_commit_sha": cur_sha,
+                "compaction_count": self._git_mgr.compaction_count,
+                "n_blocks": len(self.blocks),
+                "tombstoned_blocks": len(self.tombstones),
+                "compact_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+    def start_watcher(self):
+        with self._lock:
+            if self.repo_path is None or not self.repo_path.is_dir():
+                return
+            if self._watcher is None:
+                self._watcher = WorkspaceWatcher(self, self.repo_path, debounce_ms=self.debounce_ms)
+            self._watcher.start()
+
+    def stop_watcher(self):
+        if self._watcher is not None:
+            self._watcher.stop()
+            self._watcher = None
+
     def stats(self) -> dict:
         with self._lock:
             carts = sorted(set(self._lex_mounts.keys()) | (set(self._overlay.cartridges.keys()) if self._overlay else set()))
@@ -1695,15 +2533,36 @@ class KVHawkWorkspace:
                 "active_blocks": len([b for b in self.blocks if b not in self.tombstones]),
                 "tombstoned_blocks": len(self.tombstones),
                 "mounted_cartridges": carts,
+                "namespaces": self.list_namespaces(),
                 "layers": self.list_layers(),
+                "dense_model": self.dense_model,
+                "dense_backend": ("onnx_int8" if (self._embedder and not self._embedder.is_hash_test) else (self.dense_model or "none")),
+                "persist_dir": str(self._persist_dir) if self._persist_dir else None,
+                "loaded_from_mmap": self.loaded_from_mmap,
+                "cold_reload_ms": self.cold_reload_ms,
+                "reencoded_files": self.reencoded_files,
+                "reused_blob_files": self.reused_blob_files,
+                "base_commit_sha": self._git_mgr.base_commit_sha,
+                "git_head_sha": self._git_mgr.active_branch_sha,
+                "git_swaps": self._git_mgr.swap_count,
+                "git_compactions": self._git_mgr.compaction_count,
+                "secrets_blocked_files": self.secrets_blocked_files,
+                "secrets_blocked_chunks": self.secrets_blocked_chunks,
+                "watcher_active": bool(self._watcher and self._watcher.active),
+                "watcher_stats": self._watcher.stats() if self._watcher is not None else None,
                 "store_stats": self._store.stats() if self._store is not None else None,
             }
 
     def close(self):
+        self.stop_watcher()
         with self._lock:
             if self._store is not None:
                 self._store.close()
                 self._store = None
+            if self._lex_tlb is not None:
+                self._lex_tlb.close()
+                self._lex_tlb = None
+            self.blocks.clear()
             for td in self._temp_dirs:
                 shutil.rmtree(td, ignore_errors=True)
             self._temp_dirs.clear()

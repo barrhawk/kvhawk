@@ -10,10 +10,11 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 dependencies = [
-    "torch>=2.5.0",
-    "transformers>=5.19.0",
-    "triton>=3.0.0",
     "numpy>=1.26.0",
+    "onnxruntime>=1.18.0",
+    "tokenizers>=0.20.0",
+    "watchdog>=4.0.0",
+    "huggingface_hub>=0.25.0",
 ]
 
 [project.scripts]
@@ -21,8 +22,9 @@ kvhawk-mcp = "kvhawk.mcp_server:main"
 kvhawkd = "kvhawk.server:main"
 
 [project.optional-dependencies]
+gpu = ["torch>=2.5.0", "transformers>=5.19.0", "triton>=3.0.0"]
 dev = ["pytest>=8.0"]
-benchmarks = ["datasets>=2.20.0", "accelerate>=1.2.0", "safetensors>=0.4.5"]
+benchmarks = ["datasets>=2.20.0", "accelerate>=1.2.0", "safetensors>=0.4.5", "torch>=2.5.0", "transformers>=5.19.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

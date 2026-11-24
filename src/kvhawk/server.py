@@ -100,12 +100,19 @@ def create_server(
                     else:
                         out = workspace.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
                 elif path == "/v1/locate":
-                    out = workspace.locate(req["query"], top_k=int(req.get("top_k", 8)))
+                    out = workspace.locate(
+                        req["query"],
+                        top_k=int(req.get("top_k", 8)),
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
+                    )
                 elif path == "/v1/brief":
                     out = workspace.brief(
                         req["query"],
                         page_blocks=int(req.get("page_blocks", 8)),
                         max_new_tokens=int(req.get("max_new_tokens", 128)),
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
                     )
                 elif path == "/v1/select":
                     out = workspace.select_blocks(
@@ -113,6 +120,8 @@ def create_server(
                         candidate_blocks=int(req.get("candidate_blocks", 40)),
                         max_selected=int(req.get("max_selected", 6)),
                         max_new_tokens=int(req.get("max_new_tokens", 48)),
+                        namespace=req.get("namespace"),
+                        namespaces=req.get("namespaces"),
                     )
                 elif path == "/v1/patch":
                     if "content" in req:
@@ -120,7 +129,11 @@ def create_server(
                     else:
                         out = workspace.patch_file(req["path"])
                 elif path == "/v1/mount":
-                    out = workspace.mount_cartridge(req["name"], req["path"])
+                    out = workspace.mount_cartridge(
+                        req["name"],
+                        req["path"],
+                        namespace=req.get("namespace"),
+                    )
                 elif path == "/v1/unmount":
                     out = workspace.unmount_cartridge(req["name"])
                 elif path == "/v1/layers/commit":
@@ -159,9 +172,18 @@ def main():
     ap.add_argument("--repo", default=None, help="Initial repository directory to index")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
     ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID (hybrid_cpu mode)")
+    ap.add_argument("--dense-max-tokens", type=int, default=128, help="Max token length for CPU ONNX dense encoder")
     ap.add_argument("--model", default=None, help="Path/repo id for Gemma-4-E2B weights (gpu mode)")
     ap.add_argument("--router", default=None, help="Path to router checkpoint (.pt)")
     ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
+    ap.add_argument("--persist", action="store_true", help="Enable .kvhawk/ binary mmap persistence & zero-copy reload")
+    ap.add_argument("--cache-dir", default=None, help="Override directory for .kvhawk mmap cache & blob store")
+    ap.add_argument("--watch", action="store_true", help="Enable debounced inotify/watchdog file watcher")
+    ap.add_argument("--debounce-ms", type=int, default=75, help="Watcher debounce window in milliseconds")
+    ap.add_argument("--git-layers", action="store_true", help="Enable commit-SHA-pinned .kvlayer git branch stacking")
+    ap.add_argument("--secret-policy", default="block", choices=["block", "redact"], help="Inline secret firewall policy")
+    ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
+    ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Optional Bearer token")
     ap.add_argument("--prewarm", action="store_true", help="Preload GPU model/router or CPU dense encoder before binding HTTP port")
     args = ap.parse_args()
@@ -173,6 +195,15 @@ def main():
         router_ckpt=args.router,
         shard_dir=args.shard_dir,
         dense_model=args.dense_model,
+        persist=args.persist,
+        cache_dir=args.cache_dir,
+        watch=args.watch,
+        debounce_ms=args.debounce_ms,
+        git_layers=args.git_layers,
+        secret_firewall=not args.no_secret_firewall,
+        secret_policy=args.secret_policy,
+        dense_max_tokens=args.dense_max_tokens,
+        namespace=args.namespace,
     )
     if args.prewarm:
         ws.warmup()

@@ -298,6 +298,33 @@ PYTHONPATH=src python benchmarks/eval_frontier_ab.py --frontier agy --n-tasks 12
 
 ---
 
+## Tier 0 Local Context OS (Zero-PyTorch CPU-First Runtime)
+
+`kvhawk-mcp` and `kvhawkd` now run a pure CPU-first local context engine (`mode="hybrid_cpu"`, `--persist`, `--watch`, `--git-layers`) with **zero `torch`, `transformers`, or `triton` imports** on the default local runtime path (`torch`/`transformers`/`triton` moved to `[project.optional-dependencies] gpu`):
+
+- **ONNX Runtime INT8 CPU Embedder (`onnx_embedder.py`, `tlb.py`):** Defaults to `sentence-transformers/all-MiniLM-L6-v2` (`onnx/model_quint8_avx2.onnx`, length-sorted batches, physical-core thread affinity) fused with a zero-copy `NumpyTokenTLB` BM25 index.
+- **Future-Proof `.kvhawk/` Binary `mmap` Persistence (`mmap_store.py`):** Versioned 64-byte header (`model_id`, `vector_dim`, `quant_dtype`, `max_tokens` validated on load) + 144-byte aligned chunk records carrying reserved AST/graph fields (`symbol_name`, `enclosing_scope`, `ast_kind`, `edge_ids`) ready for Tree-sitter parsing without breaking disk caches.
+- **Commit-SHA Pinned Git `.kvlayer` Stacking (`git_layers.py`):** Pins base `.kvlayer` to commit SHA (supporting `master`, `main`, detached `HEAD`, and `git pull --rebase`), keys `ContentBlobCache` (`.kvb`) strictly by `file_sha256` for `O(1)` reuse across branches/rebases, and supports background tombstone/delta compaction.
+- **Debounced `inotify` Watcher + `.git/index.lock` Guard (`watcher.py`):** 75 ms default debounce coalescing atomic editor write/rename sequences while pausing per-file re-encoding whenever `.git/index.lock` is active so branch checkouts trigger one clean `O(1)` layer swap.
+- **Dual `.gitignore` + Secret Firewall & Multi-Repo Namespaces (`firewall.py`):** Honors `.gitignore` + `.kvhawkignore` (including `!` negations), hard-blocks secret globs (`.env*`, `*.pem`, `*_token`, `id_rsa`, un-negatable by `!`), scans chunks inline (`sk-`, `ghp_`, `github_pat_`, `AKIA`, `AIza`, `PRIVATE KEY`, etc.) with `block`/`redact` policy prior to index/disk write, and isolates secondary mounted repos (`mount_repo` / `kvhawk_mount(..., namespace=...)`).
+
+Measured on Intel Core i7-6820HQ (4 physical cores / 8 HT, AVX2) across `1,219` real Linux kernel headers (`2,822` blocks):
+
+| Metric | Measurement | Notes |
+| --- | --- | --- |
+| Cold ONNX INT8 index (`quint8_avx2`, 4 threads) | **64.984 s** | Down from `85.6 s` old PyTorch FP32 baseline (`649.36 MiB` peak RSS) |
+| Warm `mmap` cold-process restart | **21.462 ms** | `0` re-encoded clean files, `25.722 ms` total constructor init |
+| Resident memory (`VmRSS`) on mmap reload | **37.11 MiB** | `141.42 MiB` after lazy ORT session query; `23.75 MiB` `.kvhawk/` cache on disk |
+| Warmed hybrid query / single-chunk encode | **15.411 ms** / **14.633 ms** | `0.806 ms` single-file `patch_file()` on `file_sha256` blob cache hit |
+| Runtime `sys.modules` guard | **0 PyTorch imports** | Verified clean subprocess check (`torch`, `transformers`, `triton` absent) |
+
+```bash
+# Daily-driver local MCP server with mmap persistence, git auto-stacking, watcher, & firewall:
+kvhawk-mcp --repo /path/to/repo --mode hybrid_cpu --persist --watch --git-layers --secret-policy block
+```
+
+---
+
 ## Quickstart & Verification
 
 Run the self-contained CPU quickstart (`TRITON_INTERPRET=1`, no GPU or model download required), verify all SHA-256 digests, and run all `29` CPU unit tests:

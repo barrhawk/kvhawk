@@ -41,6 +41,12 @@ TOOLS_SPEC = [
             "properties": {
                 "query": {"type": "string", "description": "Symbol, identifier, error string, or natural-language code query."},
                 "top_k": {"type": "integer", "default": 8},
+                "namespace": {"type": "string", "description": "Optional single repo namespace filter."},
+                "namespaces": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional list of repo namespaces to search.",
+                },
             },
             "required": ["query"],
         },
@@ -54,6 +60,8 @@ TOOLS_SPEC = [
                 "query": {"type": "string"},
                 "page_blocks": {"type": "integer", "default": 8},
                 "max_new_tokens": {"type": "integer", "default": 128},
+                "namespace": {"type": "string"},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
             },
             "required": ["query"],
         },
@@ -68,6 +76,8 @@ TOOLS_SPEC = [
                 "candidate_blocks": {"type": "integer", "default": 40},
                 "max_selected": {"type": "integer", "default": 6},
                 "max_new_tokens": {"type": "integer", "default": 48},
+                "namespace": {"type": "string"},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
             },
             "required": ["query"],
         },
@@ -85,12 +95,13 @@ TOOLS_SPEC = [
     },
     {
         "name": "kvhawk_mount",
-        "description": "Hot-mount an external .kvrepo cartridge or secondary codebase directory into the active search overlay.",
+        "description": "Hot-mount an external .kvrepo cartridge or secondary codebase directory into the active search overlay under an isolated namespace.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "name": {"type": "string"},
                 "path": {"type": "string"},
+                "namespace": {"type": "string", "description": "Optional namespace name (defaults to cartridge/repo name)."},
             },
             "required": ["name", "path"],
         },
@@ -201,15 +212,38 @@ class _RemoteKVHawkClient:
             {"files": files, "repo_label": repo_label, "max_blocks": int(max_blocks)},
         )
 
-    def locate(self, query: str, top_k: int = 8) -> dict:
-        return self._req("POST", "/v1/locate", {"query": query, "top_k": int(top_k)})
+    def locate(
+        self,
+        query: str,
+        top_k: int = 8,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        payload: dict = {"query": query, "top_k": int(top_k)}
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/locate", payload)
 
-    def brief(self, query: str, page_blocks: int = 8, max_new_tokens: int = 128) -> dict:
-        return self._req(
-            "POST",
-            "/v1/brief",
-            {"query": query, "page_blocks": int(page_blocks), "max_new_tokens": int(max_new_tokens)},
-        )
+    def brief(
+        self,
+        query: str,
+        page_blocks: int = 8,
+        max_new_tokens: int = 128,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> dict:
+        payload: dict = {
+            "query": query,
+            "page_blocks": int(page_blocks),
+            "max_new_tokens": int(max_new_tokens),
+        }
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/brief", payload)
 
     def select_blocks(
         self,
@@ -217,17 +251,20 @@ class _RemoteKVHawkClient:
         candidate_blocks: int = 40,
         max_selected: int = 6,
         max_new_tokens: int = 48,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
     ) -> dict:
-        return self._req(
-            "POST",
-            "/v1/select",
-            {
-                "query": query,
-                "candidate_blocks": int(candidate_blocks),
-                "max_selected": int(max_selected),
-                "max_new_tokens": int(max_new_tokens),
-            },
-        )
+        payload: dict = {
+            "query": query,
+            "candidate_blocks": int(candidate_blocks),
+            "max_selected": int(max_selected),
+            "max_new_tokens": int(max_new_tokens),
+        }
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        return self._req("POST", "/v1/select", payload)
 
     def patch_file(self, path: str) -> dict:
         return self._req("POST", "/v1/patch", {"path": path})
@@ -235,8 +272,11 @@ class _RemoteKVHawkClient:
     def patch_content(self, path: str, content: str | None) -> dict:
         return self._req("POST", "/v1/patch", {"path": path, "content": content})
 
-    def mount_cartridge(self, name: str, path: str) -> dict:
-        return self._req("POST", "/v1/mount", {"name": name, "path": path})
+    def mount_cartridge(self, name: str, path: str, namespace: str | None = None) -> dict:
+        payload: dict = {"name": name, "path": path}
+        if namespace is not None:
+            payload["namespace"] = namespace
+        return self._req("POST", "/v1/mount", payload)
 
     def unmount_cartridge(self, name: str) -> dict:
         return self._req("POST", "/v1/unmount", {"name": name})
@@ -297,12 +337,19 @@ class MCPServer:
                     return self.backend.index_files(files, repo_label=str(local_root), max_blocks=max_b)
             return self.backend.index_repo(args["repo_path"], max_blocks=max_b)
         if name == "kvhawk_locate":
-            return self.backend.locate(args["query"], top_k=int(args.get("top_k", 8)))
+            return self.backend.locate(
+                args["query"],
+                top_k=int(args.get("top_k", 8)),
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
+            )
         if name == "kvhawk_brief":
             return self.backend.brief(
                 args["query"],
                 page_blocks=int(args.get("page_blocks", 8)),
                 max_new_tokens=int(args.get("max_new_tokens", 128)),
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
             )
         if name == "kvhawk_select":
             return self.backend.select_blocks(
@@ -310,11 +357,17 @@ class MCPServer:
                 candidate_blocks=int(args.get("candidate_blocks", 40)),
                 max_selected=int(args.get("max_selected", 6)),
                 max_new_tokens=int(args.get("max_new_tokens", 48)),
+                namespace=args.get("namespace"),
+                namespaces=args.get("namespaces"),
             )
         if name == "kvhawk_patch":
             return self.backend.patch_file(args["path"])
         if name == "kvhawk_mount":
-            return self.backend.mount_cartridge(args["name"], args["path"])
+            return self.backend.mount_cartridge(
+                args["name"],
+                args["path"],
+                namespace=args.get("namespace"),
+            )
         if name == "kvhawk_unmount":
             return self.backend.unmount_cartridge(args["name"])
         if name == "kvhawk_layers":
@@ -422,9 +475,18 @@ def main():
     ap.add_argument("--repo", default=None, help="Initial repository path to index (local mode)")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
     ap.add_argument("--dense-model", default=None, help="CPU dense encoder model ID (hybrid_cpu mode)")
+    ap.add_argument("--dense-max-tokens", type=int, default=128, help="Max token length for CPU ONNX dense encoder")
     ap.add_argument("--model", default=None, help="Gemma-4-E2B weights path (gpu mode)")
     ap.add_argument("--router", default=None, help="Router checkpoint path (.pt)")
     ap.add_argument("--shard-dir", default=None, help="Directory for 3-bit KV shards")
+    ap.add_argument("--persist", action="store_true", help="Enable .kvhawk/ binary mmap persistence & zero-copy reload")
+    ap.add_argument("--cache-dir", default=None, help="Override directory for .kvhawk mmap cache & blob store")
+    ap.add_argument("--watch", action="store_true", help="Enable debounced inotify/watchdog file watcher")
+    ap.add_argument("--debounce-ms", type=int, default=75, help="Watcher debounce window in milliseconds")
+    ap.add_argument("--git-layers", action="store_true", help="Enable commit-SHA-pinned .kvlayer git branch stacking")
+    ap.add_argument("--secret-policy", default="block", choices=["block", "redact"], help="Inline secret firewall policy")
+    ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
+    ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
     ap.add_argument("--remote-url", default=os.environ.get("KVHAWK_REMOTE_URL"), help="Remote kvhawkd URL (proxy mode)")
     ap.add_argument("--token", default=os.environ.get("KVHAWK_API_TOKEN"), help="Bearer token for remote kvhawkd")
     args = ap.parse_args()
@@ -442,6 +504,15 @@ def main():
             router_ckpt=args.router,
             shard_dir=args.shard_dir,
             dense_model=args.dense_model,
+            persist=args.persist,
+            cache_dir=args.cache_dir,
+            watch=args.watch,
+            debounce_ms=args.debounce_ms,
+            git_layers=args.git_layers,
+            secret_firewall=not args.no_secret_firewall,
+            secret_policy=args.secret_policy,
+            dense_max_tokens=args.dense_max_tokens,
+            namespace=args.namespace,
         )
         sys.stderr.write(f"[kvhawk-mcp] Local mode ready | stats={json.dumps(backend.stats())}\n")
 
