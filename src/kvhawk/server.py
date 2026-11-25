@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import datetime
 import gzip
 import hmac
@@ -267,15 +268,40 @@ def _build_handler_class(
         protocol_version = "HTTP/1.1"
         timeout = req_timeout
 
-        def _active_workspace(self, req: dict | None = None) -> KVHawkWorkspace:
+        @contextlib.contextmanager
+        def _borrow_workspace(self, req: dict | None = None):
             if multiplexer is None:
-                return workspace
+                yield workspace
+                return
             req_root = self.headers.get("X-KVHawk-Workspace")
             if not req_root and isinstance(req, dict):
                 req_root = req.get("workspace_root") or req.get("repo_root")
+            if req_root and hasattr(multiplexer, "borrow"):
+                with multiplexer.borrow(req_root) as ws_cur:
+                    yield ws_cur
+                return
             if req_root:
-                return multiplexer.resolve(req_root)
-            return workspace
+                yield multiplexer.resolve(req_root)
+                return
+            if hasattr(multiplexer, "borrow"):
+                with multiplexer.borrow(None) as ws_cur:
+                    yield ws_cur
+                return
+            yield workspace
+
+        def _drain_small_body(self, max_drain: int = 65536) -> None:
+            cl_raw = self.headers.get("Content-Length")
+            if not cl_raw:
+                return
+            try:
+                cl = int(cl_raw)
+            except ValueError:
+                return
+            if 0 < cl <= max_drain:
+                try:
+                    self.rfile.read(cl)
+                except OSError:
+                    pass
 
         def setup(self) -> None:
             super().setup()
@@ -416,8 +442,8 @@ def _build_handler_class(
                 self._send_json(401, {"error": "Unauthorized"})
                 return
             if path in ("/health", "/v1/health"):
-                ws_cur = self._active_workspace()
-                st = ws_cur.stats()
+                with self._borrow_workspace() as ws_cur:
+                    st = ws_cur.stats()
                 if multiplexer is not None:
                     st["multi_workspace"] = True
                     st["active_workspaces"] = len(multiplexer.list_workspaces())
@@ -428,20 +454,20 @@ def _build_handler_class(
                 else:
                     self._send_json(200, {"multi_workspace": False, "workspaces": [{"repo_path": str(workspace.repo_path) if workspace.repo_path else None}]})
             elif path == "/metrics":
-                ws_cur = self._active_workspace()
-                qs = parse_qs(query_str)
-                fmt = (qs.get("format", [""])[0] or "").lower()
-                if fmt == "json":
-                    self._send_json(200, metrics_obj.snapshot(ws_cur))
-                else:
-                    self._send_text(
-                        200,
-                        metrics_obj.render_prometheus(ws_cur),
-                        content_type="text/plain; version=0.0.4; charset=utf-8",
-                    )
+                with self._borrow_workspace() as ws_cur:
+                    qs = parse_qs(query_str)
+                    fmt = (qs.get("format", [""])[0] or "").lower()
+                    if fmt == "json":
+                        self._send_json(200, metrics_obj.snapshot(ws_cur))
+                    else:
+                        self._send_text(
+                            200,
+                            metrics_obj.render_prometheus(ws_cur),
+                            content_type="text/plain; version=0.0.4; charset=utf-8",
+                        )
             elif path == "/v1/layers":
-                ws_cur = self._active_workspace()
-                self._send_json(200, {"layers": ws_cur.list_layers()})
+                with self._borrow_workspace() as ws_cur:
+                    self._send_json(200, {"layers": ws_cur.list_layers()})
             else:
                 self._send_json(404, {"error": f"Unknown route: {path}"})
 
@@ -449,159 +475,161 @@ def _build_handler_class(
             path, _ = self._begin_request("POST")
             role = _resolve_auth_role(self.headers, api_token, read_token)
             if role is None:
+                self._drain_small_body()
                 self.close_connection = True
                 self._send_json(401, {"error": "Unauthorized"})
                 return
             if role == "read" and path in WRITE_ROUTES:
+                self._drain_small_body()
                 self.close_connection = True
                 self._send_json(403, {"error": f"Forbidden: read-only token cannot access {path}"})
                 return
             try:
                 req = self._read_json()
-                ws_cur = self._active_workspace(req)
-                if path == "/v1/index":
-                    if "files" in req:
-                        out = ws_cur.index_files(
-                            req["files"],
-                            repo_label=req.get("repo_label", req.get("repo_path", "<remote>")),
-                            max_blocks=int(req.get("max_blocks", 50000)),
+                with self._borrow_workspace(req) as ws_cur:
+                    if path == "/v1/index":
+                        if "files" in req:
+                            out = ws_cur.index_files(
+                                req["files"],
+                                repo_label=req.get("repo_label", req.get("repo_path", "<remote>")),
+                                max_blocks=int(req.get("max_blocks", 50000)),
+                            )
+                        else:
+                            out = ws_cur.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
+                    elif path == "/v1/locate":
+                        out = ws_cur.locate(
+                            req["query"],
+                            top_k=int(req.get("top_k", 8)),
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                            expand_graph=bool(req.get("expand_graph", False)),
+                            path_glob=req.get("path_glob"),
+                            exclude_glob=req.get("exclude_glob"),
+                            include_tests=req.get("include_tests"),
+                            ast_kind=req.get("ast_kind"),
+                            rerank=req.get("rerank"),
                         )
+                    elif path == "/v1/brief":
+                        out = ws_cur.brief(
+                            req["query"],
+                            page_blocks=int(req.get("page_blocks", 8)),
+                            max_new_tokens=int(req.get("max_new_tokens", 128)),
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                            expand_graph=bool(req.get("expand_graph", False)),
+                        )
+                    elif path == "/v1/select":
+                        out = ws_cur.select_blocks(
+                            req["query"],
+                            candidate_blocks=int(req.get("candidate_blocks", 40)),
+                            max_selected=int(req.get("max_selected", 6)),
+                            max_new_tokens=int(req.get("max_new_tokens", 48)),
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                            expand_graph=bool(req.get("expand_graph", True)),
+                            path_glob=req.get("path_glob"),
+                            exclude_glob=req.get("exclude_glob"),
+                            include_tests=req.get("include_tests"),
+                            ast_kind=req.get("ast_kind"),
+                            max_tokens=req.get("max_tokens"),
+                        )
+                    elif path == "/v1/symbol":
+                        out = ws_cur.find_symbol(
+                            req["name"],
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                            top_k=int(req.get("top_k", 16)),
+                        )
+                    elif path == "/v1/graph":
+                        out = ws_cur.graph_neighbors(
+                            block_id=req.get("block_id"),
+                            symbol=req.get("symbol"),
+                            rel_path=req.get("rel_path"),
+                            direction=str(req.get("direction", "both")),
+                            depth=int(req.get("depth", 1)),
+                            max_nodes=int(req.get("max_nodes", 24)),
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                            include_text=bool(req.get("include_text", False)),
+                        )
+                    elif path == "/v1/read":
+                        out = ws_cur.read_file_span(
+                            req["rel_path"],
+                            line_start=int(req.get("line_start", 1)),
+                            line_end=int(req["line_end"]) if req.get("line_end") is not None else None,
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                        )
+                    elif path == "/v1/search":
+                        out = ws_cur.search(
+                            req["query"],
+                            top_k=int(req.get("top_k", 8)),
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                            expand_graph=bool(req.get("expand_graph", True)),
+                            strategy=str(req.get("strategy", "auto")),
+                            path_glob=req.get("path_glob"),
+                            exclude_glob=req.get("exclude_glob"),
+                            include_tests=req.get("include_tests"),
+                            ast_kind=req.get("ast_kind"),
+                            max_tokens=req.get("max_tokens"),
+                            rerank=req.get("rerank"),
+                        )
+                    elif path == "/v1/impact":
+                        out = ws_cur.impact_analysis(
+                            base_ref=req.get("base_ref"),
+                            changed_files=req.get("changed_files"),
+                            depth=int(req.get("depth", 2)),
+                            max_nodes=int(req.get("max_nodes", 32)),
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                            include_text=bool(req.get("include_text", False)),
+                        )
+                    elif path == "/v1/verify":
+                        out = ws_cur.verify_citations(
+                            symbols=req.get("symbols"),
+                            files=req.get("files"),
+                            spans=req.get("spans"),
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                        )
+                    elif path == "/v1/mount_image":
+                        out = ws_cur.mount_image(
+                            req["name"],
+                            req["image"],
+                            namespace=req.get("namespace"),
+                            verify=bool(req.get("verify", True)),
+                            store_dir=req.get("store_dir"),
+                        )
+                    elif path == "/v1/patch":
+                        if "content" in req:
+                            out = ws_cur.patch_content(req["path"], req["content"])
+                        else:
+                            out = ws_cur.patch_file(req["path"])
+                    elif path == "/v1/mount":
+                        out = ws_cur.mount_cartridge(
+                            req["name"],
+                            req["path"],
+                            namespace=req.get("namespace"),
+                        )
+                    elif path == "/v1/unmount":
+                        out = ws_cur.unmount_cartridge(req["name"])
+                    elif path == "/v1/layers/commit":
+                        out = ws_cur.commit_layer(
+                            req["name"],
+                            source_dir=req.get("source_dir"),
+                            whiteout_paths=req.get("whiteout_paths"),
+                            layer_dir=req.get("layer_dir"),
+                            max_blocks=int(req.get("max_blocks", 20000)),
+                            files=req.get("files"),
+                        )
+                    elif path == "/v1/layers/load":
+                        out = ws_cur.load_layer(req["layer_dir"], verify=bool(req.get("verify", True)))
+                    elif path == "/v1/layers/pop":
+                        out = ws_cur.pop_layer(name=req.get("name"))
                     else:
-                        out = ws_cur.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
-                elif path == "/v1/locate":
-                    out = ws_cur.locate(
-                        req["query"],
-                        top_k=int(req.get("top_k", 8)),
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                        expand_graph=bool(req.get("expand_graph", False)),
-                        path_glob=req.get("path_glob"),
-                        exclude_glob=req.get("exclude_glob"),
-                        include_tests=req.get("include_tests"),
-                        ast_kind=req.get("ast_kind"),
-                        rerank=req.get("rerank"),
-                    )
-                elif path == "/v1/brief":
-                    out = ws_cur.brief(
-                        req["query"],
-                        page_blocks=int(req.get("page_blocks", 8)),
-                        max_new_tokens=int(req.get("max_new_tokens", 128)),
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                        expand_graph=bool(req.get("expand_graph", False)),
-                    )
-                elif path == "/v1/select":
-                    out = ws_cur.select_blocks(
-                        req["query"],
-                        candidate_blocks=int(req.get("candidate_blocks", 40)),
-                        max_selected=int(req.get("max_selected", 6)),
-                        max_new_tokens=int(req.get("max_new_tokens", 48)),
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                        expand_graph=bool(req.get("expand_graph", True)),
-                        path_glob=req.get("path_glob"),
-                        exclude_glob=req.get("exclude_glob"),
-                        include_tests=req.get("include_tests"),
-                        ast_kind=req.get("ast_kind"),
-                        max_tokens=req.get("max_tokens"),
-                    )
-                elif path == "/v1/symbol":
-                    out = ws_cur.find_symbol(
-                        req["name"],
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                        top_k=int(req.get("top_k", 16)),
-                    )
-                elif path == "/v1/graph":
-                    out = ws_cur.graph_neighbors(
-                        block_id=req.get("block_id"),
-                        symbol=req.get("symbol"),
-                        rel_path=req.get("rel_path"),
-                        direction=str(req.get("direction", "both")),
-                        depth=int(req.get("depth", 1)),
-                        max_nodes=int(req.get("max_nodes", 24)),
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                        include_text=bool(req.get("include_text", False)),
-                    )
-                elif path == "/v1/read":
-                    out = ws_cur.read_file_span(
-                        req["rel_path"],
-                        line_start=int(req.get("line_start", 1)),
-                        line_end=int(req["line_end"]) if req.get("line_end") is not None else None,
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                    )
-                elif path == "/v1/search":
-                    out = ws_cur.search(
-                        req["query"],
-                        top_k=int(req.get("top_k", 8)),
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                        expand_graph=bool(req.get("expand_graph", True)),
-                        strategy=str(req.get("strategy", "auto")),
-                        path_glob=req.get("path_glob"),
-                        exclude_glob=req.get("exclude_glob"),
-                        include_tests=req.get("include_tests"),
-                        ast_kind=req.get("ast_kind"),
-                        max_tokens=req.get("max_tokens"),
-                        rerank=req.get("rerank"),
-                    )
-                elif path == "/v1/impact":
-                    out = ws_cur.impact_analysis(
-                        base_ref=req.get("base_ref"),
-                        changed_files=req.get("changed_files"),
-                        depth=int(req.get("depth", 2)),
-                        max_nodes=int(req.get("max_nodes", 32)),
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                        include_text=bool(req.get("include_text", False)),
-                    )
-                elif path == "/v1/verify":
-                    out = ws_cur.verify_citations(
-                        symbols=req.get("symbols"),
-                        files=req.get("files"),
-                        spans=req.get("spans"),
-                        namespace=req.get("namespace"),
-                        namespaces=req.get("namespaces"),
-                    )
-                elif path == "/v1/mount_image":
-                    out = ws_cur.mount_image(
-                        req["name"],
-                        req["image"],
-                        namespace=req.get("namespace"),
-                        verify=bool(req.get("verify", True)),
-                        store_dir=req.get("store_dir"),
-                    )
-                elif path == "/v1/patch":
-                    if "content" in req:
-                        out = ws_cur.patch_content(req["path"], req["content"])
-                    else:
-                        out = ws_cur.patch_file(req["path"])
-                elif path == "/v1/mount":
-                    out = ws_cur.mount_cartridge(
-                        req["name"],
-                        req["path"],
-                        namespace=req.get("namespace"),
-                    )
-                elif path == "/v1/unmount":
-                    out = ws_cur.unmount_cartridge(req["name"])
-                elif path == "/v1/layers/commit":
-                    out = ws_cur.commit_layer(
-                        req["name"],
-                        source_dir=req.get("source_dir"),
-                        whiteout_paths=req.get("whiteout_paths"),
-                        layer_dir=req.get("layer_dir"),
-                        max_blocks=int(req.get("max_blocks", 20000)),
-                        files=req.get("files"),
-                    )
-                elif path == "/v1/layers/load":
-                    out = ws_cur.load_layer(req["layer_dir"], verify=bool(req.get("verify", True)))
-                elif path == "/v1/layers/pop":
-                    out = ws_cur.pop_layer(name=req.get("name"))
-                else:
-                    self._send_json(404, {"error": f"Unknown route: {path}"})
-                    return
+                        self._send_json(404, {"error": f"Unknown route: {path}"})
+                        return
                 self._send_json(200, out)
             except PayloadTooLargeError as exc:
                 self.close_connection = True

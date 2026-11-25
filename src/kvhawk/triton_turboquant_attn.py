@@ -1466,8 +1466,9 @@ def triton_speculative_grammar_decode(
 
 
 def validate_l15_34_selector_adapter(adapter_path: str | Path, kv_split: int = 15) -> dict:
-    """Strictly verify a BF16 PEFT LoRA safetensors adapter touches ZERO `L0..L(kv_split-1)` keys."""
+    """Strictly verify a BF16 PEFT LoRA safetensors adapter touches ONLY `L(kv_split)..` text layers."""
     import json
+    import re
     from pathlib import Path
 
     ap = Path(adapter_path)
@@ -1483,12 +1484,23 @@ def validate_l15_34_selector_adapter(adapter_path: str | Path, kv_split: int = 1
     if not keys:
         raise ValueError(f"Empty selector adapter safetensors: {sf_path}")
 
-    leaked = [k for k in keys if any(f".layers.{i}." in k for i in range(0, int(kv_split)))]
-    if leaked:
-        raise ValueError(f"Selector adapter violates frozen L0..L{kv_split - 1} boundary: {leaked[:5]}")
-    mm_leaked = [k for k in keys if "vision_tower" in k or "audio_tower" in k]
+    mm_leaked = [k for k in keys if "vision_tower" in k or "audio_tower" in k or "multi_modal_projector" in k]
     if mm_leaked:
         raise ValueError(f"Selector adapter contains non-text multimodal keys: {mm_leaked[:5]}")
+
+    layer_rx = re.compile(r"(?:^|\.)layers\.(\d+)\.")
+    leaked_frozen: list[str] = []
+    non_layer: list[str] = []
+    for k in keys:
+        m = layer_rx.search(k)
+        if m is None:
+            non_layer.append(k)
+        elif int(m.group(1)) < int(kv_split):
+            leaked_frozen.append(k)
+    if leaked_frozen:
+        raise ValueError(f"Selector adapter violates frozen L0..L{kv_split - 1} boundary: {leaked_frozen[:5]}")
+    if non_layer:
+        raise ValueError(f"Selector adapter contains disallowed non-layer keys outside L{kv_split}+: {non_layer[:5]}")
 
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
     return {

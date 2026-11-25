@@ -355,6 +355,138 @@ def test_kvhawk_read_http_keepalive_gzip_v1_health_and_uds_multiplexer(tmp_path:
         mux.close_all()
 
 
+def test_multiplexer_concurrent_borrow_eviction_custom_ns_dense_and_read_isolation(tmp_path: Path):
+    # 1) Custom root namespace & mount_cartridge directory dense scoring (never hardcoded to "default")
+    r_custom = tmp_path / "custom_repo"
+    r_custom.mkdir()
+    (r_custom / "alpha.py").write_text("def alpha_custom_symbol():\n    return 42\n", encoding="utf-8")
+    r_mount = tmp_path / "mount_repo"
+    r_mount.mkdir()
+    (r_mount / "beta.py").write_text("def beta_mounted_symbol():\n    return 99\n", encoding="utf-8")
+
+    ws_ns = KVHawkWorkspace(
+        repo_path=r_custom,
+        mode="hybrid_cpu",
+        dense_model="hash_int8_test",
+        namespace="custom_root",
+    )
+    try:
+        ws_ns.mount_cartridge("sec", r_mount, namespace="secondary")
+        assert ws_ns._cpu_dense is not None
+        d_root = ws_ns._cpu_dense.score("alpha_custom_symbol", set(), top_k=5, namespaces={"custom_root"})
+        d_sec = ws_ns._cpu_dense.score("beta_mounted_symbol", set(), top_k=5, namespaces={"secondary"})
+        assert d_root, "Expected dense hits for custom non-default root namespace"
+        assert d_sec, "Expected dense hits for mount_cartridge directory namespace"
+
+        # find_symbol must honor namespace scoping cleanly
+        sym_sec = ws_ns.find_symbol("beta_mounted_symbol", namespace="secondary")
+        assert sym_sec["n_matches"] >= 1
+        assert all(h["namespace"] == "secondary" for h in sym_sec["hits"])
+        assert ws_ns.find_symbol("beta_mounted_symbol", namespace="custom_root")["n_matches"] == 0
+    finally:
+        ws_ns.close()
+
+    # 2) read_file_span must never frankenstein-merge lines across namespaces or glue chunk boundaries
+    r1 = tmp_path / "iso1"
+    r1.mkdir()
+    (r1 / "README.md").write_text("NS1_L1\nNS1_L2\nNS1_L3\nNS1_L4\n", encoding="utf-8")
+    r2 = tmp_path / "iso2"
+    r2.mkdir()
+    (r2 / "README.md").write_text("NS2_L1\nNS2_L2\n", encoding="utf-8")
+    store = KVImageStore(tmp_path / "iso_store")
+    store.build_image(r1, "iso1:v1", mode="lexical")
+    store.build_image(r2, "iso2:v1", mode="lexical")
+    ws_iso = KVHawkWorkspace(repo_path=None, mode="lexical")
+    try:
+        ws_iso.mount_image("m1", "iso1:v1", namespace="ns1", store_dir=store.root)
+        ws_iso.mount_image("m2", "iso2:v1", namespace="ns2", store_dir=store.root)
+        rd = ws_iso.read_file_span("README.md", line_start=1, line_end=10)
+        assert rd["namespace"] in ("ns1", "ns2")
+        assert set(rd.get("matching_namespaces", [])) == {"ns1", "ns2"}
+        # Every returned line must come strictly from the single chosen namespace!
+        prefix = "NS1_" if rd["namespace"] == "ns1" else "NS2_"
+        assert all(ln.startswith(prefix) for ln in rd["text"].splitlines())
+    finally:
+        ws_iso.close()
+
+    # 3) Concurrent WorkspaceMultiplexer borrow() vs LRU eviction never closes an in-flight workspace
+    repos = []
+    for i in range(4):
+        rp = tmp_path / f"mux_r{i}"
+        rp.mkdir()
+        (rp / "mod.py").write_text(f"def mux_fn_{i}():\n    return {i}\n", encoding="utf-8")
+        repos.append(rp)
+
+    mux = WorkspaceMultiplexer(
+        cache_root=tmp_path / "mux_concurrent_cache",
+        max_workspaces=2,
+        ws_kwargs={"mode": "lexical", "ast_chunking": True},
+    )
+    entered = threading.Event()
+    release = threading.Event()
+    errors: list[Exception] = []
+
+    def _holder():
+        try:
+            with mux.borrow(repos[0]) as ws0:
+                entered.set()
+                release.wait(timeout=5.0)
+                # Must still be live and searchable even after repos[1..3] triggered LRU eviction!
+                res = ws0.locate("mux_fn_0", top_k=3)
+                assert any("mod.py" in h["rel_path"] for h in res["hits"])
+        except Exception as exc:
+            errors.append(exc)
+
+    try:
+        t = threading.Thread(target=_holder)
+        t.start()
+        assert entered.wait(timeout=5.0)
+        # Force LRU evictions while repos[0] is actively borrowed
+        with mux.borrow(repos[1]) as ws1:
+            assert ws1.locate("mux_fn_1", top_k=2)["hits"]
+        with mux.borrow(repos[2]) as ws2:
+            assert ws2.locate("mux_fn_2", top_k=2)["hits"]
+        with mux.borrow(repos[3]) as ws3:
+            assert ws3.locate("mux_fn_3", top_k=2)["hits"]
+        release.set()
+        t.join(timeout=5.0)
+        assert not errors, f"Concurrent borrow/eviction failed: {errors}"
+        assert len(mux.list_workspaces()) <= 2
+        assert len(mux._evicted_pending) == 0
+    finally:
+        mux.close_all()
+
+    # 4) kvhawk_graph hard <10 KB wire cap holds even when seeds itself is huge
+    big_graph = {
+        "direction": "both",
+        "depth": 1,
+        "include_text": False,
+        "seeds": [
+            {"rank": i + 1, "block_id": i, "rel_path": f"deep/nested/module/path_{i:03d}/very_long_filename.py", "line_start": i * 10, "line_end": i * 10 + 9, "namespace": "alpha", "score": 10.0}
+            for i in range(60)
+        ],
+        "neighbors": [
+            {"rank": i + 1, "block_id": 100 + i, "rel_path": f"deep/nested/neighbor/path_{i:03d}/handler.py", "line_start": 1, "line_end": 10, "namespace": "alpha", "score": 1.0}
+            for i in range(40)
+        ],
+        "edges": [
+            {"from_bid": i, "to_bid": 100 + i, "type": "calls", "from_file": f"deep/nested/module/path_{i:03d}/very_long_filename.py", "from_symbol": f"sym_{i}", "to_file": f"deep/nested/neighbor/path_{i:03d}/handler.py", "to_symbol": f"nbr_{i}"}
+            for i in range(40)
+        ],
+    }
+
+    class _FakeGraphBackend:
+        def graph_neighbors(self, **kwargs):
+            return big_graph
+
+    mcp_cap = MCPServer(_FakeGraphBackend(), profile="agent")
+    cap_txt = mcp_cap.handle_message({
+        "jsonrpc": "2.0", "id": 99, "method": "tools/call",
+        "params": {"name": "kvhawk_graph", "arguments": {"rel_path": "x.py"}},
+    })["result"]["content"][0]["text"]
+    assert len(cap_txt.encode("utf-8")) <= 9600, f"Slim kvhawk_graph exceeded cap: {len(cap_txt.encode('utf-8'))} B"
+
+
 def test_zero_gpu_imports_phase1_phase3():
     for mod in ("torch", "transformers", "triton"):
         assert mod not in sys.modules, f"GPU dependency leaked: {mod}"

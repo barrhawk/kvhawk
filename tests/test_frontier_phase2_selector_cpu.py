@@ -93,6 +93,29 @@ def test_validate_and_merge_l15_34_selector_adapter_cpu(tmp_path: Path):
     with pytest.raises(ValueError, match="multimodal"):
         TTQ.validate_l15_34_selector_adapter(mm_dir, kv_split=15)
 
+    # 2b) Reject non-layer keys like embed_tokens and dotless frozen layers.14. keys
+    emb_dir = tmp_path / "bad_embed"
+    emb_dir.mkdir()
+    save_file(
+        {
+            "base_model.model.model.language_model.embed_tokens.lora_A.weight": torch.zeros((4, 64)),
+        },
+        str(emb_dir / "adapter_model.safetensors"),
+    )
+    with pytest.raises(ValueError, match="non-layer"):
+        TTQ.validate_l15_34_selector_adapter(emb_dir, kv_split=15)
+
+    dotless_dir = tmp_path / "bad_dotless_l14"
+    dotless_dir.mkdir()
+    save_file(
+        {
+            "layers.14.self_attn.q_proj.lora_A.weight": torch.zeros((4, 64)),
+        },
+        str(dotless_dir / "adapter_model.safetensors"),
+    )
+    with pytest.raises(ValueError, match="frozen L0..L14"):
+        TTQ.validate_l15_34_selector_adapter(dotless_dir, kv_split=15)
+
     # 3) Valid L15..L19 adapter merges cleanly with exact 0.0 L0..L14 drift
     good_dir = tmp_path / "good_l15"
     good_dir.mkdir()
@@ -162,3 +185,19 @@ def test_triton_speculative_grammar_decode_bit_exact_with_sliding_window_overflo
     assert isinstance(parsed.get("bids"), list)
     assert all(b in cand_bids for b in parsed["bids"])
     assert res_p["drafted_tokens"] > 0
+
+    # Multi-wrap stress check (tiny sliding_window=8 crossed multiple times during 40+ token decode)
+    model_sw8 = _make_mini_gemma4(n_layers=10, kv_shared=5, sliding_window=8)
+    prompt_sw8 = tok.encode('Multi-wrap sliding window stress 0123456789abcdef {"bids":[', add_special_tokens=False)
+    c_s2 = TTQ.PreallocTurboQuantKVCache(model_sw8, max_seq_len=256)
+    g_s2 = SelectorJSONGrammar(vidx, cand_bids=cand_bids, cand_paths=cand_paths, max_selected=3, max_deps=2)
+    r_s2 = TTQ.triton_speculative_grammar_decode(
+        model_sw8, c_s2, prompt_sw8, grammar=g_s2, max_new_tokens=40, max_draft_k=0, use_bf16_dot=False,
+    )
+    c_p2 = TTQ.PreallocTurboQuantKVCache(model_sw8, max_seq_len=256)
+    g_p2 = SelectorJSONGrammar(vidx, cand_bids=cand_bids, cand_paths=cand_paths, max_selected=3, max_deps=2)
+    r_p2 = TTQ.triton_speculative_grammar_decode(
+        model_sw8, c_p2, prompt_sw8, grammar=g_p2, max_new_tokens=40, max_draft_k=8, use_bf16_dot=False,
+    )
+    assert r_p2["generated_ids"] == r_s2["generated_ids"]
+    assert r_p2["forward_passes"] < r_s2["forward_passes"]

@@ -669,9 +669,11 @@ _ANN_FILES: tuple[str, ...] = (
 class _CpuDenseIndex:
     """Zero-PyTorch INT8 dense index backed by `IvfInt8Index` + zero-copy mounted mmap views."""
 
-    def __init__(self, embedder: OnnxInt8Embedder):
+    def __init__(self, embedder: OnnxInt8Embedder, default_namespace: str = "default"):
         self.embedder = embedder
         self.dim = int(embedder.vector_dim)
+        self.default_namespace = str(default_namespace or "default")
+        self._ivf_namespaces: set[str] = {self.default_namespace}
         self.base_bids = np.zeros((0,), dtype=np.int64)
         self.base_i8: np.ndarray = np.zeros((0, self.dim), dtype=np.int8)
         self.base_sc: np.ndarray = np.zeros((0,), dtype=np.float16)
@@ -686,6 +688,7 @@ class _CpuDenseIndex:
             if ann is not None:
                 ann.close()
         self._mounts.clear()
+        self._ivf_namespaces = {self.default_namespace}
         self.base_bids = np.zeros((0,), dtype=np.int64)
         self.base_i8 = np.zeros((0, self.dim), dtype=np.int8)
         self.base_sc = np.zeros((0,), dtype=np.float16)
@@ -798,9 +801,17 @@ class _CpuDenseIndex:
     def remove_bids(self, bids: Iterable[int]) -> int:
         return self._ivf.remove_bids(bids)
 
-    def add_vectors(self, bids: list[int], i8: np.ndarray, sc: np.ndarray, is_base: bool = False) -> None:
+    def add_vectors(
+        self,
+        bids: list[int],
+        i8: np.ndarray,
+        sc: np.ndarray,
+        is_base: bool = False,
+        namespace: str | None = None,
+    ) -> None:
         if not bids:
             return
+        self._ivf_namespaces.add(str(namespace or self.default_namespace))
         v = np.asarray(i8, dtype=np.int8)
         s = np.asarray(sc, dtype=np.float16).reshape(-1)
         if v.ndim == 2 and v.shape[1] != self.dim:
@@ -816,11 +827,17 @@ class _CpuDenseIndex:
             return
         self._ivf.add(v, s, bids)
 
-    def add_texts(self, bids: list[int], texts: list[str], is_base: bool = False) -> None:
+    def add_texts(
+        self,
+        bids: list[int],
+        texts: list[str],
+        is_base: bool = False,
+        namespace: str | None = None,
+    ) -> None:
         if not bids:
             return
         i8, sc = self.embedder.encode_int8(texts, is_query=False)
-        self.add_vectors(bids, i8, sc, is_base=is_base)
+        self.add_vectors(bids, i8, sc, is_base=is_base, namespace=namespace)
 
     def score(
         self,
@@ -848,7 +865,7 @@ class _CpuDenseIndex:
 
         candidates: list[tuple[float, int]] = []
 
-        if len(self._ivf) > 0 and (namespaces is None or "default" in namespaces):
+        if len(self._ivf) > 0 and (namespaces is None or bool(self._ivf_namespaces & namespaces)):
             qv_base = _query_vec_for(self.embedder.model_id, self.embedder.max_tokens)
             for bid, sc in self._ivf.search(qv_base, top_k=k, tombstones=tombstones, allowed_bids=allowed_bids):
                 candidates.append((float(sc), int(bid)))
@@ -1065,7 +1082,7 @@ class KVHawkWorkspace:
             else None
         )
         self._cpu_dense: _CpuDenseIndex | None = (
-            _CpuDenseIndex(self._embedder) if self._embedder is not None else None
+            _CpuDenseIndex(self._embedder, default_namespace=self.default_namespace) if self._embedder is not None else None
         )
         self._reranker_top_n = max(4, int(reranker_top_n))
         rr_spec = resolve_reranker_model_spec(reranker, reranker_max_tokens)
@@ -1643,7 +1660,7 @@ class KVHawkWorkspace:
                             accelerator=self.accelerator,
                             openvino_device=self.openvino_device,
                         )
-                        self._cpu_dense = _CpuDenseIndex(self._embedder)
+                        self._cpu_dense = _CpuDenseIndex(self._embedder, default_namespace=self.default_namespace)
                 except Exception:
                     pass
         model_id, v_dim, q_dtype, max_tok = self._dense_header_spec()
@@ -2573,7 +2590,7 @@ class KVHawkWorkspace:
         lock_cm = self._rlock if self._is_cpu_mode else self._wlock
         with lock_cm:
             t_req0 = time.perf_counter()
-            max_tok = max(1, min(48, int(max_new_tokens)))
+            max_tok = max(1, min(128, int(max_new_tokens)))
             max_sel = max(1, int(max_selected))
             cand_k = max(max_sel, int(candidate_blocks))
             loc = self.locate(
@@ -2837,10 +2854,10 @@ class KVHawkWorkspace:
         """Exact/prefix symbol lookup backed by AST SymbolGraphIndex (zero PyTorch)."""
         with self._rlock:
             t0 = time.perf_counter()
-            _, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+            req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
             self._ensure_sym_graph_ready(need_in_edges=False)
             matches = self._sym_graph.find_symbol(
-                name, tombstones=self.tombstones, allowed_bids=allowed_bids, top_k=top_k,
+                name, tombstones=self.tombstones, allowed_bids=allowed_bids, top_k=top_k, namespaces=req_ns,
             )
             hits = [self._hit_dict(i + 1, bid, sc) for i, (bid, sc, _sym) in enumerate(matches) if bid in self.blocks]
             return {
@@ -2983,9 +3000,20 @@ class KVHawkWorkspace:
             if not blocks:
                 raise FileNotFoundError(f"File {norm_rel!r} has no readable blocks.")
 
-            # Order ascending by (line_start, block_id) so later/higher-layer blocks cleanly override same lines
-            blocks.sort(key=lambda bm: (int(bm.line_start), int(bm.block_id)))
-            resolved_ns = blocks[-1].namespace
+            # Prevent cross-namespace frankenstein line-merging when caller omits namespace and multiple cartridges share rel_path.
+            matched_namespaces = sorted({str(bm.namespace or self.default_namespace) for bm in blocks})
+            if len(matched_namespaces) > 1:
+                if self.default_namespace in matched_namespaces:
+                    chosen_ns = self.default_namespace
+                else:
+                    chosen_ns = str(blocks[0].namespace or matched_namespaces[0])
+                blocks = [bm for bm in blocks if str(bm.namespace or self.default_namespace) == chosen_ns]
+            else:
+                chosen_ns = matched_namespaces[0]
+
+            # Order ascending by block_id so newer / higher-layer blocks always win on overlapping line spans.
+            blocks.sort(key=lambda bm: int(bm.block_id))
+            resolved_ns = chosen_ns
 
             line_map: dict[int, str] = {}
             max_indexed_line = 0
@@ -3017,14 +3045,19 @@ class KVHawkWorkspace:
 
             out_lines: list[str] = []
             blocks_read: list[int] = []
-            for bm in blocks:
+            for bm in sorted(blocks, key=lambda b_m: (int(b_m.line_start), int(b_m.block_id))):
                 if int(bm.line_end) >= req_start and int(bm.line_start) <= req_end:
                     blocks_read.append(int(bm.block_id))
             for lno in range(req_start, req_end + 1):
                 if lno in line_map:
                     out_lines.append(line_map[lno])
+            # Guarantee chunk boundaries lacking a trailing newline never glue adjacent lines together
+            if len(out_lines) > 1:
+                for i in range(len(out_lines) - 1):
+                    if not out_lines[i].endswith(("\n", "\r")):
+                        out_lines[i] = out_lines[i] + "\n"
 
-            return {
+            res_out = {
                 "rel_path": norm_rel,
                 "namespace": resolved_ns,
                 "line_start": req_start,
@@ -3035,6 +3068,9 @@ class KVHawkWorkspace:
                 "text": "".join(out_lines),
                 "read_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             }
+            if len(matched_namespaces) > 1:
+                res_out["matching_namespaces"] = matched_namespaces
+            return res_out
 
     def search(
         self,
@@ -3679,7 +3715,7 @@ class KVHawkWorkspace:
                 self.next_bid = max(self.next_bid, max(bids) + 1)
                 self._add_ns_bids(ns, bids)
             if self._cpu_dense is not None and i8_list and bids:
-                self._cpu_dense.add_vectors(bids, i8_list[0], sc_list[0], is_base=False)
+                self._cpu_dense.add_vectors(bids, i8_list[0], sc_list[0], is_base=False, namespace=ns)
             if mounted_bms:
                 self._sym_graph.add_blocks(mounted_bms, self._last_graph_meta, self.tombstones)
             self._lex_mounts[name] = bids

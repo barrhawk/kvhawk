@@ -86,6 +86,7 @@ AGENT_TOOLS_SPEC = [
                 "max_nodes": {"type": "integer", "default": 32},
                 "namespace": {"type": "string"},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
+                "include_text": {"type": "boolean", "default": False},
             },
             "required": [],
         },
@@ -158,7 +159,7 @@ TOOLS_SPEC = [
     },
     {
         "name": "kvhawk_select",
-        "description": "Page a wide 32-64 block candidate pool into 3-bit Pre-RoPE KV memory, constrain Gemma-4-E2B strictly to JSON block-ID selection (<=48 tokens), and return resolved verbatim spans with zero <system1_synthesis> prose.",
+        "description": "Page a wide 32-64 block candidate pool into 3-bit Pre-RoPE KV memory, constrain Gemma-4-E2B strictly to JSON block-ID selection, and return resolved verbatim spans with zero <system1_synthesis> prose.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -169,6 +170,11 @@ TOOLS_SPEC = [
                 "namespace": {"type": "string"},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
                 "expand_graph": {"type": "boolean", "default": True},
+                "path_glob": {"type": "string"},
+                "exclude_glob": {"type": "string"},
+                "include_tests": {"type": "boolean"},
+                "ast_kind": {"type": "string"},
+                "max_tokens": {"type": "integer"},
             },
             "required": ["query"],
         },
@@ -342,11 +348,11 @@ class _RemoteKVHawkClient:
             return http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout_s)
         return http.client.HTTPConnection(self._host, self._port, timeout=self.timeout_s)
 
-    def _borrow_conn(self) -> http.client.HTTPConnection:
+    def _borrow_conn(self) -> tuple[http.client.HTTPConnection, bool]:
         try:
-            return self._pool.get_nowait()
+            return self._pool.get_nowait(), True
         except queue.Empty:
-            return self._new_conn()
+            return self._new_conn(), False
 
     def _return_conn(self, conn: http.client.HTTPConnection) -> None:
         try:
@@ -390,10 +396,18 @@ class _RemoteKVHawkClient:
         raw = b""
         status = 0
         for attempt in range(2):
-            conn = self._borrow_conn() if attempt == 0 else self._new_conn()
+            if attempt == 0:
+                conn, from_pool = self._borrow_conn()
+            else:
+                conn, from_pool = self._new_conn(), False
             reusable = False
             try:
-                conn.request(method, req_path, body=data, headers=headers)
+                try:
+                    conn.request(method, req_path, body=data, headers=headers)
+                except (BrokenPipeError, ConnectionResetError):
+                    if from_pool:
+                        raise
+                    # Fresh connection closed early by server (e.g. 401/403/413): read status response.
                 resp = conn.getresponse()
                 raw = resp.read()
                 status = int(resp.status)
@@ -414,7 +428,8 @@ class _RemoteKVHawkClient:
                     conn.close()
                 except Exception:
                     pass
-                if attempt == 1:
+                # Only retry once when a pooled keep-alive connection went stale; never retry timeouts or fresh sockets.
+                if attempt == 1 or not from_pool or isinstance(exc, TimeoutError):
                     raise
             finally:
                 if reusable:
@@ -510,6 +525,11 @@ class _RemoteKVHawkClient:
         namespace: str | None = None,
         namespaces: list[str] | None = None,
         expand_graph: bool = True,
+        path_glob: str | None = None,
+        exclude_glob: str | None = None,
+        include_tests: bool | None = None,
+        ast_kind: str | list[str] | None = None,
+        max_tokens: int | None = None,
     ) -> dict:
         payload: dict = {
             "query": query,
@@ -522,6 +542,16 @@ class _RemoteKVHawkClient:
             payload["namespace"] = namespace
         if namespaces is not None:
             payload["namespaces"] = list(namespaces)
+        if path_glob is not None:
+            payload["path_glob"] = path_glob
+        if exclude_glob is not None:
+            payload["exclude_glob"] = exclude_glob
+        if include_tests is not None:
+            payload["include_tests"] = include_tests
+        if ast_kind is not None:
+            payload["ast_kind"] = ast_kind
+        if max_tokens is not None:
+            payload["max_tokens"] = int(max_tokens)
         return self._req("POST", "/v1/select", payload)
 
     def find_symbol(
@@ -877,6 +907,11 @@ class MCPServer:
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
                 expand_graph=bool(args.get("expand_graph", True)),
+                path_glob=args.get("path_glob"),
+                exclude_glob=args.get("exclude_glob"),
+                include_tests=args.get("include_tests"),
+                ast_kind=args.get("ast_kind"),
+                max_tokens=args.get("max_tokens"),
             )
         if name == "kvhawk_symbol":
             return self.backend.find_symbol(
@@ -1013,17 +1048,29 @@ class MCPServer:
                         else json.dumps(out, indent=2)
                     )
                     if tname == "kvhawk_graph" and use_compact and isinstance(out, dict) and len(serialized.encode("utf-8")) > 9600:
-                        # Hard <10 KB MCP wire cap for default slim kvhawk_graph responses
+                        # Hard <10 KB MCP wire cap for default slim kvhawk_graph responses (even on wide seed sets)
                         trimmed = dict(out)
+                        seeds_l = list(trimmed.get("seeds") or ())
                         nbrs = list(trimmed.get("neighbors") or ())
                         eds = list(trimmed.get("edges") or ())
-                        while len(serialized.encode("utf-8")) > 9600 and (len(nbrs) > 4 or len(eds) > 6):
+                        while len(serialized.encode("utf-8")) > 9600 and (len(nbrs) > 2 or len(eds) > 4 or len(seeds_l) > 2):
                             if len(nbrs) > 4:
                                 nbrs = nbrs[: max(4, int(len(nbrs) * 0.75))]
                                 trimmed["neighbors"] = nbrs
-                            if len(eds) > 6 and len(json.dumps(trimmed, separators=(",", ":")).encode("utf-8")) > 9600:
+                            elif len(eds) > 6:
                                 eds = eds[: max(6, int(len(eds) * 0.75))]
                                 trimmed["edges"] = eds
+                            elif len(seeds_l) > 2:
+                                seeds_l = seeds_l[: max(2, int(len(seeds_l) * 0.75))]
+                                trimmed["seeds"] = seeds_l
+                            elif len(nbrs) > 2:
+                                nbrs = nbrs[: len(nbrs) - 1]
+                                trimmed["neighbors"] = nbrs
+                            elif len(eds) > 4:
+                                eds = eds[: len(eds) - 1]
+                                trimmed["edges"] = eds
+                            else:
+                                break
                             serialized = json.dumps(trimmed, separators=(",", ":"))
                     result = {
                         "content": [{"type": "text", "text": serialized}],
@@ -1093,7 +1140,7 @@ def main():
     ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
     ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
     ap.add_argument("--no-ast", action="store_true", help="Disable Tree-sitter AST chunking and symbol graph")
-    ap.add_argument("--profile", default="agent", choices=["agent", "full"], help="MCP tool surface profile (default: 3-tool agent profile)")
+    ap.add_argument("--profile", default="agent", choices=["agent", "full"], help="MCP tool surface profile (default: 5-tool agent profile)")
     ap.add_argument("--admin-tools", action="store_true", help="Expose full admin/mutating MCP tools (shortcut for --profile full)")
     ap.add_argument("--mount-image", action="append", default=[], help="Pre-mount portable [namespace=]<image_ref_or_path>")
     ap.add_argument("--store", default=None, help="Override .kvimage store directory for --mount-image")

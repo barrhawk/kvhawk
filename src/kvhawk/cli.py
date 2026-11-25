@@ -443,11 +443,11 @@ def main(argv: list[str] | None = None):
         prof = "full" if args.admin_tools else args.profile
         acc = "openvino" if args.iris_xe else args.accelerator
         ov_dev = args.openvino_device or ("GPU" if args.iris_xe else None)
-        if args.use_daemon or args.unix_socket:
+        if args.use_daemon or args.unix_socket or args.multi_workspace:
             from .local_daemon import DEFAULT_SOCKET_PATH, ensure_local_daemon
 
             sock_p = Path(args.unix_socket) if args.unix_socket else DEFAULT_SOCKET_PATH
-            if args.use_daemon:
+            if args.use_daemon or args.multi_workspace:
                 ensure_local_daemon(
                     socket_path=sock_p,
                     repo_path=args.target if _is_repo_dir(args.target) else None,

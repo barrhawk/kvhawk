@@ -169,6 +169,25 @@ def _eval_arm_via_mcp(
     admin_client = _RemoteKVHawkClient(url, api_token=api_token) if api_token else client
     mcp = MCPServer(client)
     req_id = 1
+    try:
+        return _eval_arm_via_mcp_inner(
+            mcp, admin_client, url=url, arm_name=arm_name, export_stage_a_pools=export_stage_a_pools,
+        )
+    finally:
+        client.close()
+        if admin_client is not client:
+            admin_client.close()
+
+
+def _eval_arm_via_mcp_inner(
+    mcp: MCPServer,
+    admin_client: _RemoteKVHawkClient,
+    *,
+    url: str,
+    arm_name: str,
+    export_stage_a_pools: bool = False,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    req_id = 1
 
     # Warmup + status check via MCP (touch all 5 mounted ecosystems once so OS mmap page-tables are hot)
     status_obj, _, _ = _mcp_call(mcp, "kvhawk_status", {}, req_id); req_id += 1
@@ -441,6 +460,34 @@ def main() -> None:
     if args.tier2_json and Path(args.tier2_json).is_file():
         arm3 = json.loads(Path(args.tier2_json).read_text(encoding="utf-8"))
 
+    f2_sel = (arm3 or {}).get("frontier2_unseen_64_selector") or {}
+    bb_qa = (arm3 or {}).get("bench_b_qa_40_unseen") or {}
+    zd_p = (arm3 or {}).get("zero_drift_proof") or {}
+    exit_gates = {
+        "actual_unique_tokens_ge_100m": int(args.unique_tokens) >= 100_000_000,
+        "active_blocks_ge_400k": int(arm2["status_snapshot"].get("active_blocks") or 0) >= 400_000,
+        "tier1_server_p50_lt_100ms": float(arm2["latency_ms"]["server_p50_ms"]) < 100.0,
+        "tier1_rss_lt_2p5_gib": (float(args.server_rss_gib) > 0.0 and float(args.server_rss_gib) < 2.5),
+        "tier1_beats_bm25_conceptual_nl": (
+            arm2["class_B_conceptual_nl"]["recall_at_5"] > arm1["class_B_conceptual_nl"]["recall_at_5"]
+            and arm2["class_B_conceptual_nl"]["mrr_at_5"] > arm1["class_B_conceptual_nl"]["mrr_at_5"]
+        ),
+        "tier1_multihop_zero_bleed": int(arm2["class_C_multihop_graph_impact"]["cross_repo_bleed_errors"]) == 0,
+        "tier1_graph_payload_max_lt_10kb": int(arm2["class_C_multihop_graph_impact"]["graph_payload_max_bytes"]) < 10240,
+        "tier1_kvlayer_zero_stale": (
+            int(arm2["class_D_kvlayer_conflict"]["stale_hits"]) == 0
+            and float(arm2["class_D_kvlayer_conflict"]["override_hit_rate"]) == 1.0
+        ),
+        "tier2_bid_f1_ge_62pct": float(f2_sel.get("bid_f1", 0.0)) >= 0.62,
+        "tier2_valid_json_100pct": float(f2_sel.get("valid_json", 0.0)) == 1.0,
+        "tier2_hallucinated_bids_0pct": float(f2_sel.get("hallucinated_bid_rate", 1.0)) == 0.0,
+        "tier2_zero_l0_14_drift": bool(zd_p.get("passed", False)),
+        "tier2_bench_b_qa_ge_92p5pct": float(bb_qa.get("paged_3bit_kv_em", 0.0)) >= 0.925,
+        "tier2_spec_c8_median_lt_650ms": (
+            float(f2_sel.get("med_spec_c8_ms", 9999.0)) < 650.0
+        ),
+    }
+
     report = {
         "benchmark": "kvhawk_100m_mcp_frontier_v1",
         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -470,6 +517,7 @@ def main() -> None:
             ),
         },
         "wall_s": round(time.perf_counter() - t0, 2),
+        "exit_gates": exit_gates,
     }
 
     out_p = Path(args.out)

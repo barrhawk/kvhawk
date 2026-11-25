@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import gzip
 import hashlib
 import http.client
@@ -35,8 +36,20 @@ def workspace_repo_hash(repo_path: str | Path) -> str:
     return hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:16]
 
 
+class _WorkspaceEntry:
+    __slots__ = ("ws", "repo_path", "last_used", "refcount", "evicted", "closed")
+
+    def __init__(self, ws: KVHawkWorkspace, repo_path: str, last_used: float):
+        self.ws = ws
+        self.repo_path = repo_path
+        self.last_used = last_used
+        self.refcount = 0
+        self.evicted = False
+        self.closed = False
+
+
 class WorkspaceMultiplexer:
-    """LRU-capped multi-workspace router mapping `repo_path` -> `~/.kvhawk/workspaces/<repo_hash>/`."""
+    """Thread-safe, refcounted LRU-capped multi-workspace router mapping `repo_path` -> `~/.kvhawk/workspaces/<repo_hash>/`."""
 
     def __init__(
         self,
@@ -50,26 +63,50 @@ class WorkspaceMultiplexer:
         self.cache_root = Path(cache_root).expanduser()
         self.max_workspaces = max(1, int(max_workspaces))
         self._ws_kwargs: dict[str, Any] = dict(ws_kwargs or {})
-        self._lru: collections.OrderedDict[str, tuple[KVHawkWorkspace, str, float]] = collections.OrderedDict()
+        self._lru: collections.OrderedDict[str, _WorkspaceEntry] = collections.OrderedDict()
+        self._evicted_pending: list[_WorkspaceEntry] = []
         if default_workspace is not None and default_workspace.repo_path is not None:
             rhash = workspace_repo_hash(default_workspace.repo_path)
-            self._lru[rhash] = (default_workspace, str(default_workspace.repo_path.resolve()), time.monotonic())
+            self._lru[rhash] = _WorkspaceEntry(
+                default_workspace, str(default_workspace.repo_path.resolve()), time.monotonic()
+            )
 
-    def resolve(self, repo_path: str | Path | None = None) -> KVHawkWorkspace:
+    @staticmethod
+    def _close_entry_safely(entry: _WorkspaceEntry) -> None:
+        if entry.closed:
+            return
+        entry.closed = True
+        try:
+            entry.ws.close()
+        except Exception:
+            pass
+
+    def _acquire_entry(self, repo_path: str | Path | None = None, *, hold_ref: bool = False) -> tuple[_WorkspaceEntry | None, KVHawkWorkspace, list[_WorkspaceEntry]]:
+        to_close: list[_WorkspaceEntry] = []
         with self._lock:
             if not repo_path:
                 if self.default_workspace is not None:
-                    return self.default_workspace
+                    if self.default_workspace.repo_path is not None:
+                        dh = workspace_repo_hash(self.default_workspace.repo_path)
+                        d_ent = self._lru.get(dh)
+                        if d_ent is not None:
+                            self._lru.move_to_end(dh)
+                            d_ent.last_used = time.monotonic()
+                            if hold_ref:
+                                d_ent.refcount += 1
+                            return d_ent, d_ent.ws, to_close
+                    return None, self.default_workspace, to_close
                 if self._lru:
                     last_k = next(reversed(self._lru))
-                    ws, rpath, _ = self._lru[last_k]
+                    ent = self._lru[last_k]
                     self._lru.move_to_end(last_k)
-                    self._lru[last_k] = (ws, rpath, time.monotonic())
-                    return ws
-                # Lazy empty workspace
+                    ent.last_used = time.monotonic()
+                    if hold_ref:
+                        ent.refcount += 1
+                    return ent, ent.ws, to_close
                 ws = KVHawkWorkspace(repo_path=None, **self._ws_kwargs)
                 self.default_workspace = ws
-                return ws
+                return None, ws, to_close
 
             root = Path(str(repo_path)).expanduser().resolve()
             if not root.is_dir():
@@ -77,19 +114,29 @@ class WorkspaceMultiplexer:
             rhash = workspace_repo_hash(root)
             hit = self._lru.get(rhash)
             if hit is not None:
-                ws, rpath, _ = hit
                 self._lru.move_to_end(rhash)
-                self._lru[rhash] = (ws, rpath, time.monotonic())
-                return ws
+                hit.last_used = time.monotonic()
+                if hold_ref:
+                    hit.refcount += 1
+                return hit, hit.ws, to_close
 
-            # Evict LRU workspace if at capacity
+            # Evict LRU workspace if at capacity; prefer idle entries (refcount == 0) first
             while len(self._lru) >= self.max_workspaces:
-                evict_k, (evict_ws, _epath, _ets) = self._lru.popitem(last=False)
-                if evict_ws is not self.default_workspace:
-                    try:
-                        evict_ws.close()
-                    except Exception:
-                        pass
+                victim_k: str | None = None
+                for cand_k, cand_ent in self._lru.items():
+                    if cand_ent.refcount <= 0:
+                        victim_k = cand_k
+                        break
+                if victim_k is None:
+                    victim_k = next(iter(self._lru))
+                evict_ent = self._lru.pop(victim_k)
+                evict_ent.evicted = True
+                if evict_ent.ws is self.default_workspace:
+                    self.default_workspace = None
+                if evict_ent.refcount <= 0:
+                    to_close.append(evict_ent)
+                else:
+                    self._evicted_pending.append(evict_ent)
 
             cdir = self.cache_root / rhash
             cdir.mkdir(parents=True, exist_ok=True)
@@ -97,42 +144,72 @@ class WorkspaceMultiplexer:
             kw["persist"] = True
             kw["cache_dir"] = str(cdir)
             ws = KVHawkWorkspace(repo_path=root, **kw)
-            self._lru[rhash] = (ws, str(root), time.monotonic())
+            ent = _WorkspaceEntry(ws, str(root), time.monotonic())
+            if hold_ref:
+                ent.refcount += 1
+            self._lru[rhash] = ent
             if self.default_workspace is None:
                 self.default_workspace = ws
-            return ws
+            return ent, ws, to_close
+
+    @contextlib.contextmanager
+    def borrow(self, repo_path: str | Path | None = None):
+        """Borrow a workspace with an in-flight lease so concurrent LRU eviction never closes it mid-request."""
+        ent, ws, to_close = self._acquire_entry(repo_path, hold_ref=True)
+        for ev in to_close:
+            self._close_entry_safely(ev)
+        try:
+            yield ws
+        finally:
+            if ent is not None:
+                close_after: _WorkspaceEntry | None = None
+                with self._lock:
+                    ent.refcount = max(0, ent.refcount - 1)
+                    if ent.evicted and ent.refcount == 0:
+                        if ent in self._evicted_pending:
+                            self._evicted_pending.remove(ent)
+                        close_after = ent
+                if close_after is not None:
+                    self._close_entry_safely(close_after)
+
+    def resolve(self, repo_path: str | Path | None = None) -> KVHawkWorkspace:
+        _ent, ws, to_close = self._acquire_entry(repo_path, hold_ref=False)
+        for ev in to_close:
+            self._close_entry_safely(ev)
+        return ws
 
     def list_workspaces(self) -> list[dict[str, Any]]:
         with self._lock:
             now = time.monotonic()
             out: list[dict[str, Any]] = []
-            for rhash, (ws, rpath, ts) in self._lru.items():
+            for rhash, ent in self._lru.items():
                 out.append({
                     "repo_hash": rhash,
-                    "repo_path": rpath,
+                    "repo_path": ent.repo_path,
                     "cache_dir": str(self.cache_root / rhash),
-                    "n_blocks": len(ws.blocks),
-                    "idle_s": round(max(0.0, now - ts), 2),
+                    "n_blocks": len(ent.ws.blocks),
+                    "in_flight": ent.refcount,
+                    "idle_s": round(max(0.0, now - ent.last_used), 2),
                 })
             return out
 
     def close_all(self) -> None:
         with self._lock:
-            seen: set[int] = set()
-            for _k, (ws, _rp, _ts) in list(self._lru.items()):
-                if id(ws) not in seen:
-                    seen.add(id(ws))
-                    try:
-                        ws.close()
-                    except Exception:
-                        pass
+            entries = list(self._lru.values()) + list(self._evicted_pending)
             self._lru.clear()
-            if self.default_workspace is not None and id(self.default_workspace) not in seen:
-                try:
-                    self.default_workspace.close()
-                except Exception:
-                    pass
-                self.default_workspace = None
+            self._evicted_pending.clear()
+            d_ws = self.default_workspace
+            self.default_workspace = None
+        seen: set[int] = set()
+        for ent in entries:
+            if id(ent.ws) not in seen:
+                seen.add(id(ent.ws))
+                self._close_entry_safely(ent)
+        if d_ws is not None and id(d_ws) not in seen:
+            try:
+                d_ws.close()
+            except Exception:
+                pass
 
 
 class UnixDaemonHTTPError(RuntimeError):
@@ -295,7 +372,11 @@ class UnixSocketKVHawkClient:
 
         conn = _UnixHTTPConnection(self.socket_path, timeout=self.timeout_s)
         try:
-            conn.request(method_u, req_path, body=body_bytes, headers=headers)
+            try:
+                conn.request(method_u, req_path, body=body_bytes, headers=headers)
+            except (BrokenPipeError, ConnectionResetError):
+                # Server may have already sent an early 401/403/413 response before body write finished.
+                pass
             resp = conn.getresponse()
             raw = resp.read()
             if (resp.getheader("Content-Encoding") or "").lower().strip() == "gzip" and raw:
@@ -372,7 +453,7 @@ def ensure_local_daemon(
     try:
         health = client.health()
         if isinstance(health, dict) and health.get("ok"):
-            if repo_path is not None and health.get("repo_path"):
+            if repo_path is not None and health.get("repo_path") and not health.get("multi_workspace"):
                 req_root = Path(repo_path).expanduser().resolve()
                 live_root = Path(str(health["repo_path"])).resolve()
                 if req_root != live_root:
