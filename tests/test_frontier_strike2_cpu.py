@@ -263,3 +263,80 @@ def test_deterministic_grammar_budget_closure_and_abstention():
     r_abs = speculative_decode_grammar(g_abs, _abstain_logits, max_new_tokens=32, max_draft_k=8)
     parsed_abs = json.loads('{"bids":[' + r_abs.text)
     assert parsed_abs == {"bids": [], "deps": []}
+
+
+def test_grounded_emit_files_first_grammar_speculative_and_budget_closure():
+    class _ByteTok:
+        bos_token_id = 1
+        pad_token_id = 0
+        eos_token_id = 2
+        vocab_size = 256
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            return [min(255, b + 16) for b in text.encode("utf-8", errors="replace")]
+
+    tok = _ByteTok()
+    vidx = VocabPrefixIndex.from_tokenizer(tok)
+    cand_bids = [0, 1, 2, 3]
+    cand_paths = ["include/linux/sockios.h", "include/linux/vhost.h", "requests/sessions.py"]
+
+    comma_tid = tok.encode(",")[0]
+    quote_tid = tok.encode('"')[0]
+
+    def _adv_logits(_committed: list[int], draft: list[int]) -> np.ndarray:
+        lg = np.zeros((len(draft) + 1, vidx.vocab_size), dtype=np.float32)
+        lg[:, comma_tid] = 10.0
+        lg[:, quote_tid] = 9.0
+        return lg
+
+    for budget in (48, 64, 96):
+        g_ser = SelectorJSONGrammar(
+            vidx, cand_bids, cand_paths, max_selected=3, max_deps=2, allow_empty_bids=False, emit_files_first=True,
+        )
+        r_ser = speculative_decode_grammar(g_ser, _adv_logits, max_new_tokens=budget, max_draft_k=0)
+
+        g_sp = SelectorJSONGrammar(
+            vidx, cand_bids, cand_paths, max_selected=3, max_deps=2, allow_empty_bids=False, emit_files_first=True,
+        )
+        r_sp = speculative_decode_grammar(g_sp, _adv_logits, max_new_tokens=budget, max_draft_k=8)
+
+        assert r_sp.token_ids == r_ser.token_ids
+        parsed = json.loads('{"files":[' + r_sp.text)
+        assert isinstance(parsed["files"], list) and len(parsed["files"]) >= 1
+        assert all(p in cand_paths for p in parsed["files"])
+        assert isinstance(parsed["bids"], list) and len(parsed["bids"]) >= 1
+        assert all(b in cand_bids for b in parsed["bids"])
+
+    rbrack_tid = tok.encode("]")[0]
+
+    def _abstain_logits(_committed: list[int], draft: list[int]) -> np.ndarray:
+        lg = np.zeros((len(draft) + 1, vidx.vocab_size), dtype=np.float32)
+        lg[:, rbrack_tid] = 12.0
+        return lg
+
+    g_abs = SelectorJSONGrammar(
+        vidx, cand_bids, cand_paths, max_selected=3, max_deps=2, allow_empty_bids=True, emit_files_first=True,
+    )
+    r_abs = speculative_decode_grammar(g_abs, _abstain_logits, max_new_tokens=48, max_draft_k=8)
+    parsed_abs = json.loads('{"files":[' + r_abs.text)
+    assert parsed_abs == {"files": [], "bids": [], "deps": []}
+
+
+def test_nl_merge_graph_expansion_preserves_top5_diversity_cap(tmp_path: Path):
+    """Regression: `_merge_graph_expansion(..., tk=5, is_nl_query=True)` must never evict
+    a distinct slot-#5 NL hit to inject a graph neighbor or same-file duplicate."""
+    (tmp_path / "mod_0.py").write_text("from mod_5 import fn_5\ndef fn_0():\n    return fn_5()\n", encoding="utf-8")
+    for idx in range(1, 6):
+        (tmp_path / f"mod_{idx}.py").write_text(f"def fn_{idx}():\n    return {idx}\n", encoding="utf-8")
+    ws = KVHawkWorkspace(mode="lexical")
+    try:
+        ws.index_repo(tmp_path)
+        bids = list(ws.blocks.keys())[:6]
+        assert len(bids) >= 6
+        seed_scored = [(1.0 - 0.05 * i, b) for i, b in enumerate(bids)]
+        out5, _ = ws._merge_graph_expansion(
+            seed_scored, tk=5, allowed_bids=None, expand_graph=True, is_nl_query=True,
+        )
+        assert [b for _, b in out5] == bids[:5]
+    finally:
+        ws.close()

@@ -227,7 +227,13 @@ _PH_DEP_AFTER = 7    # right after closing '"' of a dep -> ',' (next dep) or ']'
 _PH_DEP_NEXT_Q = 8   # right after ',' between deps -> '"'
 _PH_CLOSE_BRACE = 9  # right after closing ']' of deps -> '}'
 _PH_DONE = 10        # complete valid JSON -> EOS (<turn|> / <eos>) only
+_PH_FILE_OPEN = 11   # right after '{"files":[' -> ']' (empty) or '"' (first file path)
+_PH_FILE_STR = 12    # reading candidate file path (cur_buf holds prefix so far)
+_PH_FILE_AFTER = 13  # right after closing '"' of a file -> ',' (next file) or '],"bids":['
+_PH_FILE_NEXT_Q = 14 # right after ',' between files -> '"'
+_PH_LIT_BIDS = 15    # inside literal '],"bids":[' at offset `lit_pos` (1..len-1)
 
+_BIDS_LIT = '],"bids":['
 _DEPS_LIT = '],"deps":['
 _ARROW_LIT = "->"
 
@@ -240,6 +246,7 @@ class _DFAState:
     cur_src: str = ""
     used_bids: frozenset[str] = field(default_factory=frozenset)
     used_deps: frozenset[tuple[str, str]] = field(default_factory=frozenset)
+    used_files: frozenset[str] = field(default_factory=frozenset)
 
     def clone(self) -> "_DFAState":
         return _DFAState(
@@ -249,13 +256,18 @@ class _DFAState:
             cur_src=self.cur_src,
             used_bids=self.used_bids,
             used_deps=self.used_deps,
+            used_files=self.used_files,
         )
 
 
 class SelectorJSONGrammar:
     """Exact Character-DFA + BPE Token Projector for KVHawk `/v1/select` JSON tails.
 
-    Assumes prompt already ends with `{"bids":[` (exact match to `workspace.py:select_blocks()`).
+    By default (`emit_files_first=False`), assumes prompt already ends with `{"bids":[`
+    (exact match to `workspace.py:select_blocks()`).
+    When `emit_files_first=True`, assumes prompt ends with `{"files":[` and enforces
+    `{"files":[<cand_paths>],"bids":[<cand_bids>],"deps":["src->dst"]}` so KV-sharing
+    upper layers (`L15..L34`) can ground target files before emitting slot/block IDs.
     """
 
     def __init__(
@@ -266,11 +278,13 @@ class SelectorJSONGrammar:
         max_selected: int = 6,
         max_deps: int = 8,
         allow_empty_bids: bool = False,
+        emit_files_first: bool = False,
     ):
         self.vidx = vocab_index
         self.max_selected = max(1, int(max_selected))
         self.max_deps = max(0, int(max_deps))
         self.allow_empty_bids = bool(allow_empty_bids)
+        self.emit_files_first = bool(emit_files_first)
 
         # Deduplicate candidate bids & paths while preserving deterministic order
         seen_b: set[str] = set()
@@ -312,14 +326,14 @@ class SelectorJSONGrammar:
                 p = ps[:k]
                 self._path_by_prefix[p] = self._path_by_prefix.get(p, ()) + (ps,)
 
-        self.state = _DFAState()
+        self.state = _DFAState(phase=_PH_FILE_OPEN if self.emit_files_first else _PH_BID)
         self.emitted_text = ""
         self._close_tok_cache: dict[str, tuple[int, ...]] = {}
         self._sorted_bids_by_len: tuple[str, ...] = tuple(sorted(self.bid_strs, key=lambda s: (len(s), s)))
         self._sorted_paths_by_len: tuple[str, ...] = tuple(sorted(self.path_strs, key=lambda s: (len(s), s)))
 
     def reset(self) -> None:
-        self.state = _DFAState()
+        self.state = _DFAState(phase=_PH_FILE_OPEN if self.emit_files_first else _PH_BID)
         self.emitted_text = ""
 
     def copy(self) -> "SelectorJSONGrammar":
@@ -328,6 +342,7 @@ class SelectorJSONGrammar:
         g.max_selected = self.max_selected
         g.max_deps = self.max_deps
         g.allow_empty_bids = self.allow_empty_bids
+        g.emit_files_first = self.emit_files_first
         g.bid_strs = self.bid_strs
         g.path_strs = self.path_strs
         g.bid_set = self.bid_set
@@ -344,6 +359,15 @@ class SelectorJSONGrammar:
         return g
 
     # ---- Low-level character transition logic (pure function on `_DFAState`)
+    def _has_unused_file(self, prefix: str, used_files: frozenset[str]) -> bool:
+        cands = self._path_by_prefix.get(prefix)
+        if not cands:
+            return False
+        for p in cands:
+            if p not in used_files:
+                return True
+        return False
+
     def _has_unused_bid(self, prefix: str, used_bids: frozenset[str]) -> bool:
         cands = self._bid_by_prefix.get(prefix)
         if not cands:
@@ -382,7 +406,59 @@ class SelectorJSONGrammar:
         ph = st.phase
         out: list[tuple[str, _DFAState]] = []
 
-        if ph == _PH_BID:
+        if ph == _PH_FILE_OPEN:
+            if self.allow_empty_bids or not self.path_strs:
+                out.append(("]", _DFAState(
+                    phase=_PH_LIT_BIDS, lit_pos=1, used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files
+                )))
+            if self.path_strs and len(st.used_files) < self.max_selected and self._has_unused_file("", st.used_files):
+                out.append(('"', _DFAState(
+                    phase=_PH_FILE_STR, used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files
+                )))
+
+        elif ph == _PH_FILE_STR:
+            node = self.path_trie.walk(st.cur_buf)
+            if node is not None:
+                for ch in sorted(node.children):
+                    nbuf = st.cur_buf + ch
+                    if self._has_unused_file(nbuf, st.used_files):
+                        out.append((ch, _DFAState(
+                            phase=_PH_FILE_STR, cur_buf=nbuf,
+                            used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files,
+                        )))
+            if st.cur_buf in self.path_set and st.cur_buf not in st.used_files:
+                out.append(('"', _DFAState(
+                    phase=_PH_FILE_AFTER,
+                    used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files | {st.cur_buf},
+                )))
+
+        elif ph == _PH_FILE_AFTER:
+            out.append(("]", _DFAState(
+                phase=_PH_LIT_BIDS, lit_pos=1, used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files
+            )))
+            if len(st.used_files) < self.max_selected and self._has_unused_file("", st.used_files):
+                out.append((",", _DFAState(
+                    phase=_PH_FILE_NEXT_Q, used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files
+                )))
+
+        elif ph == _PH_FILE_NEXT_Q:
+            out.append(('"', _DFAState(
+                phase=_PH_FILE_STR, used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files
+            )))
+
+        elif ph == _PH_LIT_BIDS:
+            ch = _BIDS_LIT[st.lit_pos]
+            if st.lit_pos + 1 == len(_BIDS_LIT):
+                out.append((ch, _DFAState(
+                    phase=_PH_BID, used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files
+                )))
+            else:
+                out.append((ch, _DFAState(
+                    phase=_PH_LIT_BIDS, lit_pos=st.lit_pos + 1,
+                    used_bids=st.used_bids, used_deps=st.used_deps, used_files=st.used_files,
+                )))
+
+        elif ph == _PH_BID:
             # Optional empty bids: immediately start `],"deps":[`
             if self.allow_empty_bids and st.cur_buf == "" and len(st.used_bids) == 0:
                 out.append(("]", _DFAState(
@@ -559,6 +635,32 @@ class SelectorJSONGrammar:
         ph = s.phase
         if ph == _PH_DONE:
             return ""
+        if ph in (_PH_FILE_OPEN, _PH_FILE_STR, _PH_FILE_AFTER, _PH_FILE_NEXT_Q, _PH_LIT_BIDS):
+            min_bid_tail = "" if self.allow_empty_bids else (self._sorted_bids_by_len[0] if self._sorted_bids_by_len else "")
+            bids_close = min_bid_tail + '],"deps":[]}'
+            if ph == _PH_LIT_BIDS:
+                return _BIDS_LIT[s.lit_pos :] + bids_close
+            if ph == _PH_FILE_AFTER:
+                return _BIDS_LIT + bids_close
+            if ph == _PH_FILE_OPEN:
+                if self.allow_empty_bids or not self.path_strs:
+                    return _BIDS_LIT + bids_close
+                for p in self._sorted_paths_by_len:
+                    if p not in s.used_files:
+                        return f'"{p}"' + _BIDS_LIT + bids_close
+                return _BIDS_LIT + bids_close
+            if ph == _PH_FILE_STR:
+                if s.cur_buf in self.path_set and s.cur_buf not in s.used_files:
+                    return '"' + _BIDS_LIT + bids_close
+                for p in self._sorted_paths_by_len:
+                    if p not in s.used_files and p.startswith(s.cur_buf):
+                        return p[len(s.cur_buf) :] + '"' + _BIDS_LIT + bids_close
+                return '"' + _BIDS_LIT + bids_close
+            if ph == _PH_FILE_NEXT_Q:
+                for p in self._sorted_paths_by_len:
+                    if p not in s.used_files:
+                        return f'"{p}"' + _BIDS_LIT + bids_close
+                return _BIDS_LIT + bids_close
         if ph == _PH_CLOSE_BRACE:
             return "}"
         if ph in (_PH_DEP_OPEN, _PH_DEP_AFTER):
@@ -738,7 +840,9 @@ class SelectorJSONGrammar:
 
         if speculate_close:
             # Extend across high-probability canonical syntax closures so BPE encodes exact native merges!
-            if end_st.phase == _PH_DEP_OPEN:
+            if end_st.phase == _PH_FILE_AFTER:
+                spec_str = forced + _BIDS_LIT
+            elif end_st.phase == _PH_DEP_OPEN:
                 spec_str = forced + "]}"
             elif end_st.phase == _PH_DEP_AFTER:
                 spec_str = forced + "]}"

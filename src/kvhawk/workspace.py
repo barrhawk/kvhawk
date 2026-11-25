@@ -1318,6 +1318,7 @@ class KVHawkWorkspace:
         self._rt_loaded = False
         self._model = None
         self._selector_adapter_loaded = False
+        self._selector_prompt_format = "legacy_bids_v1"
         self._selector_vocab_index = None
         self._bos_id = 1
         self._eos_ids: set[int] = {1}
@@ -1423,8 +1424,11 @@ class KVHawkWorkspace:
             self._cache.max_seq_len = 36864
 
         if self.selector_adapter:
-            TTQ.load_and_merge_l15_34_selector_adapter(self._model, self.selector_adapter)
+            m_info = TTQ.load_and_merge_l15_34_selector_adapter(self._model, self.selector_adapter)
             self._selector_adapter_loaded = True
+            self._selector_prompt_format = str(
+                (m_info.get("config") or {}).get("kvhawk_prompt_format", "legacy_bids_v1")
+            )
         from .selector_grammar_spec import VocabPrefixIndex
 
         self._selector_vocab_index = VocabPrefixIndex.from_tokenizer(self.tok)
@@ -2318,14 +2322,32 @@ class KVHawkWorkspace:
         disc_bids = disc_candidates[:reserve_extra]
         if not disc_bids:
             return seed_scored[:tk], dep_ptrs
-        base_keep = max(1, tk - min(len(disc_bids), reserve_extra))
+        if is_nl_query:
+            # Never evict diverse top-5 NL hits or inject same-file duplicates into top-5
+            base_keep = min(tk, max(5, tk - min(len(disc_bids), reserve_extra)))
+        else:
+            base_keep = max(1, tk - min(len(disc_bids), reserve_extra))
         out = list(seed_scored[:base_keep])
         seen = {bid for _, bid in out}
+        seen_nl_files: set[str] = set()
+        if is_nl_query:
+            for _, ob in out[:5]:
+                om = self._get_bid_meta(ob)
+                if om is not None and om[0]:
+                    seen_nl_files.add(str(om[0]))
         min_sc = out[-1][0] if out else 0.0
         step = max(1e-4, abs(min_sc) * 0.05) if min_sc > 0 else 0.01
         for i, nb in enumerate(disc_bids):
+            if len(out) >= tk:
+                break
             if nb in seen or nb in self.tombstones or nb not in self.blocks:
                 continue
+            if is_nl_query and len(out) < 5:
+                nm = self._get_bid_meta(nb)
+                if nm is not None and nm[0] and str(nm[0]) in seen_nl_files:
+                    continue
+                if nm is not None and nm[0]:
+                    seen_nl_files.add(str(nm[0]))
             seen.add(nb)
             out.append((max(0.0, min_sc - step * (i + 1)), nb))
             if len(out) >= tk:
@@ -2481,7 +2503,7 @@ class KVHawkWorkspace:
         *,
         is_nl: bool,
         wants_docs: bool,
-        pool_k: int = 48,
+        pool_k: int = 64,
         meta_cache: dict[int, tuple[str, str, str, str, str] | None] | None = None,
     ) -> list[tuple[float, int]]:
         """Boost Stage-A top-K candidates connected by 1-hop graph edges (`calls`/`imports`/`inherits`)
@@ -2860,13 +2882,31 @@ class KVHawkWorkspace:
                 if self.mode == "hybrid_cpu" and self._cpu_dense is not None:
                     pool_n = stage_pool
                     lex_pos = [(sc, bid) for sc, bid in candidates if sc > 0.0][:pool_n]
-                    dense_ranked = self._cpu_dense.score(
-                        query,
-                        self.tombstones,
-                        top_k=pool_n,
-                        allowed_bids=eff_allowed,
-                        namespaces=req_ns,
-                        strict_allowed=has_filters,
+                    skip_dense_exact_ident = (
+                        not is_nl
+                        and not has_filters
+                        and not getattr(self._embedder, "is_hash_test", False)
+                        and (
+                            bool(strong_sym_bids)
+                            or (
+                                len(re.findall(r"[A-Za-z0-9_.:/-]+", query)) <= 2
+                                and bool(_CODE_IDENT_RE.search(query))
+                                and bool(lex_pos)
+                                and lex_pos[0][0] >= 8.0
+                            )
+                        )
+                    )
+                    dense_ranked = (
+                        []
+                        if skip_dense_exact_ident
+                        else self._cpu_dense.score(
+                            query,
+                            self.tombstones,
+                            top_k=pool_n,
+                            allowed_bids=eff_allowed,
+                            namespaces=req_ns,
+                            strict_allowed=has_filters,
+                        )
                     )
                     rrf_scores: dict[int, float] = {}
                     use_neural_nl = bool(
@@ -2940,10 +2980,10 @@ class KVHawkWorkspace:
                         ((sc, bid) for bid, sc in rrf_scores.items() if bid not in self.tombstones),
                         key=lambda x: (-x[0], x[1]),
                     )
-                    # 1-hop Subgraph Coherence boost over Stage-A top-48 BEFORE cross-encoder reranking
+                    # 1-hop Subgraph Coherence boost over Stage-A top-64 BEFORE Stage-2 reranking
                     if not strong_sym_bids:
                         fused = self._apply_subgraph_coherence_boost(
-                            fused, is_nl=is_nl, wants_docs=wants_docs, pool_k=48, meta_cache=meta_cache,
+                            fused, is_nl=is_nl, wants_docs=wants_docs, pool_k=64, meta_cache=meta_cache,
                         )
                     # Fast code-aware body stem coverage pre-pass over top-24 DIVERSE Stage-A NL candidates
                     # (max 2 chunks per rel_path so a single verbose file cannot crowd out true implementations).
@@ -3028,10 +3068,19 @@ class KVHawkWorkspace:
                 skip_exact_fastpath = (
                     rerank is None
                     and not is_nl
-                    and bool(strong_sym_bids)
+                    and (
+                        bool(strong_sym_bids)
+                        or (len(re.findall(r"[A-Za-z0-9_.:/-]+", query)) <= 2 and bool(_CODE_IDENT_RE.search(query)))
+                    )
                     and not getattr(self._reranker, "is_hash_test", False)
                 )
-                if rerank is not False and not skip_exact_fastpath and self._reranker is not None and self._reranker.is_available and top_seeds:
+                if (
+                    rerank is not False
+                    and not skip_exact_fastpath
+                    and self._reranker is not None
+                    and self._reranker.is_available
+                    and top_seeds
+                ):
                     top_seeds, rerank_ms, did_rerank = self._rerank_stage2_cpu(
                         query,
                         top_seeds,
@@ -3058,12 +3107,17 @@ class KVHawkWorkspace:
                     top = [
                         (sc, bid) for sc, bid in top
                         if self._bid_passes_query_filters(bid, path_glob, exclude_glob, include_tests, ast_kinds)
-                    ][:tk]
+                    ]
+                    if is_nl and self.mode == "hybrid_cpu":
+                        top = self._apply_per_file_diversity_cap(top, is_nl=True, meta_cache=meta_cache)
+                    top = top[:tk]
                 else:
                     top, dep_ptrs = self._merge_graph_expansion(
                         top_seeds, tk, eff_allowed, expand_graph,
                         score_map=score_map_for_exp, is_nl_query=use_neural_nl,
                     )
+                    if is_nl and self.mode == "hybrid_cpu":
+                        top = self._apply_per_file_diversity_cap(top, is_nl=True, meta_cache=meta_cache)[:tk]
                 search_ms = round((time.perf_counter() - t0) * 1000.0, 3)
                 hits = [self._hit_dict(i + 1, bid, sc) for i, (sc, bid) in enumerate(top)]
                 srv_ms = round((time.perf_counter() - t_req0) * 1000.0, 2)
@@ -3352,7 +3406,9 @@ class KVHawkWorkspace:
             total_spec_accepted = 0
             total_spec_drafted = 0
             raw_deps: list[Any] = []
-            use_local_idx = (self.mode == "mock_triton")
+            use_files_v2 = (self._selector_prompt_format == "task_first_files_slot_v2")
+            use_lines_slot_v3 = (self._selector_prompt_format == "map_first_lines_slot_v3")
+            use_local_idx = (self.mode == "mock_triton") or use_files_v2 or use_lines_slot_v3
 
             def _run_selector_window(
                 win_hits: list[dict],
@@ -3372,25 +3428,67 @@ class KVHawkWorkspace:
                 win_paths = [str(h["rel_path"]) for h in win_hits]
                 p_info = self._store.page_in_blocks_to_triton_cache(self._model, [-1] + win_bids, self._cache)
 
-                if use_local_idx:
-                    cmap = "\n".join(f"{i}:{h['rel_path']}" for i, h in enumerate(win_hits))
+                if use_lines_slot_v3:
+                    cmap = "\n".join(
+                        f"{h['rel_path']}:{int(h.get('line_start', 1))}-{int(h.get('line_end', 1))} => {i}"
+                        for i, h in enumerate(win_hits)
+                    )
                     gram_bids: list[int] = list(range(len(win_hits)))
+                    abstain_hint = (
+                        ' If NO block in the map answers the task, reply {"bids":[],"deps":[]}.'
+                        if allow_abstain
+                        else ""
+                    )
+                    sel_suf = (
+                        f"\n--- END ARCHIVE ---\n"
+                        f"Candidate block map (path:lines => slot):\n{cmap}\n\n"
+                        f"Task: {query}\n"
+                        f"Select up to {win_limit} relevant slot IDs from the map above and optional short file->file dependency pointers.{abstain_hint}\n"
+                        f"Reply ONLY with valid JSON: {{\"bids\":[...],\"deps\":[\"a->b\"]}}{self._c_post}"
+                        f"{{\"bids\":["
+                    )
+                    json_prefix = '{"bids":['
+                elif use_files_v2:
+                    cmap = "\n".join(
+                        f"{h['rel_path']}:{int(h.get('line_start', 1))}-{int(h.get('line_end', 1))} => {i}"
+                        for i, h in enumerate(win_hits)
+                    )
+                    gram_bids: list[int] = list(range(len(win_hits)))
+                    abstain_hint = (
+                        ' If NO block in the map answers the task, reply {"files":[],"bids":[],"deps":[]}.'
+                        if allow_abstain
+                        else ""
+                    )
+                    sel_suf = (
+                        f"\n--- END ARCHIVE ---\n"
+                        f"Task: {query}\n"
+                        f"Candidate block map (path:lines => slot):\n{cmap}\n\n"
+                        f"First list up to {win_limit} relevant file paths, then their slot IDs from the map above and optional short file->file dependency pointers.{abstain_hint}\n"
+                        f"Reply ONLY with valid JSON: {{\"files\":[...],\"bids\":[...],\"deps\":[\"a->b\"]}}{self._c_post}"
+                        f"{{\"files\":["
+                    )
+                    json_prefix = '{"files":['
                 else:
-                    cmap = "\n".join(f"{int(h['block_id'])}:{h['rel_path']}" for h in win_hits)
-                    gram_bids = win_bids
-                abstain_hint = (
-                    ' If NO block in the map answers the task, reply {"bids":[],"deps":[]}.'
-                    if allow_abstain
-                    else ""
-                )
-                sel_suf = (
-                    f"\n--- END ARCHIVE ---\n"
-                    f"Candidate block map (block_id:path):\n{cmap}\n\n"
-                    f"Task: {query}\n"
-                    f"Select up to {win_limit} relevant block_ids from the map above and optional short file->file dependency pointers.{abstain_hint}\n"
-                    f"Reply ONLY with valid JSON: {{\"bids\":[...],\"deps\":[\"a->b\"]}}{self._c_post}"
-                    f"{{\"bids\":["
-                )
+                    if use_local_idx:
+                        cmap = "\n".join(f"{i}:{h['rel_path']}" for i, h in enumerate(win_hits))
+                        gram_bids = list(range(len(win_hits)))
+                    else:
+                        cmap = "\n".join(f"{int(h['block_id'])}:{h['rel_path']}" for h in win_hits)
+                        gram_bids = win_bids
+                    abstain_hint = (
+                        ' If NO block in the map answers the task, reply {"bids":[],"deps":[]}.'
+                        if allow_abstain
+                        else ""
+                    )
+                    sel_suf = (
+                        f"\n--- END ARCHIVE ---\n"
+                        f"Candidate block map (block_id:path):\n{cmap}\n\n"
+                        f"Task: {query}\n"
+                        f"Select up to {win_limit} relevant block_ids from the map above and optional short file->file dependency pointers.{abstain_hint}\n"
+                        f"Reply ONLY with valid JSON: {{\"bids\":[...],\"deps\":[\"a->b\"]}}{self._c_post}"
+                        f"{{\"bids\":["
+                    )
+                    json_prefix = '{"bids":['
                 q_toks = self.tok.encode(sel_suf, add_special_tokens=False)
                 avail = max(8, seq_budget - int(self._cache.seq_len) - win_tok_cap - 4)
                 prompt_tail = q_toks[-avail:]
@@ -3402,6 +3500,7 @@ class KVHawkWorkspace:
                     max_selected=win_limit,
                     max_deps=6,
                     allow_empty_bids=bool(allow_abstain or use_local_idx),
+                    emit_files_first=use_files_v2,
                 )
                 res = TTQ.triton_speculative_grammar_decode(
                     self._model,
@@ -3424,7 +3523,7 @@ class KVHawkWorkspace:
                 total_spec_drafted += int(res.get("drafted_tokens", 0))
 
                 raw_gen = res.get("text") or self.tok.decode(res["generated_ids"], skip_special_tokens=True)
-                raw_json = '{"bids":[' + raw_gen
+                raw_json = json_prefix + raw_gen
                 win_sel_bids: list[int] = []
                 valid_ok = False
                 try:
