@@ -988,7 +988,9 @@ class OnnxCrossEncoderReranker:
                 self.onnx_variant = f"{selected}@{active_ep}" if active_ep != "CPUExecutionProvider" else selected
                 return True
             except Exception as exc:
-                if self._try_load_torch_backend():
+                # Only attempt lazy PyTorch fallback for explicit HF strong-code rerankers (e.g. BAAI/bge-reranker-v2-m3);
+                # never import torch for missing local paths or standard ONNX CPU rerankers!
+                if self.is_strong_code_reranker and not Path(self.model_id).is_absolute() and self._try_load_torch_backend():
                     return True
                 self.disabled_reason = f"unavailable: {exc}"
                 return False

@@ -1302,7 +1302,13 @@ class KVHawkWorkspace:
         )
         self._reranker_top_n = max(4, int(reranker_top_n))
         rr_spec = resolve_reranker_model_spec(reranker, reranker_max_tokens)
-        explicit_reranker = isinstance(reranker, str) and bool(reranker.strip())
+        explicit_reranker = isinstance(reranker, str) and reranker.strip().lower() not in (
+            "",
+            "auto",
+            "default",
+            "true",
+            "1",
+        )
         if rr_spec is not None and (
             self._embedder is None
             or (not self._embedder.is_hash_test)
