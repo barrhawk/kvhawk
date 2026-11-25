@@ -585,6 +585,11 @@ class MmapSnapshot:
             self._str_slice(r["ast_kind_off"], r["ast_kind_len"]),
         )
 
+    def get_line_start(self, bid: int) -> int | None:
+        if bid < 0 or bid >= self.n_records:
+            return None
+        return int(self.records[bid]["line_start"])
+
     def iter_base_edges(self) -> list[tuple[int, tuple[int, ...]]]:
         out: list[tuple[int, tuple[int, ...]]] = []
         if self.n_records <= 0 or self.edges.size == 0:
@@ -615,7 +620,7 @@ class MmapSnapshot:
             line_end=int(r["line_end"]),
             text=self._str_slice(r["text_off"], r["text_len"]),
             token_ids=t_ids,
-            tok_set=set(t_ids),
+            tok_set=set(),
             source=self._str_slice(r["source_off"], r["source_len"]),
             namespace=self._str_slice(r["namespace_off"], r["namespace_len"]) or "default",
             file_sha256=self._str_slice(r["file_sha_off"], r["file_sha_len"], ascii_only=True),
@@ -624,6 +629,8 @@ class MmapSnapshot:
             ast_kind=self._str_slice(r["ast_kind_off"], r["ast_kind_len"]),
             edge_ids=e_ids,
         )
+        if len(self._hydrated) >= 256:
+            self._hydrated.pop(next(iter(self._hydrated)))
         self._hydrated[bid] = bm
         return bm
 
@@ -763,6 +770,19 @@ class LazyBlockRegistry(MutableMapping):
     def _is_mounted_bid(self, bid: int) -> bool:
         return self._find_mount_for_bid(bid) is not None
 
+    def get_line_start(self, bid: int) -> int | None:
+        """O(1) line_start lookup across overlay, base mmap, and mounted snapshots without text hydration."""
+        ib = int(bid)
+        ov = self._overlay.get(ib)
+        if ov is not None:
+            return int(ov.line_start)
+        if self._is_base_bid(ib) and self._mmap is not None:
+            return self._mmap.get_line_start(ib)
+        entry = self._find_mount_for_bid(ib)
+        if entry is not None:
+            return entry.snap.get_line_start(ib - entry.start_bid)
+        return None
+
     @staticmethod
     def _remap_mount_block(entry: _MountEntry, key: int, orig: Any) -> Any:
         remapped_edges = tuple(int(e) + entry.start_bid for e in (getattr(orig, "edge_ids", ()) or ()))
@@ -798,6 +818,8 @@ class LazyBlockRegistry(MutableMapping):
             local_bid = key - entry.start_bid
             orig = entry.snap.get_block(local_bid)
             bm = self._remap_mount_block(entry, key, orig)
+            if len(entry.hydrated) >= 256:
+                entry.hydrated.pop(next(iter(entry.hydrated)))
             entry.hydrated[key] = bm
             return bm
         raise KeyError(bid)

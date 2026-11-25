@@ -830,26 +830,40 @@ def chunk_file_ast(
             _emit_chunk(ls, le, flat_t, sym, sc, kd, def_syms)
             continue
 
+        # Distinguish definition-header chunk 0 from split continuation body chunks 1+:
+        # only chunk 0 gets primary symbol definition priority; continuations retain
+        # `enclosing_scope` without hijacking exact-symbol lookup.
+        split_idx = 0
+        cont_sc = f"{sc}::{sym}" if (sc and sym and not sc.endswith(sym)) else (sym or sc)
+
+        def _emit_split(l_s: int, l_e: int, b_t: list[int]):
+            nonlocal split_idx
+            if split_idx == 0:
+                _emit_chunk(l_s, l_e, b_t, sym, sc, kd, def_syms)
+            else:
+                _emit_chunk(l_s, l_e, b_t, "", cont_sc, kd, ())
+            split_idx += 1
+
         cur_l_start = ls
         cur_t: list[int] = []
         for ln_i in range(ls, le + 1):
             lt = line_toks[ln_i - 1]
             if len(lt) > pay_budget:
                 if cur_t:
-                    _emit_chunk(cur_l_start, ln_i - 1, cur_t, sym, sc, kd, def_syms)
+                    _emit_split(cur_l_start, ln_i - 1, cur_t)
                     cur_t = []
                 step = max(8, pay_budget - 8)
                 for s0 in range(0, len(lt), step):
-                    _emit_chunk(ln_i, ln_i, lt[s0 : s0 + step], sym, sc, kd, def_syms)
+                    _emit_split(ln_i, ln_i, lt[s0 : s0 + step])
                 cur_l_start = ln_i + 1
                 continue
             if cur_t and len(cur_t) + len(lt) > pay_budget:
-                _emit_chunk(cur_l_start, ln_i - 1, cur_t, sym, sc, kd, def_syms)
+                _emit_split(cur_l_start, ln_i - 1, cur_t)
                 cur_t = list(lt)
                 cur_l_start = ln_i
             else:
                 cur_t.extend(lt)
         if cur_t and cur_l_start <= le:
-            _emit_chunk(cur_l_start, le, cur_t, sym, sc, kd, def_syms)
+            _emit_split(cur_l_start, le, cur_t)
 
     return chunks_out, True

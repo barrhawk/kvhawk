@@ -74,11 +74,210 @@ _DOC_QUERY_TERMS = frozenset({
     "readme", "doc", "docs", "documentation", "changelog", "install", "license",
     "guide", "tutorial", "markdown", "results", "benchmark", "json",
 })
-_DOC_OR_DATA_EXTS = (".md", ".rst", ".txt", ".json", ".jsonl", ".csv", ".tsv", ".log")
+_DOC_OR_DATA_EXTS = (
+    ".md", ".mdx", ".markdown", ".rst", ".txt", ".json", ".jsonl",
+    ".csv", ".tsv", ".log", ".adoc", ".org", ".tex", ".man",
+)
+_DOC_OR_TUTORIAL_DIRS = frozenset({
+    "documentation", "docs", "doc", "tutorials", "tutorial",
+    "examples", "example", "abi", "man", "pydoc_data", "samples", "sample",
+})
+_DOC_OR_BUILD_BASENAMES = frozenset({
+    "readme", "changes", "changelog", "license", "licence", "copying", "notice",
+    "authors", "maintainers", "credits", "news", "todo", "history", "contributing",
+    "code_of_conduct", "security", "makefile", "gnumakefile", "kbuild", "kconfig",
+    "cmakelists.txt", "doxyfile",
+})
+_DOC_OR_BUILD_PREFIXES = (
+    "readme.", "readme-", "readme_", "changes.", "changelog.", "license.", "licence.", "copying.", "makefile.",
+)
+_HEADER_ONLY_EXTS = (".h", ".hpp", ".hh", ".hxx", ".pyi")
+_IMPL_CODE_EXTS = (".c", ".cc", ".cpp", ".cxx", ".cu", ".py", ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".java")
+_CAMEL_SPLIT_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|\b)|[A-Z]?[a-z]+|\d+")
+_CAMEL_TRANS_RE = re.compile(r"[a-z][A-Z]|[A-Z]{2,}[a-z]")
 _CODE_IDENT_RE = re.compile(
     r"(?:_|::|->|\(\)|^0x[0-9a-fA-F]+$|[a-z][A-Z]|[A-Z]{2,}[a-z]|"
     r"[a-zA-Z0-9]+\.(?:py|c|h|cc|cpp|hpp|rs|go|ts|tsx|js|jsx|java|sh|yaml|yml|json|toml)$)"
 )
+_GENERIC_PATH_WORDS = frozenset({
+    "file", "files", "code", "data", "state", "type", "types", "using", "used",
+    "before", "after", "across", "single", "between", "within", "during", "system",
+    "layer", "engine", "runtime", "server", "client", "library", "standard", "target",
+    "model", "models", "object", "objects", "value", "values", "method", "function",
+    "class", "struct", "process", "handle", "manage", "apply", "append", "determine",
+    "enforce", "capture", "reduce", "create", "creating", "modify", "modifying",
+    "finish", "active", "pending", "remaining", "desired", "candidate", "new",
+})
+
+
+def _is_doc_or_tutorial_path(rel_path: str) -> bool:
+    """Classify documentation, README, ABI specs, tutorials, examples, and build-meta paths."""
+    p = str(rel_path or "").replace("\\", "/").lstrip("./").strip()
+    if not p:
+        return False
+    low = p.lower()
+    if low.endswith(_DOC_OR_DATA_EXTS):
+        return True
+    parts = [seg for seg in low.split("/") if seg]
+    if not parts:
+        return False
+    base = parts[-1]
+    if base in _DOC_OR_BUILD_BASENAMES or base.startswith(_DOC_OR_BUILD_PREFIXES):
+        return True
+    for seg in parts[:-1]:
+        if seg in _DOC_OR_TUTORIAL_DIRS:
+            return True
+    return False
+
+
+def _split_identifier_pieces(text: str) -> list[str]:
+    """Split a path or identifier into lowercase sub-words across `/`, `_`, `-`, `.`, and CamelCase."""
+    out: list[str] = []
+    for chunk in re.findall(r"[A-Za-z0-9]+", str(text or "")):
+        if _CAMEL_TRANS_RE.search(chunk):
+            for sub in _CAMEL_SPLIT_RE.findall(chunk):
+                if len(sub) >= 2:
+                    out.append(sub.lower())
+        elif len(chunk) >= 2:
+            out.append(chunk.lower())
+    return out
+
+
+def _extract_query_initialisms(query_words: list[str]) -> list[str]:
+    """Extract contiguous 3- and 4-word initialisms from NL query words (e.g. 'access control lists' -> 'acl')."""
+    words = [w.lower() for w in query_words if w and w[0].isalpha()]
+    if len(words) < 3:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for span in (3, 4):
+        for i in range(0, len(words) - span + 1):
+            acr = "".join(words[j][0] for j in range(i, i + span))
+            if acr not in _NL_STOPWORDS and acr not in _GENERIC_PATH_WORDS and acr not in seen:
+                seen.add(acr)
+                out.append(acr)
+    return out
+
+
+def _code_path_symbol_overlap(query_words: list[str], rel_path: str, sym_name: str = "", scope_name: str = "") -> float:
+    """Compute zero-latency lexical/stem/initialism overlap between NL query terms and code path/symbol sub-tokens."""
+    if not query_words or not rel_path:
+        return 0.0
+    q_terms = [w.lower() for w in query_words if len(w) >= 3 and w.lower() not in _GENERIC_PATH_WORDS]
+    if not q_terms:
+        return 0.0
+    p_pieces = set(_split_identifier_pieces(rel_path))
+    s_pieces = set(_split_identifier_pieces(sym_name)) | set(_split_identifier_pieces(scope_name))
+    all_pieces = p_pieces | s_pieces
+    if not all_pieces:
+        return 0.0
+    hits = 0.0
+    for qw in q_terms:
+        if qw in all_pieces:
+            hits += 1.0 if qw in p_pieces else 0.75
+            continue
+        q_stem = qw[:5] if len(qw) >= 6 else (qw[:4] if len(qw) >= 5 else qw)
+        if len(q_stem) >= 4:
+            matched = False
+            for piece in all_pieces:
+                if len(piece) >= 3 and (piece.startswith(q_stem) or qw.startswith(piece) and len(piece) >= 4):
+                    hits += 0.7 if piece in p_pieces else 0.55
+                    matched = True
+                    break
+            if matched:
+                continue
+    # Match contiguous 3/4-word initialisms (e.g. 'access control lists' -> 'acl', 'write ahead log' -> 'wal')
+    for acr in _extract_query_initialisms(query_words):
+        if acr in p_pieces:
+            hits += 1.15
+        elif acr in s_pieces:
+            hits += 0.80
+    return min(1.0, hits / max(2.5, min(6.0, float(len(q_terms)))))
+
+
+def _expand_nl_stems(words: list[str]) -> list[str]:
+    """Expand English inflected NL query terms to base morphological roots for exact-token TLB matching."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(w: str):
+        wl = w.lower()
+        if len(wl) >= 3 and wl not in _NL_STOPWORDS and wl not in seen:
+            seen.add(wl)
+            out.append(wl)
+
+    for raw in words:
+        w = raw.lower()
+        _add(w)
+        if len(w) <= 4:
+            continue
+        if w.endswith("ies") and len(w) > 5:
+            _add(w[:-3] + "y")
+        elif w.endswith("ches") or w.endswith("shes") or w.endswith("xes"):
+            _add(w[:-2])
+        elif w.endswith("s") and not w.endswith(("ss", "us", "is")):
+            _add(w[:-1])
+        if w.endswith("ation") and len(w) > 7:
+            _add(w[:-5])
+            _add(w[:-5] + "e")
+        elif w.endswith("tion") and len(w) > 6:
+            _add(w[:-4])
+            _add(w[:-3])
+        elif w.endswith("ing") and len(w) > 6:
+            stem = w[:-3]
+            _add(stem)
+            _add(stem + "e")
+            if len(stem) >= 4 and stem[-1] == stem[-2]:
+                _add(stem[:-1])
+        elif w.endswith("ed") and len(w) > 5:
+            stem = w[:-2]
+            _add(stem)
+            _add(stem + "e")
+            if len(stem) >= 4 and stem[-1] == stem[-2]:
+                _add(stem[:-1])
+        elif w.endswith("al") and len(w) > 6:
+            _add(w[:-2])
+        elif w.endswith("ers") and len(w) > 6:
+            _add(w[:-3])
+            _add(w[:-2])
+        for pfx in ("sub", "multi", "micro", "macro", "auto", "inter", "intra"):
+            if w.startswith(pfx) and len(w) - len(pfx) >= 4:
+                tail = w[len(pfx) :]
+                _add(tail)
+                if tail.endswith("s") and len(tail) >= 4:
+                    _add(tail[:-1])
+                elif tail.endswith("ing") and len(tail) > 6:
+                    _add(tail[:-3])
+                    _add(tail[:-3] + "e")
+    return out
+
+
+def _code_body_coverage(query_words: list[str], rel_path: str, sym_name: str, body_text: str) -> float:
+    """Compute fast distinct query-term stem coverage across split CamelCase/snake_case code body tokens."""
+    if not query_words or not body_text:
+        return 0.0
+    q_terms = [w.lower() for w in query_words if len(w) >= 3 and w.lower() not in _GENERIC_PATH_WORDS]
+    if not q_terms:
+        return 0.0
+    raw = body_text
+    if raw.startswith("/* === FILE:"):
+        nl = raw.find("\n")
+        raw = raw[nl + 1 :] if nl >= 0 else raw
+    pieces = set(_split_identifier_pieces(f"{rel_path} {sym_name} {raw[:1800]}"))
+    if not pieces:
+        return 0.0
+    matched_w = 0.0
+    for qw in q_terms:
+        if qw in pieces:
+            matched_w += 1.0
+            continue
+        q_stem = qw[:5] if len(qw) >= 6 else (qw[:4] if len(qw) >= 5 else qw)
+        if len(q_stem) >= 4:
+            for pc in pieces:
+                if len(pc) >= 4 and (pc.startswith(q_stem) or (len(qw) >= 5 and qw.startswith(pc))):
+                    matched_w += 0.75
+                    break
+    return min(1.0, matched_w / max(3.0, float(len(q_terms))))
 
 
 def _classify_search_query(
@@ -113,11 +312,27 @@ class _RegexVocabTokenizer:
         ids: list[int] = []
         for m in _TOKEN_RE.finditer(text):
             tok_s = m.group(0)
-            ids.append((zlib.crc32(tok_s.encode("utf-8")) % 262130) + 10)
-            if "_" in tok_s:
-                for sub in tok_s.split("_"):
-                    if len(sub) >= 2:
-                        ids.append((zlib.crc32(sub.lower().encode("utf-8")) % 262130) + 10)
+            full_id = (zlib.crc32(tok_s.encode("utf-8")) % 262130) + 10
+            ids.append(full_id)
+            has_under = "_" in tok_s
+            has_camel = bool(_CAMEL_TRANS_RE.search(tok_s))
+            if has_under or has_camel:
+                tok_low = tok_s.lower()
+                emitted: set[str] = {tok_s}
+                parts = tok_s.split("_") if has_under else [tok_s]
+                for part in parts:
+                    if not part:
+                        continue
+                    is_camel_part = bool(_CAMEL_TRANS_RE.search(part))
+                    sub_list = _CAMEL_SPLIT_RE.findall(part) if is_camel_part else [part]
+                    for sub in sub_list:
+                        sl = sub.lower()
+                        min_len = 3 if (is_camel_part and not has_under) else 2
+                        if len(sl) >= min_len and sl != tok_low and sl not in emitted:
+                            if is_camel_part and not has_under and sl in _NL_STOPWORDS:
+                                continue
+                            emitted.add(sl)
+                            ids.append((zlib.crc32(sl.encode("utf-8")) % 262130) + 10)
         return ids
 
     def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
@@ -846,6 +1061,7 @@ class _CpuDenseIndex:
         top_k: int = 64,
         allowed_bids: set[int] | None = None,
         namespaces: set[str] | None = None,
+        strict_allowed: bool = False,
     ) -> list[tuple[float, int]]:
         if len(self._ivf) == 0 and not self._mounts:
             return []
@@ -880,14 +1096,14 @@ class _CpuDenseIndex:
                 if n_m <= 0:
                     continue
                 local_tomb = {b - start_b for b in tombstones if start_b <= b < end_b} if tombstones else None
-                if allowed_bids is not None and namespaces is None:
+                if allowed_bids is not None and (namespaces is None or strict_allowed):
                     local_allowed = {b - start_b for b in allowed_bids if start_b <= b < end_b}
                     if not local_allowed:
                         continue
                     if len(local_allowed) == n_m:
                         local_allowed = None
                 else:
-                    # When `namespaces` matched `m["namespace"]`, all mount bids are already authorized in O(1).
+                    # When `namespaces` matched `m["namespace"]` and no strict filter is active, all mount bids are authorized in O(1).
                     local_allowed = None
 
                 m_model = str(m.get("model_id", self.embedder.model_id))
@@ -2151,6 +2367,253 @@ class KVHawkWorkspace:
             return False
         return True
 
+    def _build_filtered_allowed_bids(
+        self,
+        req_ns: set[str] | None,
+        allowed_bids: set[int] | None,
+        path_glob: str | None,
+        exclude_glob: str | None,
+        include_tests: bool | None,
+        ast_kinds: set[str] | None,
+    ) -> set[int]:
+        """Compute exact pre-scoring candidate mask for `path_glob`/`exclude_glob`/`ast_kind`/`include_tests=False`.
+
+        Uses vectorized CSR string-pool filtering on mounted `_CompactGraphShard`s so filtered
+        searches never starve on a capped post-hoc Stage-A pool.
+        """
+        self._ensure_sym_graph_ready(need_in_edges=False)
+        excl_tests = (include_tests is False)
+
+        def _path_ok(rp: str) -> bool:
+            if path_glob is not None and not _match_glob_pattern(rp, path_glob):
+                return False
+            if exclude_glob is not None and _match_glob_pattern(rp, exclude_glob):
+                return False
+            return True
+
+        out: set[int] = set()
+        covered_ranges: list[tuple[int, int]] = []
+
+        # 1) Mounted compact graph shards (vectorized across 400K+ blocks in a few ms)
+        for m_name, sh in self._sym_graph._csr_shards.items():
+            if req_ns is not None and sh.namespace and sh.namespace not in req_ns:
+                continue
+            out.update(
+                sh.filter_bids(
+                    namespaces=req_ns,
+                    path_predicate=_path_ok if (path_glob is not None or exclude_glob is not None) else None,
+                    ast_kinds=ast_kinds,
+                    exclude_tests=excl_tests,
+                    tombstones=self.tombstones,
+                )
+            )
+            rng = self.blocks.get_mount_range(m_name)
+            if rng is not None:
+                covered_ranges.append(rng)
+
+        # 2) Mounted snapshots lacking a CSR shard (e.g. non-code/plain mounts)
+        for m_name, entry in self.blocks._mounts.items():
+            if req_ns is not None and entry.namespace not in req_ns:
+                continue
+            if m_name in self._sym_graph._csr_shards:
+                # Non-AST files in a shard mount (e.g. .md/.txt) might not appear in meta_bids if ast_kinds is None
+                if ast_kinds is None:
+                    for rel_p, fmeta in entry.snap.file_stats.items():
+                        if not _path_ok(rel_p):
+                            continue
+                        if excl_tests and _is_test_block(rel_p, ""):
+                            continue
+                        for lb in fmeta.get("bids", ()):
+                            gb = entry.start_bid + int(lb)
+                            if gb not in self.tombstones and gb not in out:
+                                out.add(gb)
+                continue
+            for rel_p, fmeta in entry.snap.file_stats.items():
+                if not _path_ok(rel_p):
+                    continue
+                if excl_tests and _is_test_block(rel_p, ""):
+                    continue
+                for lb in fmeta.get("bids", ()):
+                    gb = entry.start_bid + int(lb)
+                    if gb in self.tombstones:
+                        continue
+                    if ast_kinds is not None:
+                        meta = self._get_bid_meta(gb)
+                        kv = (meta[4] if meta is not None else "").lower()
+                        if kv not in ast_kinds:
+                            continue
+                    out.add(gb)
+
+        # 3) Base + overlay files (`file_to_bids` + `_lex_overlay`)
+        for rel_p, blist in self.file_to_bids.items():
+            if not _path_ok(rel_p):
+                continue
+            if excl_tests and _is_test_block(rel_p, ""):
+                continue
+            for b in blist:
+                if b in self.tombstones:
+                    continue
+                if allowed_bids is not None and b not in allowed_bids:
+                    continue
+                if self._bid_passes_query_filters(b, None, None, include_tests, ast_kinds):
+                    out.add(b)
+
+        for b, bm in self._lex_overlay.items():
+            if b in self.tombstones or b in out:
+                continue
+            if req_ns is not None and bm.namespace not in req_ns:
+                continue
+            if not _path_ok(bm.rel_path):
+                continue
+            if excl_tests and _is_test_block(bm.rel_path, bm.symbol_name):
+                continue
+            if ast_kinds is not None and (bm.ast_kind or "").lower() not in ast_kinds:
+                continue
+            out.add(b)
+
+        if allowed_bids is not None:
+            out.intersection_update(allowed_bids)
+        return out
+
+    def _apply_subgraph_coherence_boost(
+        self,
+        scored_bids: list[tuple[float, int]],
+        *,
+        is_nl: bool,
+        wants_docs: bool,
+        pool_k: int = 48,
+        meta_cache: dict[int, tuple[str, str, str, str, str] | None] | None = None,
+    ) -> list[tuple[float, int]]:
+        """Boost Stage-A top-K candidates connected by 1-hop graph edges (`calls`/`imports`/`inherits`)
+        and subsystem closure before cross-encoder reranking."""
+        if len(scored_bids) <= 2:
+            return scored_bids
+        head = scored_bids[:pool_k]
+        tail = scored_bids[pool_k:]
+        pool_scores = {bid: float(sc) for sc, bid in head}
+        top_sc = max(pool_scores.values()) if pool_scores else 1.0
+        if top_sc <= 1e-12:
+            return scored_bids
+
+        mcache = meta_cache if meta_cache is not None else {}
+        is_doc_cache: dict[int, bool] = {}
+        dir_files: dict[tuple[str, str], set[str]] = {}
+        for idx_i, (_sc, bid) in enumerate(head):
+            m = mcache.get(bid)
+            if m is None and bid not in mcache:
+                m = self._get_bid_meta(bid)
+                mcache[bid] = m
+            rel_p = m[0] if m is not None else ""
+            doc_f = bool(is_nl and not wants_docs and rel_p and _is_doc_or_tutorial_path(rel_p))
+            is_doc_cache[bid] = doc_f
+            if idx_i < 24 and m is not None and rel_p and not doc_f:
+                d_path = rel_p.rsplit("/", 1)[0] if "/" in rel_p else ""
+                if d_path:
+                    dir_files.setdefault((m[1], d_path), set()).add(rel_p)
+
+        coherence: dict[int, float] = {}
+        std_dirs = self._sym_graph._STD_REPO_TOP_DIRS
+        for bid in pool_scores:
+            if is_doc_cache.get(bid, False):
+                continue
+            mu = mcache.get(bid)
+            u_rel = mu[0] if mu is not None else ""
+            u_top = u_rel.split("/", 1)[0] if "/" in u_rel else ""
+            u_sub_isolated = bool(u_top and u_top.lower() not in std_dirs and u_rel.count("/") >= 2)
+            out_edges, out_types = self._sym_graph.get_out_edges_with_types(bid)
+            if not out_edges:
+                continue
+            u_norm = max(0.0, pool_scores[bid] / top_sc)
+            for nb, et_code in zip(out_edges, out_types):
+                if nb == bid or nb not in pool_scores or is_doc_cache.get(nb, False):
+                    continue
+                mv = mcache.get(nb)
+                v_rel = mv[0] if mv is not None else ""
+                if u_sub_isolated and v_rel:
+                    v_top = v_rel.split("/", 1)[0] if "/" in v_rel else ""
+                    if v_top and v_top != u_top and v_top.lower() not in std_dirs:
+                        continue
+                # EDGE_CALLS=1, EDGE_IMPORTS=2, EDGE_INHERITS=3, EDGE_TESTS=4
+                et_w = 1.0 if et_code in (1, 3) else (0.55 if et_code == 2 else 0.20)
+                cross_file_w = 1.25 if (u_rel and v_rel and u_rel != v_rel) else 0.45
+                v_norm = max(0.0, pool_scores[nb] / top_sc)
+                coherence[bid] = coherence.get(bid, 0.0) + et_w * cross_file_w * v_norm
+                coherence[nb] = coherence.get(nb, 0.0) + et_w * cross_file_w * u_norm
+
+        boosted_head: list[tuple[float, int]] = []
+        for sc, bid in head:
+            if is_doc_cache.get(bid, False):
+                boosted_head.append((sc, bid))
+                continue
+            coh = coherence.get(bid, 0.0)
+            m = mcache.get(bid)
+            dir_bonus = 0.0
+            if m is not None and m[0] and "/" in m[0]:
+                d_path = m[0].rsplit("/", 1)[0]
+                n_sib_files = len(dir_files.get((m[1], d_path), ()))
+                if n_sib_files >= 2:
+                    dir_bonus = min(0.08, 0.03 * (n_sib_files - 1))
+            mult = 1.0 + min(0.26, 0.08 * coh + dir_bonus)
+            boosted_head.append((sc * mult, bid))
+
+        boosted_head.sort(key=lambda x: (-x[0], x[1]))
+        if not tail:
+            return boosted_head
+        min_head = boosted_head[-1][0]
+        tail_adj = [(min(sc, min_head - 1e-5 - i * 1e-7), bid) for i, (sc, bid) in enumerate(tail)]
+        return boosted_head + tail_adj
+
+    def _apply_per_file_diversity_cap(
+        self,
+        scored_bids: list[tuple[float, int]],
+        *,
+        is_nl: bool,
+        meta_cache: dict[int, tuple[str, str, str, str, str] | None] | None = None,
+    ) -> list[tuple[float, int]]:
+        """Enforce MMR-style per-file diversity cap so one file can never monopolize top-3 / top-5.
+
+        For NL queries: max 1 chunk per `rel_path` in top-3, max 2 chunks per `rel_path` in top-5.
+        Deferred duplicates are appended in score order immediately after the diverse prefix
+        (and backfilled cleanly if fewer distinct files exist in the candidate pool).
+        """
+        if not is_nl or len(scored_bids) <= 2:
+            return scored_bids
+        mcache = meta_cache if meta_cache is not None else {}
+        selected: list[tuple[float, int]] = []
+        deferred: list[tuple[float, int]] = []
+        file_counts: dict[str, int] = {}
+
+        for sc, bid in scored_bids:
+            slot = len(selected)
+            if slot >= 5:
+                deferred.append((sc, bid))
+                continue
+            meta = mcache.get(bid)
+            if meta is None and bid not in mcache:
+                meta = self._get_bid_meta(bid)
+                mcache[bid] = meta
+            rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+            cap = 1 if slot < 3 else 2
+            cur_c = file_counts.get(rel_p, 0) if rel_p else 0
+            if rel_p and cur_c >= cap:
+                deferred.append((sc, bid))
+            else:
+                selected.append((sc, bid))
+                if rel_p:
+                    file_counts[rel_p] = cur_c + 1
+
+        # Backfill up to 5 from deferred if fewer distinct files existed, keeping top-3 diverse first
+        if len(selected) < 5 and deferred:
+            rem_deferred: list[tuple[float, int]] = []
+            for sc, bid in deferred:
+                if len(selected) < 5:
+                    selected.append((sc, bid))
+                else:
+                    rem_deferred.append((sc, bid))
+            deferred = rem_deferred
+
+        return selected + deferred
+
     def _rerank_stage2_cpu(
         self,
         query: str,
@@ -2159,22 +2622,68 @@ class KVHawkWorkspace:
         strong_sym_bids: set[int],
         demote_tests: bool,
         wants_docs: bool,
+        query_words: list[str] | None = None,
+        meta_cache: dict[int, tuple[str, str, str, str, str] | None] | None = None,
     ) -> tuple[list[tuple[float, int]], float, bool]:
         if self._reranker is None or not self._reranker.is_available or len(scored_bids) <= 1:
             return scored_bids, 0.0, False
-        top_n = min(len(scored_bids), self._reranker_top_n)
-        head = scored_bids[:top_n]
-        tail = scored_bids[top_n:]
+        mcache = meta_cache if meta_cache is not None else {}
+        eff_top_n = min(self._reranker_top_n, 5) if is_nl else self._reranker_top_n
+        top_n = min(len(scored_bids), eff_top_n)
+        # Pre-rerank diversity on NL queries: cap any single file to 1 slot entering the small reranker window
+        # so one verbose file (e.g. mq-deadline.c / freepage.c) cannot waste two slots and starve distinct files.
+        if is_nl and len(scored_bids) > top_n:
+            head: list[tuple[float, int]] = []
+            tail_overflow: list[tuple[float, int]] = []
+            pre_counts: dict[str, int] = {}
+            for item in scored_bids:
+                sc_i, bid_i = item
+                if len(head) >= top_n:
+                    tail_overflow.append(item)
+                    continue
+                m_i = mcache.get(bid_i)
+                if m_i is None and bid_i not in mcache:
+                    m_i = self._get_bid_meta(bid_i)
+                    mcache[bid_i] = m_i
+                rp_i = m_i[0] if m_i is not None else ""
+                if rp_i and pre_counts.get(rp_i, 0) >= 1:
+                    tail_overflow.append(item)
+                else:
+                    head.append(item)
+                    if rp_i:
+                        pre_counts[rp_i] = pre_counts.get(rp_i, 0) + 1
+            if len(head) < top_n and tail_overflow:
+                need = top_n - len(head)
+                head.extend(tail_overflow[:need])
+                tail = tail_overflow[need:]
+            else:
+                tail = tail_overflow
+        else:
+            head = scored_bids[:top_n]
+            tail = scored_bids[top_n:]
+
+        q_words = query_words if query_words is not None else [
+            w for w in re.findall(r"[A-Za-z0-9_]+", query) if w.lower() not in _NL_STOPWORDS and len(w) >= 2
+        ]
         passages: list[str] = []
+        head_meta: list[tuple[str, str, str, float]] = []
         for _sc, bid in head:
             if bid in self.blocks:
                 bm = self.blocks[bid]
-                hdr = f"{bm.rel_path} {bm.symbol_name} {bm.ast_kind}\n"
-                passages.append(hdr + bm.text[:900])
+                rel_p, sym_n, scope_n = bm.rel_path, bm.symbol_name, bm.enclosing_scope
+                raw_txt = bm.text
+                if raw_txt.startswith("/* === FILE:"):
+                    nl = raw_txt.find("\n")
+                    raw_txt = raw_txt[nl + 1 :] if nl >= 0 else raw_txt
+                body_cov = _code_body_coverage(q_words, rel_p, sym_n, raw_txt) if is_nl else 0.0
+                head_meta.append((rel_p, sym_n, scope_n, body_cov))
+                clean_hdr = " ".join(_split_identifier_pieces(f"{rel_p} {sym_n}"))
+                passages.append(f"{clean_hdr}\n{raw_txt[:360]}")
             else:
+                head_meta.append(("", "", "", 0.0))
                 passages.append("")
         tr0 = time.perf_counter()
-        ce_raw = self._reranker.score_pairs(query, passages, batch_size=top_n)
+        ce_raw = self._reranker.score_pairs(query, passages, batch_size=len(head))
         rr_ms = round((time.perf_counter() - tr0) * 1000.0, 3)
         if ce_raw is None or len(ce_raw) != len(head):
             return scored_bids, rr_ms, False
@@ -2183,22 +2692,32 @@ class KVHawkWorkspace:
         s_hi = max(s_vals) if s_vals else 1.0
         s_lo = min(s_vals) if s_vals else 0.0
         s_span = max(1e-6, s_hi - s_lo)
-        w_ce = 0.65 if is_nl else 0.35
-        w_a = 1.0 - w_ce
+        # Blend Stage-A + code-aware body coverage + cross-encoder so prose-biased MiniLM complements
+        # code structure cleanly without overriding implementation files with comment-heavy headers/docs.
+        # Use ratio-to-top normalization for NL Stage-A scores so small score gaps aren't artificially stretched to [0, 1].
+        w_ce = 0.05 if is_nl else 0.35
+        w_cov = 0.30 if is_nl else 0.0
+        w_a = 1.0 - w_ce - w_cov
         blended: list[tuple[float, int]] = []
         for idx, (sc_a, bid) in enumerate(head):
-            norm_a = (float(sc_a) - s_lo) / s_span if s_span > 1e-6 else 1.0
+            if is_nl and s_hi > 1e-6:
+                norm_a = max(0.0, float(sc_a) / s_hi)
+            else:
+                norm_a = (float(sc_a) - s_lo) / s_span if s_span > 1e-6 else 1.0
             prob_ce = float(ce_probs[idx])
-            val = w_a * norm_a + w_ce * prob_ce
+            rel_p, sym_n, scope_n, body_cov = head_meta[idx]
+            is_doc = bool(rel_p and _is_doc_or_tutorial_path(rel_p))
+            val = w_a * norm_a + w_ce * prob_ce + (w_cov * body_cov if not is_doc else 0.0)
+            if is_nl and not is_doc:
+                val += 0.30 * _code_path_symbol_overlap(q_words, rel_p, sym_n, scope_n)
+                if rel_p.lower().endswith(_HEADER_ONLY_EXTS):
+                    val *= 0.82
             if bid in strong_sym_bids:
-                val += 0.25
-            meta = self._get_bid_meta(bid)
-            rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
-            sym_n = meta[2] if meta is not None else ""
+                val += 0.30
             if demote_tests and rel_p and _is_test_block(rel_p, sym_n):
                 val *= 0.72
-            if is_nl and not wants_docs and rel_p and rel_p.lower().endswith(_DOC_OR_DATA_EXTS):
-                val *= 0.80
+            if is_nl and not wants_docs and is_doc:
+                val *= 0.12
             blended.append((val, bid))
         blended.sort(key=lambda x: (-x[0], x[1]))
         # Keep tail ranked strictly below reranked head
@@ -2247,12 +2766,21 @@ class KVHawkWorkspace:
             demote_tests = (include_tests is None) and (not _query_asks_for_tests(query))
             req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
             self._ensure_sym_graph_ready(need_in_edges=expand_graph)
+
+            # Pre-scoring candidate masking when filters are active so TLB & IVF ANN never starve on top-128!
+            eff_allowed = allowed_bids
+            if has_filters:
+                eff_allowed = self._build_filtered_allowed_bids(
+                    req_ns, allowed_bids, path_glob, exclude_glob, include_tests, ast_kinds,
+                )
+
             sym_raw = self._sym_graph.find_symbol(
                 query,
                 self.tombstones,
-                allowed_bids=allowed_bids,
+                allowed_bids=eff_allowed,
                 top_k=min(16 if has_filters else 8, max(8, tk * 2)),
                 namespaces=req_ns,
+                line_start_fn=self.blocks.get_line_start,
             )
             if has_filters and sym_raw:
                 sym_raw = [
@@ -2261,39 +2789,45 @@ class KVHawkWorkspace:
                 ]
             is_nl, wants_docs, lex_query, sym_matches = _classify_search_query(query, sym_raw)
             strong_sym_bids = {b for b, w in sym_matches if w >= 8.5}
+            nl_query_words = [
+                w for w in re.findall(r"[A-Za-z0-9_]+", query) if w.lower() not in _NL_STOPWORDS and len(w) >= 2
+            ] if is_nl else []
 
             if self._is_cpu_mode:
                 t0 = time.perf_counter()
-                q_ids = self.tok.encode(lex_query, add_special_tokens=False)
+                eff_lex_query = " ".join(_expand_nl_stems(nl_query_words)) if (is_nl and nl_query_words) else lex_query
+                q_ids = self.tok.encode(eff_lex_query, add_special_tokens=False)
                 q_set = set(int(x) for x in q_ids)
                 candidates: list[tuple[float, int]] = []
                 allow_default_base = (req_ns is None) or (self.default_namespace in req_ns)
-                pool_mult = 24 if has_filters else 8
-                stage_pool = max(128 if has_filters else 64, tk * pool_mult)
+                stage_pool = max(128 if (is_nl or has_filters) else 64, tk * 8)
+                meta_cache: dict[int, tuple[str, str, str, str, str] | None] = {}
+
+                def _cached_meta(bid_q: int) -> tuple[str, str, str, str, str] | None:
+                    m_q = meta_cache.get(bid_q)
+                    if m_q is None and bid_q not in meta_cache:
+                        m_q = self._get_bid_meta(bid_q)
+                        meta_cache[bid_q] = m_q
+                    return m_q
 
                 if self._lex_tlb is not None and self.n_base_blocks > 0 and allow_default_base:
-                    scores, _ = self._lex_tlb.score_query_ids(q_ids)
-                    for tb in self.tombstones:
-                        if 0 <= tb < self.n_base_blocks:
-                            scores[tb] = -1e9
-                    if allowed_bids is not None:
-                        base_mask = np.zeros((self.n_base_blocks,), dtype=bool)
-                        for ab in allowed_bids:
-                            if 0 <= ab < self.n_base_blocks:
-                                base_mask[ab] = True
-                        scores[~base_mask] = -1e9
-                    pool_k = min(stage_pool if (self.mode == "hybrid_cpu" or has_filters or demote_tests) else tk, self.n_base_blocks)
-                    idx_b = np.argpartition(scores, -pool_k)[-pool_k:]
-                    for bi in idx_b:
-                        if scores[bi] > -1e8:
-                            candidates.append((float(scores[bi]), int(bi)))
+                    pool_k = min(stage_pool if (self.mode == "hybrid_cpu" or has_filters or demote_tests or is_nl) else tk, self.n_base_blocks)
+                    for bi, b_sc in self._lex_tlb.score_query_bids(
+                        q_ids,
+                        bid_offset=0,
+                        tombstones=self.tombstones,
+                        allowed_bids=eff_allowed,
+                        top_k=pool_k,
+                    ):
+                        candidates.append((float(b_sc), int(bi)))
 
                 if len(self._mount_tlbs) > 0:
-                    mount_pool_k = stage_pool if (self.mode == "hybrid_cpu" or has_filters or demote_tests) else tk
+                    mount_pool_k = stage_pool if (self.mode == "hybrid_cpu" or has_filters or demote_tests or is_nl) else tk
+                    tlb_allowed = eff_allowed if (has_filters or req_ns is None) else None
                     for m_bid, m_sc in self._mount_tlbs.score(
                         q_ids,
                         tombstones=self.tombstones,
-                        allowed_bids=(None if req_ns is not None else allowed_bids),
+                        allowed_bids=tlb_allowed,
                         namespaces=req_ns,
                         top_k=mount_pool_k,
                     ):
@@ -2315,6 +2849,8 @@ class KVHawkWorkspace:
                             continue
                         if req_ns is not None and bm.namespace not in req_ns:
                             continue
+                        if eff_allowed is not None and bid not in eff_allowed:
+                            continue
                         sc = sum(idf_v for tid, idf_v in q_idfs if tid in bm.tok_set)
                         candidates.append((float(sc), int(bid)))
 
@@ -2325,7 +2861,12 @@ class KVHawkWorkspace:
                     pool_n = stage_pool
                     lex_pos = [(sc, bid) for sc, bid in candidates if sc > 0.0][:pool_n]
                     dense_ranked = self._cpu_dense.score(
-                        query, self.tombstones, top_k=pool_n, allowed_bids=allowed_bids, namespaces=req_ns,
+                        query,
+                        self.tombstones,
+                        top_k=pool_n,
+                        allowed_bids=eff_allowed,
+                        namespaces=req_ns,
+                        strict_allowed=has_filters,
                     )
                     rrf_scores: dict[int, float] = {}
                     use_neural_nl = bool(
@@ -2334,7 +2875,7 @@ class KVHawkWorkspace:
                         and (not getattr(self._embedder, "is_hash_test", False))
                     )
                     if use_neural_nl:
-                        w_lex, w_den, k_rrf = 0.45, 1.35, 15.0
+                        w_lex, w_den, k_rrf = 0.65, 1.35, 15.0
                         d_top = max(float(dense_ranked[0][0]), 1e-4) if dense_ranked else 1.0
                         d_floor = float(dense_ranked[-1][0]) if dense_ranked else 0.0
                         d_span = max(0.05, d_top - d_floor)
@@ -2343,12 +2884,20 @@ class KVHawkWorkspace:
                         for r_i, (d_sc, bid) in enumerate(dense_ranked):
                             norm_d = max(0.0, (float(d_sc) - d_floor) / d_span)
                             rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_den / (k_rrf + float(r_i)) + 0.035 * norm_d
-                        if not wants_docs:
-                            for bid in list(rrf_scores.keys()):
-                                meta = self._get_bid_meta(bid)
-                                rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
-                                if rel_p and rel_p.lower().endswith(_DOC_OR_DATA_EXTS):
-                                    rrf_scores[bid] *= 0.80
+                        for bid in list(rrf_scores.keys()):
+                            meta = _cached_meta(bid)
+                            rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+                            sym_n = meta[2] if meta is not None else ""
+                            scope_n = meta[3] if meta is not None else ""
+                            is_doc = bool(rel_p and _is_doc_or_tutorial_path(rel_p))
+                            if is_doc and not wants_docs:
+                                rrf_scores[bid] *= 0.14
+                            elif not is_doc and rel_p:
+                                ov = _code_path_symbol_overlap(nl_query_words, rel_p, sym_n, scope_n)
+                                if ov > 0.0:
+                                    rrf_scores[bid] += 0.045 * ov
+                                if rel_p.lower().endswith(_HEADER_ONLY_EXTS):
+                                    rrf_scores[bid] *= 0.82
                     else:
                         top_lex = lex_pos[0][0] if lex_pos else 0.0
                         w_lex = 1.0 if top_lex >= 8.0 else 0.35
@@ -2356,38 +2905,116 @@ class KVHawkWorkspace:
                             rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_lex / (60.0 + float(r_i))
                         for r_i, (d_sc, bid) in enumerate(dense_ranked):
                             rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 1.0 / (60.0 + float(r_i)) + 1e-5 * float(d_sc)
+                        # Equal exact-symbol definition boost across files so Stage-A dense/BM25 picks
+                        # the canonical implementation file, while demoting header prototypes vs .c/.py defs
+                        # and keeping same-file split continuations strictly below definition headers.
+                        has_impl_exact = False
                         for bid, sym_w in sym_matches:
-                            rrf_scores[bid] = rrf_scores.get(bid, 0.0) + (0.025 if sym_w >= 8.5 else 0.015)
+                            if sym_w >= 8.5:
+                                m_s = _cached_meta(bid)
+                                rp_s = m_s[0].lower() if m_s is not None else ""
+                                if rp_s.endswith(_IMPL_CODE_EXTS):
+                                    has_impl_exact = True
+                                    break
+                        for bid, sym_w in sym_matches:
+                            if sym_w >= 8.5:
+                                m_s = _cached_meta(bid)
+                                rp_s = m_s[0].lower() if m_s is not None else ""
+                                kd_s = m_s[4] if m_s is not None else ""
+                                if has_impl_exact and rp_s.endswith(_HEADER_ONLY_EXTS) and kd_s in ("declaration", "preproc_declaration", "function_declarator", ""):
+                                    # Header forward prototype stays below concrete .c/.cpp/.py implementation definition
+                                    rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.014
+                                else:
+                                    impl_bonus = 0.004 if (has_impl_exact and rp_s.endswith(_IMPL_CODE_EXTS)) else 0.0
+                                    rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.038 + impl_bonus
+                            else:
+                                rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.005
                     if demote_tests:
                         for bid in list(rrf_scores.keys()):
-                            meta = self._get_bid_meta(bid)
+                            meta = _cached_meta(bid)
                             rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
                             sym_n = meta[2] if meta is not None else ""
                             if rel_p and _is_test_block(rel_p, sym_n):
                                 rrf_scores[bid] *= 0.72
                     fused = sorted(
                         ((sc, bid) for bid, sc in rrf_scores.items() if bid not in self.tombstones),
-                        reverse=True,
+                        key=lambda x: (-x[0], x[1]),
                     )
+                    # 1-hop Subgraph Coherence boost over Stage-A top-48 BEFORE cross-encoder reranking
+                    if not strong_sym_bids:
+                        fused = self._apply_subgraph_coherence_boost(
+                            fused, is_nl=is_nl, wants_docs=wants_docs, pool_k=48, meta_cache=meta_cache,
+                        )
+                    # Fast code-aware body stem coverage pre-pass over top-24 DIVERSE Stage-A NL candidates
+                    # (max 2 chunks per rel_path so a single verbose file cannot crowd out true implementations).
+                    if use_neural_nl and len(fused) > 2:
+                        div_head: list[tuple[float, int]] = []
+                        div_tail: list[tuple[float, int]] = []
+                        div_counts: dict[str, int] = {}
+                        for sc_p, bid_p in fused:
+                            if len(div_head) >= 24:
+                                div_tail.append((sc_p, bid_p))
+                                continue
+                            m_p = _cached_meta(bid_p)
+                            rp_p = m_p[0] if m_p is not None else ""
+                            if rp_p and div_counts.get(rp_p, 0) >= 2:
+                                div_tail.append((sc_p, bid_p))
+                            else:
+                                div_head.append((sc_p, bid_p))
+                                if rp_p:
+                                    div_counts[rp_p] = div_counts.get(rp_p, 0) + 1
+                        s_hi_d = max((float(sc_p) for sc_p, _ in div_head), default=1.0)
+                        s_hi_d = max(s_hi_d, 1e-6)
+                        pre_rescored: list[tuple[float, int]] = []
+                        for sc_p, bid_p in div_head:
+                            norm_a = max(0.0, float(sc_p) / s_hi_d)
+                            m_p = _cached_meta(bid_p)
+                            rp_p = m_p[0] if m_p is not None else ""
+                            sn_p = m_p[2] if m_p is not None else ""
+                            scn_p = m_p[3] if m_p is not None else ""
+                            is_doc_p = bool(rp_p and _is_doc_or_tutorial_path(rp_p))
+                            val_p = 0.60 * norm_a
+                            if rp_p and not is_doc_p and bid_p in self.blocks:
+                                bcov = _code_body_coverage(nl_query_words, rp_p, sn_p, self.blocks[bid_p].text)
+                                pov = _code_path_symbol_overlap(nl_query_words, rp_p, sn_p, scn_p)
+                                val_p += 0.40 * bcov + 0.32 * pov
+                                if rp_p.lower().endswith(_HEADER_ONLY_EXTS):
+                                    val_p *= 0.78
+                            if demote_tests and rp_p and _is_test_block(rp_p, sn_p):
+                                val_p *= 0.72
+                            if is_doc_p and not wants_docs:
+                                val_p *= 0.12
+                            pre_rescored.append((val_p, bid_p))
+                        pre_rescored.sort(key=lambda x: (-x[0], x[1]))
+                        if div_tail:
+                            min_ph = pre_rescored[-1][0]
+                            div_tail = [(min(sc_t, min_ph - 1e-5 - i * 1e-7), b_t) for i, (sc_t, b_t) in enumerate(div_tail)]
+                        fused = pre_rescored + div_tail
                     top_seeds = fused
-                    score_map_for_exp = rrf_scores
+                    score_map_for_exp = {bid: sc for sc, bid in fused}
                 else:
                     top_seeds = candidates
                     if sym_matches:
                         cand_map = {bid: sc for sc, bid in candidates}
-                        for bid, sym_w in sym_matches:
-                            cand_map[bid] = max(cand_map.get(bid, 0.0), float(sym_w) * 1.5)
-                        top_seeds = sorted(((sc, bid) for bid, sc in cand_map.items()), reverse=True)
+                        top_cand_sc = max(cand_map.values(), default=0.0)
+                        for sym_rank, (bid, sym_w) in enumerate(sym_matches):
+                            if sym_w >= 8.5:
+                                # Guarantee exact definition-header block outranks continuation chunks in lexical mode
+                                floor_sc = max(float(sym_w) * 2.0, top_cand_sc + 5.0 - sym_rank * 0.25)
+                                cand_map[bid] = max(cand_map.get(bid, 0.0), floor_sc)
+                            else:
+                                cand_map[bid] = max(cand_map.get(bid, 0.0), float(sym_w) * 1.1)
+                        top_seeds = sorted(((sc, bid) for bid, sc in cand_map.items()), key=lambda x: (-x[0], x[1]))
                     if demote_tests:
                         demoted: list[tuple[float, int]] = []
                         for sc, bid in top_seeds:
-                            meta = self._get_bid_meta(bid)
+                            meta = _cached_meta(bid)
                             rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
                             sym_n = meta[2] if meta is not None else ""
                             if rel_p and _is_test_block(rel_p, sym_n):
                                 sc *= 0.72
                             demoted.append((sc, bid))
-                        demoted.sort(key=lambda x: x[0], reverse=True)
+                        demoted.sort(key=lambda x: (-x[0], x[1]))
                         top_seeds = demoted
 
                 if has_filters:
@@ -2412,11 +3039,16 @@ class KVHawkWorkspace:
                         strong_sym_bids=strong_sym_bids,
                         demote_tests=demote_tests,
                         wants_docs=wants_docs,
+                        query_words=nl_query_words,
+                        meta_cache=meta_cache,
                     )
                     if did_rerank:
                         score_map_for_exp = {bid: sc for sc, bid in top_seeds}
 
-                eff_allowed = allowed_bids
+                # Post-rerank per-file diversity cap (max 1 per rel_path in top-3, max 2 in top-5 for NL queries)
+                if is_nl and self.mode == "hybrid_cpu":
+                    top_seeds = self._apply_per_file_diversity_cap(top_seeds, is_nl=True, meta_cache=meta_cache)
+
                 if has_filters:
                     # Keep graph expansion strictly respecting query filters too
                     top, dep_ptrs = self._merge_graph_expansion(
@@ -2662,26 +3294,54 @@ class KVHawkWorkspace:
             cand_hits = list(cand_all[:cand_k])
             cand_bids = [int(h["block_id"]) for h in cand_hits]
             cand_bid_set = set(cand_bids)
+            hit_by_bid = {int(h["block_id"]): h for h in cand_hits}
             cand_rel_paths = {h["rel_path"] for h in cand_hits}
             valid_dep_names = cand_rel_paths | {Path(rp).name for rp in cand_rel_paths}
 
-            win_max_blocks = 24 if self._selector_adapter_loaded else 12
-            windows: list[list[dict]] = []
-            cur_w: list[dict] = []
-            cur_tok = len(self._hdr_ids)
-            for h in cand_hits:
-                blen = len(self.blocks[int(h["block_id"])].token_ids)
-                est_tail = (len(cur_w) + 1) * 14 + 180
-                if cur_w and (len(cur_w) >= win_max_blocks or cur_tok + blen + est_tail > seq_budget - 16):
-                    windows.append(cur_w)
-                    cur_w = []
-                    cur_tok = len(self._hdr_ids)
-                cur_w.append(h)
-                cur_tok += blen
-            if cur_w:
-                windows.append(cur_w)
+            # Detect strong exact-symbol anchors so Tier-2 never drops a rank-#1 exact AST needle!
+            req_ns_s, allowed_bids_s = self._allowed_bids_for_namespaces(namespace, namespaces)
+            self._ensure_sym_graph_ready(need_in_edges=False)
+            sym_raw_s = self._sym_graph.find_symbol(
+                query,
+                self.tombstones,
+                allowed_bids=allowed_bids_s,
+                top_k=min(8, max(4, max_sel)),
+                namespaces=req_ns_s,
+                line_start_fn=self.blocks.get_line_start,
+            )
+            is_nl_s, _wants_docs_s, _lex_q_s, sym_matches_s = _classify_search_query(query, sym_raw_s)
+            strong_sym_bids_s = {b for b, w in sym_matches_s if w >= 8.5}
+            anchor_bids = (
+                [b for b in cand_bids if b in strong_sym_bids_s][: min(2, max_sel)]
+                if (not is_nl_s and strong_sym_bids_s)
+                else []
+            )
 
-            rem_tok = max_tok
+            win_max_blocks = 24
+            max_r1_windows = 2 if (self.mode == "mock_triton" and max_tok <= 8) else 4
+
+            def _pack_windows(hits_seq: list[dict]) -> list[list[dict]]:
+                ws_out: list[list[dict]] = []
+                cur_w: list[dict] = []
+                cur_tok = len(self._hdr_ids)
+                for h_i in hits_seq:
+                    blen = len(self.blocks[int(h_i["block_id"])].token_ids)
+                    est_tail = (len(cur_w) + 1) * 14 + 180
+                    if cur_w and (len(cur_w) >= win_max_blocks or cur_tok + blen + est_tail > seq_budget - 16):
+                        ws_out.append(cur_w)
+                        if len(ws_out) >= max_r1_windows:
+                            cur_w = []
+                            break
+                        cur_w = []
+                        cur_tok = len(self._hdr_ids)
+                    cur_w.append(h_i)
+                    cur_tok += blen
+                if cur_w and len(ws_out) < max_r1_windows:
+                    ws_out.append(cur_w)
+                return ws_out
+
+            windows = _pack_windows(cand_hits)
+
             total_disk_read_ms = 0.0
             total_page_in_ms = 0.0
             total_q_pref_ms = 0.0
@@ -2691,17 +3351,25 @@ class KVHawkWorkspace:
             total_spec_passes = 0
             total_spec_accepted = 0
             total_spec_drafted = 0
-            parsed_bids: list[int] = []
             raw_deps: list[Any] = []
+            use_local_idx = (self.mode == "mock_triton")
 
-            for wi, win_hits in enumerate(windows):
-                if rem_tok <= 0:
-                    break
-                left_after = len(windows) - 1 - wi
-                win_cap = max(1, min(rem_tok, max_tok if len(windows) == 1 else max(16, rem_tok - left_after * 3)))
+            def _run_selector_window(
+                win_hits: list[dict],
+                win_limit: int,
+                win_tok_cap: int,
+                allow_abstain: bool = True,
+            ) -> tuple[list[int], bool, bool]:
+                """Page one <=24-block window into 3-bit KV and run budget-closed grammar-constrained decode.
+
+                Returns `(selected_bids, valid_json_ok, abstained)`.
+                """
+                nonlocal total_disk_read_ms, total_page_in_ms, total_q_pref_ms
+                nonlocal total_first_upper_ms, total_decode_ms, total_paged_tokens
+                nonlocal total_spec_passes, total_spec_accepted, total_spec_drafted
+
                 win_bids = [int(h["block_id"]) for h in win_hits]
                 win_paths = [str(h["rel_path"]) for h in win_hits]
-                use_local_idx = (self.mode == "mock_triton")
                 p_info = self._store.page_in_blocks_to_triton_cache(self._model, [-1] + win_bids, self._cache)
 
                 if use_local_idx:
@@ -2710,17 +3378,21 @@ class KVHawkWorkspace:
                 else:
                     cmap = "\n".join(f"{int(h['block_id'])}:{h['rel_path']}" for h in win_hits)
                     gram_bids = win_bids
-                win_limit = max_sel if len(windows) == 1 else (min(max_sel, 3) if wi == 0 else min(max_sel, 2))
+                abstain_hint = (
+                    ' If NO block in the map answers the task, reply {"bids":[],"deps":[]}.'
+                    if allow_abstain
+                    else ""
+                )
                 sel_suf = (
                     f"\n--- END ARCHIVE ---\n"
                     f"Candidate block map (block_id:path):\n{cmap}\n\n"
                     f"Task: {query}\n"
-                    f"Select up to {win_limit} relevant block_ids from the map above and optional short file->file dependency pointers.\n"
+                    f"Select up to {win_limit} relevant block_ids from the map above and optional short file->file dependency pointers.{abstain_hint}\n"
                     f"Reply ONLY with valid JSON: {{\"bids\":[...],\"deps\":[\"a->b\"]}}{self._c_post}"
                     f"{{\"bids\":["
                 )
                 q_toks = self.tok.encode(sel_suf, add_special_tokens=False)
-                avail = max(8, seq_budget - int(self._cache.seq_len) - win_cap - 4)
+                avail = max(8, seq_budget - int(self._cache.seq_len) - win_tok_cap - 4)
                 prompt_tail = q_toks[-avail:]
 
                 grammar = SelectorJSONGrammar(
@@ -2729,19 +3401,18 @@ class KVHawkWorkspace:
                     cand_paths=win_paths,
                     max_selected=win_limit,
                     max_deps=6,
-                    allow_empty_bids=use_local_idx,
+                    allow_empty_bids=bool(allow_abstain or use_local_idx),
                 )
                 res = TTQ.triton_speculative_grammar_decode(
                     self._model,
                     self._cache,
                     prompt_tail,
                     grammar=grammar,
-                    max_new_tokens=win_cap,
+                    max_new_tokens=win_tok_cap,
                     max_draft_k=8,
                     chunk_size=512,
                     use_bf16_dot=False,
                 )
-                rem_tok -= len(res["generated_ids"])
                 total_disk_read_ms += float(p_info["disk_read_ms"])
                 total_page_in_ms += float(p_info["page_in_ms"])
                 total_q_pref_ms += float(res.get("query_prefill_s", 0.0)) * 1000.0
@@ -2755,9 +3426,11 @@ class KVHawkWorkspace:
                 raw_gen = res.get("text") or self.tok.decode(res["generated_ids"], skip_special_tokens=True)
                 raw_json = '{"bids":[' + raw_gen
                 win_sel_bids: list[int] = []
+                valid_ok = False
                 try:
                     obj, _ = json.JSONDecoder().raw_decode(raw_json)
-                    if isinstance(obj, dict):
+                    if isinstance(obj, dict) and isinstance(obj.get("bids"), list):
+                        valid_ok = True
                         for x in obj.get("bids", []):
                             if isinstance(x, int):
                                 mapped = win_bids[x] if (use_local_idx and 0 <= x < len(win_bids)) else x
@@ -2772,18 +3445,79 @@ class KVHawkWorkspace:
                         mapped = win_bids[val] if (use_local_idx and 0 <= val < len(win_bids)) else val
                         if mapped in cand_bid_set and mapped not in win_sel_bids:
                             win_sel_bids.append(mapped)
+                abstained = bool(valid_ok and len(win_sel_bids) == 0)
+                return win_sel_bids[:win_limit], valid_ok, abstained
 
-                for bid in win_sel_bids[:win_limit]:
-                    if bid not in parsed_bids:
-                        parsed_bids.append(bid)
+            parsed_bids: list[int] = []
+            tournament_rounds = 1
+            all_abstained = True
+            any_valid_json = False
+
+            if len(windows) == 1:
+                # Single-window direct selection (with explicit abstention support)
+                w_sel, w_ok, w_abs = _run_selector_window(
+                    windows[0], win_limit=max_sel, win_tok_cap=max_tok, allow_abstain=True,
+                )
+                any_valid_json = w_ok
+                all_abstained = w_abs
+                parsed_bids = list(w_sel)
+            else:
+                # 2-Round Hierarchical KV Tournament:
+                # Round 1: Evaluate each <=24-block window independently (with abstention on distractor windows)
+                r1_per_win = max(2, min(max_sel, max(3, win_max_blocks // max(1, len(windows)))))
+                r1_cap = min(max_tok, 48 if not self._selector_adapter_loaded else max_tok)
+                r1_survivors: list[int] = []
+                windows_with_hits = 0
+                for win_hits in windows:
+                    w_sel, w_ok, w_abs = _run_selector_window(
+                        win_hits, win_limit=r1_per_win, win_tok_cap=r1_cap, allow_abstain=True,
+                    )
+                    any_valid_json = any_valid_json or w_ok
+                    if not w_abs:
+                        all_abstained = False
+                    if w_sel:
+                        windows_with_hits += 1
+                        for bid in w_sel:
+                            if bid not in r1_survivors:
+                                r1_survivors.append(bid)
+
+                # Ensure exact-symbol anchors always advance to the Finals pool
+                for ab in anchor_bids:
+                    if ab not in r1_survivors:
+                        r1_survivors.insert(0, ab)
+
+                # Round 2 (Finals Head-to-Head): pit survivors from all Round-1 windows in one <=24-block cache
+                finals_bids = r1_survivors[:win_max_blocks]
+                if len(finals_bids) >= 2 and (windows_with_hits >= 2 or len(finals_bids) > max_sel):
+                    tournament_rounds = 2
+                    finals_hits = [hit_by_bid[b] for b in finals_bids if b in hit_by_bid]
+                    raw_deps.clear()
+                    f_sel, f_ok, f_abs = _run_selector_window(
+                        finals_hits, win_limit=max_sel, win_tok_cap=max_tok, allow_abstain=True,
+                    )
+                    any_valid_json = any_valid_json or f_ok
+                    all_abstained = f_abs and not anchor_bids
+                    parsed_bids = list(f_sel)
+                else:
+                    parsed_bids = list(finals_bids[:max_sel])
 
             selector_parsed = list(parsed_bids[:max_sel])
-            selected_bids = list(selector_parsed)
+            selected_bids: list[int] = []
+            # Exact-symbol fast-path preservation: never let Tier-2 drop rank-#1 exact AST anchors
+            for ab in anchor_bids:
+                if ab not in selected_bids:
+                    selected_bids.append(ab)
+            for bid in selector_parsed:
+                if bid not in selected_bids and len(selected_bids) < max_sel:
+                    selected_bids.append(bid)
+
+            abstained_final = bool(any_valid_json and all_abstained and len(selected_bids) == 0)
             if self.mode == "mock_triton" and not self._selector_adapter_loaded and cand_bids:
                 # Untrained random-weight mock_triton exercises the full Triton + grammar pipeline
                 # above (`selector_parsed_bids`), while keeping Stage-A's ranked hits for deterministic smoke tests.
                 selected_bids = cand_bids[: min(max_sel, len(cand_bids))]
-            if not selected_bids:
+                abstained_final = False
+            elif not selected_bids and not (self._selector_adapter_loaded and abstained_final):
                 selected_bids = cand_bids[: min(max_sel, len(cand_bids))]
 
             clean_deps: list[str] = []
@@ -2829,6 +3563,9 @@ class KVHawkWorkspace:
                 "candidate_blocks": len(cand_hits),
                 "selected_blocks": len(sel_hits),
                 "selector_parsed_bids": selector_parsed,
+                "exact_anchor_bids": anchor_bids,
+                "tournament_rounds": tournament_rounds,
+                "abstained": abstained_final,
                 "dependencies": clean_deps,
                 "search_ms": loc["search_ms"],
                 "disk_read_ms": disk_read_ms,
@@ -2858,7 +3595,12 @@ class KVHawkWorkspace:
             req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
             self._ensure_sym_graph_ready(need_in_edges=False)
             matches = self._sym_graph.find_symbol(
-                name, tombstones=self.tombstones, allowed_bids=allowed_bids, top_k=top_k, namespaces=req_ns,
+                name,
+                tombstones=self.tombstones,
+                allowed_bids=allowed_bids,
+                top_k=top_k,
+                namespaces=req_ns,
+                line_start_fn=self.blocks.get_line_start,
             )
             hits = [self._hit_dict(i + 1, bid, sc) for i, (bid, sc, _sym) in enumerate(matches) if bid in self.blocks]
             return {
@@ -2903,7 +3645,12 @@ class KVHawkWorkspace:
                     seeds.append(bid_i)
             if symbol:
                 for bid_i, _sc, _sym in self._sym_graph.find_symbol(
-                    symbol, tombstones=self.tombstones, allowed_bids=allowed_bids, top_k=8, namespaces=req_ns,
+                    symbol,
+                    tombstones=self.tombstones,
+                    allowed_bids=allowed_bids,
+                    top_k=8,
+                    namespaces=req_ns,
+                    line_start_fn=self.blocks.get_line_start,
                 ):
                     if bid_i not in seeds:
                         seeds.append(bid_i)

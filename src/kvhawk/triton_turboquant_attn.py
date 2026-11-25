@@ -1393,7 +1393,14 @@ def triton_speculative_grammar_decode(
 
     while len(gen) < max_new_tokens:
         rem = max_new_tokens - len(gen)
-        draft = grammar.draft_speculative_tokens(max_k=min(max_draft_k, max(0, rem - 1)), speculate_close=True)
+        try:
+            draft = grammar.draft_speculative_tokens(
+                max_k=min(max_draft_k, max(0, rem - 1)),
+                speculate_close=True,
+                rem_tokens=rem,
+            )
+        except TypeError:
+            draft = grammar.draft_speculative_tokens(max_k=min(max_draft_k, max(0, rem - 1)), speculate_close=True)
         if draft and draft[-1] in eos_ids:
             draft = draft[:-1]
         drafted_tot += len(draft)
@@ -1418,7 +1425,12 @@ def triton_speculative_grammar_decode(
         all_ok = True
         n_matched = 0
         for j, d_tok in enumerate(draft):
-            pred = int(torch.argmax(grammar.mask_logits_torch(lg_batch[j])).item())
+            rem_j = max_new_tokens - len(gen)
+            try:
+                masked_j = grammar.mask_logits_torch(lg_batch[j], rem_tokens=rem_j)
+            except TypeError:
+                masked_j = grammar.mask_logits_torch(lg_batch[j])
+            pred = int(torch.argmax(masked_j).item())
             gen.append(pred)
             grammar.advance_token(pred)
             if pred == d_tok:
@@ -1431,8 +1443,13 @@ def triton_speculative_grammar_decode(
                 all_ok = False
                 break
 
-        if all_ok and len(gen) < max_new_tokens:
-            bonus = int(torch.argmax(grammar.mask_logits_torch(lg_batch[len(draft)])).item())
+        if all_ok and len(gen) < max_new_tokens and not grammar.is_done():
+            rem_b = max_new_tokens - len(gen)
+            try:
+                masked_b = grammar.mask_logits_torch(lg_batch[len(draft)], rem_tokens=rem_b)
+            except TypeError:
+                masked_b = grammar.mask_logits_torch(lg_batch[len(draft)])
+            bonus = int(torch.argmax(masked_b).item())
             gen.append(bonus)
             grammar.advance_token(bonus)
 

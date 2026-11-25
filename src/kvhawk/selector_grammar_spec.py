@@ -314,6 +314,9 @@ class SelectorJSONGrammar:
 
         self.state = _DFAState()
         self.emitted_text = ""
+        self._close_tok_cache: dict[str, tuple[int, ...]] = {}
+        self._sorted_bids_by_len: tuple[str, ...] = tuple(sorted(self.bid_strs, key=lambda s: (len(s), s)))
+        self._sorted_paths_by_len: tuple[str, ...] = tuple(sorted(self.path_strs, key=lambda s: (len(s), s)))
 
     def reset(self) -> None:
         self.state = _DFAState()
@@ -335,6 +338,9 @@ class SelectorJSONGrammar:
         g._path_by_prefix = self._path_by_prefix
         g.state = self.state.clone()
         g.emitted_text = self.emitted_text
+        g._close_tok_cache = self._close_tok_cache
+        g._sorted_bids_by_len = self._sorted_bids_by_len
+        g._sorted_paths_by_len = self._sorted_paths_by_len
         return g
 
     # ---- Low-level character transition logic (pure function on `_DFAState`)
@@ -538,12 +544,91 @@ class SelectorJSONGrammar:
             return False
         return self.step_str(s)
 
-    def legal_token_ids(self) -> list[int]:
+    def _encode_cached(self, text: str) -> tuple[int, ...]:
+        if not text:
+            return ()
+        hit = self._close_tok_cache.get(text)
+        if hit is None:
+            hit = tuple(int(t) for t in self.vidx.canonical_encode(text))
+            self._close_tok_cache[text] = hit
+        return hit
+
+    def closing_suffix(self, st: _DFAState | None = None) -> str:
+        """Return the minimal valid JSON completion suffix from DFA state `st` to `_PH_DONE`."""
+        s = self.state if st is None else st
+        ph = s.phase
+        if ph == _PH_DONE:
+            return ""
+        if ph == _PH_CLOSE_BRACE:
+            return "}"
+        if ph in (_PH_DEP_OPEN, _PH_DEP_AFTER):
+            return "]}"
+        if ph == _PH_LIT_DEPS:
+            return _DEPS_LIT[s.lit_pos :] + "]}"
+        if ph == _PH_BID_AFTER:
+            return '],"deps":[]}'
+        if ph == _PH_BID:
+            if s.cur_buf == "" and len(s.used_bids) == 0 and self.allow_empty_bids:
+                return '],"deps":[]}'
+            if s.cur_buf in self.bid_set and s.cur_buf not in s.used_bids:
+                return '],"deps":[]}'
+            for b in self._sorted_bids_by_len:
+                if b not in s.used_bids and b.startswith(s.cur_buf):
+                    return b[len(s.cur_buf) :] + '],"deps":[]}'
+            return '],"deps":[]}'
+        if ph == _PH_DEP_DST:
+            if (
+                s.cur_buf in self.path_set
+                and s.cur_buf != s.cur_src
+                and (s.cur_src, s.cur_buf) not in s.used_deps
+            ):
+                return '"]}'
+            for dst in self._sorted_paths_by_len:
+                if dst != s.cur_src and (s.cur_src, dst) not in s.used_deps and dst.startswith(s.cur_buf):
+                    return dst[len(s.cur_buf) :] + '"]}'
+            return '"]}'
+        if ph == _PH_LIT_ARROW:
+            for dst in self._sorted_paths_by_len:
+                if dst != s.cur_src and (s.cur_src, dst) not in s.used_deps:
+                    return _ARROW_LIT[s.lit_pos :] + dst + '"]}'
+            return _ARROW_LIT[s.lit_pos :] + '"]}'
+        if ph == _PH_DEP_SRC:
+            if s.cur_buf in self.path_set and self._has_unused_dep_src(s.cur_buf, s.used_deps):
+                for dst in self._sorted_paths_by_len:
+                    if dst != s.cur_buf and (s.cur_buf, dst) not in s.used_deps:
+                        return "->" + dst + '"]}'
+            for src in self._sorted_paths_by_len:
+                if src.startswith(s.cur_buf) and self._has_unused_dep_src(src, s.used_deps):
+                    for dst in self._sorted_paths_by_len:
+                        if dst != src and (src, dst) not in s.used_deps:
+                            return src[len(s.cur_buf) :] + "->" + dst + '"]}'
+            return '->"]}'
+        if ph == _PH_DEP_NEXT_Q:
+            for src in self._sorted_paths_by_len:
+                if self._has_unused_dep_src(src, s.used_deps):
+                    for dst in self._sorted_paths_by_len:
+                        if dst != src and (src, dst) not in s.used_deps:
+                            return f'"{src}->{dst}"]}}'
+            return '"]}'
+        return "]}"
+
+    def min_tokens_to_close(self, st: _DFAState | None = None) -> int:
+        """Exact token count of the canonical minimal valid JSON closure from DFA state `st`."""
+        suf = self.closing_suffix(st)
+        if not suf:
+            return 0
+        return len(self._encode_cached(suf))
+
+    def legal_token_ids(self, rem_tokens: int | None = None) -> list[int]:
         """Exact set of ALL token IDs in the 262k vocab legal at the current DFA state.
 
         Walks the Character-DFA in lockstep with `VocabPrefixIndex` (`str_to_tids` + `valid_prefixes`),
         so EVERY legal multi-char BPE merge (`"],"`, `'":["'`, `'[]}'`, `'"]}'`, `'->'`, etc.) is included
         in ~10-50 microseconds!
+
+        When `rem_tokens` is provided (`max_new_tokens - generated_so_far`), enforces a deterministic
+        remaining-token reserve: only transitions whose resulting state can still reach `_PH_DONE` within
+        `rem_tokens - 1` tokens are kept, guaranteeing `valid_json == 100.0%` with zero truncations.
         """
         if self.state.phase == _PH_DONE:
             return sorted(self.vidx.eos_ids)
@@ -551,7 +636,11 @@ class SelectorJSONGrammar:
         str_to_tids = self.vidx.str_to_tids
         valid_prefixes = self.vidx.valid_prefixes
         max_len = self.vidx.max_tok_len
-        legal: set[int] = set()
+        rem = int(rem_tokens) if rem_tokens is not None else None
+        # Only pay per-candidate closure checks when remaining budget is within conservative closure horizon
+        check_budget = (rem is not None)
+        legal_all: set[int] = set()
+        legal_budget: set[int] = set()
 
         # Iterative DFS stack: (state, prefix_str)
         stack: list[tuple[_DFAState, str]] = [(self.state, "")]
@@ -563,25 +652,35 @@ class SelectorJSONGrammar:
                 nbuf = buf + ch
                 tids = str_to_tids.get(nbuf)
                 if tids is not None:
-                    legal.update(tids)
+                    legal_all.update(tids)
+                    if check_budget and rem is not None:
+                        if self.min_tokens_to_close(nst) <= rem - 1:
+                            legal_budget.update(tids)
                 if nbuf in valid_prefixes:
                     stack.append((nst, nbuf))
 
-        return sorted(legal)
+        if check_budget and rem is not None:
+            if legal_budget:
+                return sorted(legal_budget)
+            # Tight-budget fallback: force the canonical closing token so we strictly decrease distance to `_PH_DONE`
+            close_toks = self._encode_cached(self.closing_suffix(self.state))
+            if close_toks and close_toks[0] in legal_all:
+                return [close_toks[0]]
+        return sorted(legal_all)
 
-    def mask_logits_np(self, logits: np.ndarray) -> np.ndarray:
+    def mask_logits_np(self, logits: np.ndarray, rem_tokens: int | None = None) -> np.ndarray:
         """Return masked 1D float32 logits with all illegal tokens set to `-inf`."""
-        legal = self.legal_token_ids()
+        legal = self.legal_token_ids(rem_tokens=rem_tokens)
         out = np.full_like(logits, -np.inf, dtype=np.float32)
         if legal:
             idx = np.asarray(legal, dtype=np.int64)
             out[idx] = logits[idx]
         return out
 
-    def mask_logits_torch(self, logits):
+    def mask_logits_torch(self, logits, rem_tokens: int | None = None):
         """Return masked 1D torch tensor with all illegal tokens set to `-inf`."""
         import torch
-        legal = self.legal_token_ids()
+        legal = self.legal_token_ids(rem_tokens=rem_tokens)
         out = torch.full_like(logits, float("-inf"))
         if legal:
             idx = torch.tensor(legal, dtype=torch.long, device=logits.device)
@@ -601,21 +700,38 @@ class SelectorJSONGrammar:
             st = nst
         return "".join(chars), st
 
-    def draft_speculative_tokens(self, max_k: int = 8, speculate_close: bool = True) -> list[int]:
+    def draft_speculative_tokens(
+        self,
+        max_k: int = 8,
+        speculate_close: bool = True,
+        rem_tokens: int | None = None,
+    ) -> list[int]:
         """Draft up to `max_k` BPE-boundary-safe tokens for lossless batch verification.
 
         1. Follows deterministic forced runs (remaining unique bid digits, `],"deps":[`,
            unique candidate path suffix + `->` or `"`).
-        2. Avoids splitting Gemma-4 BPE merges across branch boundaries: when a forced run
+        2. When `rem_tokens` approaches `min_tokens_to_close()`, immediately drafts the exact
+           canonical closing suffix so termination finishes in ONE speculative verify pass.
+        3. Avoids splitting Gemma-4 BPE merges across branch boundaries: when a forced run
            ends at `_PH_DEP_OPEN` (`[`), `_PH_DEP_AFTER` (`"`), or `_PH_CLOSE_BRACE` (`]`),
-           appends the high-probability canonical closing tail (`]}` / `"]}`) BEFORE BPE-encoding
-           so the tokenizer emits Gemma-4's exact native merges (`'[]}'`, `'"]}'`, `'":'`).
-           Because every drafted token is verified against the true model logits, speculative
-           tails are 100% lossless—on a multi-dep branch, the model simply accepts the entire
-           forced prefix and outputs `'":["'` or `'","'` as the correction token in the same pass!
+           appends the high-probability canonical closing tail (`]}` / `"]}`) BEFORE BPE-encoding.
         """
-        if self.state.phase == _PH_DONE:
+        if self.state.phase == _PH_DONE or max_k <= 0:
             return []
+
+        if rem_tokens is not None and self.min_tokens_to_close(self.state) >= int(rem_tokens) - 1:
+            close_suf = self.closing_suffix(self.state)
+            if close_suf:
+                cand_ids = list(self._encode_cached(close_suf))
+                sim = self.copy()
+                out_c: list[int] = []
+                for tid in cand_ids[:max_k]:
+                    if sim.advance_token(tid):
+                        out_c.append(int(tid))
+                    else:
+                        break
+                if out_c:
+                    return out_c
 
         forced, end_st = self.forced_continuation(max_chars=max_k * 12)
         spec_str = forced
@@ -623,17 +739,12 @@ class SelectorJSONGrammar:
         if speculate_close:
             # Extend across high-probability canonical syntax closures so BPE encodes exact native merges!
             if end_st.phase == _PH_DEP_OPEN:
-                # Avoid encoding `deps":[` (which splits Gemma-4's `":` + `[]}` or `":["`!).
-                # Appending `]}` lets BPE emit `['deps', '":', '[]}']` (or `['[]}' ]` at `_PH_DEP_OPEN`).
                 spec_str = forced + "]}"
             elif end_st.phase == _PH_DEP_AFTER:
-                # After closing `"` of a dep path, append `]}` so BPE emits native `'"]}'`!
                 spec_str = forced + "]}"
             elif end_st.phase == _PH_CLOSE_BRACE:
                 spec_str = forced + "}"
             elif end_st.phase == _PH_BID_AFTER and not forced:
-                # After finishing a bid, speculating `],"deps":[]}` gives 4 free tokens on 1-bid/final-bid answers
-                # and costs zero extra passes if the model continues with `,`!
                 spec_str = '],"deps":[]}'
 
         if not spec_str:
@@ -700,6 +811,7 @@ def speculative_decode_grammar(
         draft = grammar.draft_speculative_tokens(
             max_k=min(max_draft_k, max(0, rem - 1)),
             speculate_close=speculate_close,
+            rem_tokens=rem,
         )
         if draft and draft[-1] in eos_ids:
             draft = draft[:-1]
@@ -713,7 +825,8 @@ def speculative_decode_grammar(
         all_accepted = True
 
         for j, d_tok in enumerate(draft):
-            masked = grammar.mask_logits_np(logits_batch[j])
+            rem_j = max_new_tokens - len(generated)
+            masked = grammar.mask_logits_np(logits_batch[j], rem_tokens=rem_j)
             pred = int(np.argmax(masked))
             generated.append(pred)
             step_emitted.append(pred)
@@ -722,15 +835,16 @@ def speculative_decode_grammar(
             if pred == d_tok:
                 n_draft_matched += 1
                 accepted_total += 1
-                if pred in eos_ids or len(generated) >= max_new_tokens:
+                if pred in eos_ids or grammar.is_done() or len(generated) >= max_new_tokens:
                     all_accepted = False
                     break
             else:
                 all_accepted = False
                 break
 
-        if all_accepted and len(generated) < max_new_tokens:
-            masked = grammar.mask_logits_np(logits_batch[len(draft)])
+        if all_accepted and len(generated) < max_new_tokens and not grammar.is_done():
+            rem_b = max_new_tokens - len(generated)
+            masked = grammar.mask_logits_np(logits_batch[len(draft)], rem_tokens=rem_b)
             bonus = int(np.argmax(masked))
             generated.append(bonus)
             step_emitted.append(bonus)
@@ -740,7 +854,7 @@ def speculative_decode_grammar(
         if on_commit_fn is not None:
             on_commit_fn(step_emitted, len(draft) - n_draft_matched)
 
-        if generated and generated[-1] in eos_ids:
+        if (generated and generated[-1] in eos_ids) or grammar.is_done():
             break
 
     return SpecDecodeResult(

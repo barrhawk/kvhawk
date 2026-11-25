@@ -310,6 +310,19 @@ class _CompactGraphShard:
             return tuple(int(x) for x in self.out_edges[s0:e0].tolist())
         return ()
 
+    def get_out_edges_with_types(self, bid: int) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        if not self.out_nodes.size or bid < self._min_bid or bid > self._max_bid:
+            return (), ()
+        idx = int(np.searchsorted(self.out_nodes, bid))
+        if idx < self.out_nodes.size and int(self.out_nodes[idx]) == bid:
+            s0 = int(self.out_offs[idx])
+            e0 = int(self.out_offs[idx + 1])
+            return (
+                tuple(int(x) for x in self.out_edges[s0:e0].tolist()),
+                tuple(int(x) for x in self.out_types[s0:e0].tolist()),
+            )
+        return (), ()
+
     def get_out_edge_type(self, u: int, v: int) -> int | None:
         if not self.out_nodes.size or u < self._min_bid or u > self._max_bid:
             return None
@@ -346,6 +359,69 @@ class _CompactGraphShard:
         if span is None:
             return []
         return [int(b) for b in self.nf_bids_flat[span[0] : span[1]].tolist()]
+
+    def filter_bids(
+        self,
+        *,
+        namespaces: set[str] | None = None,
+        path_predicate: Any = None,
+        ast_kinds: set[str] | None = None,
+        exclude_tests: bool = False,
+        tombstones: set[int] | None = None,
+    ) -> set[int]:
+        """Vectorized pre-scoring bid filter over CSR string pools + meta arrays (zero Python per-block globbing)."""
+        if namespaces is not None and self.namespace and self.namespace not in namespaces:
+            return set()
+        n_m = int(self.meta_bids.size)
+        if n_m == 0:
+            return set()
+        mask = np.ones((n_m,), dtype=bool)
+        if namespaces is not None and not self.namespace:
+            ok_ns_sids = np.fromiter(
+                (sid for sid, s in enumerate(self.strs) if (s or "default") in namespaces),
+                dtype=np.uint32,
+            )
+            if ok_ns_sids.size == 0:
+                return set()
+            mask &= np.isin(self.meta_ns_sids, ok_ns_sids)
+        if path_predicate is not None or exclude_tests:
+            uniq_rel_sids = np.unique(self.meta_rel_sids[mask]) if np.any(mask) else np.zeros((0,), dtype=np.uint32)
+            if uniq_rel_sids.size == 0:
+                return set()
+            ok_rel_sids: list[int] = []
+            for sid in uniq_rel_sids.tolist():
+                rp = self.strs[sid]
+                if path_predicate is not None and not path_predicate(rp):
+                    continue
+                if exclude_tests and _is_test_block(rp, ""):
+                    continue
+                ok_rel_sids.append(sid)
+            if not ok_rel_sids:
+                return set()
+            mask &= np.isin(self.meta_rel_sids, np.asarray(ok_rel_sids, dtype=np.uint32))
+        if ast_kinds is not None and np.any(mask):
+            ok_kind_sids = np.fromiter(
+                (sid for sid, s in enumerate(self.strs) if s.lower() in ast_kinds),
+                dtype=np.uint32,
+            )
+            if ok_kind_sids.size == 0:
+                return set()
+            mask &= np.isin(self.meta_kind_sids, ok_kind_sids)
+        if exclude_tests and np.any(mask):
+            uniq_sym_sids = np.unique(self.meta_sym_sids[mask])
+            bad_sym_sids = [
+                sid for sid in uniq_sym_sids.tolist()
+                if self.strs[sid].startswith(("test_", "Test"))
+            ]
+            if bad_sym_sids:
+                mask &= ~np.isin(self.meta_sym_sids, np.asarray(bad_sym_sids, dtype=np.uint32))
+        matched = self.meta_bids[mask]
+        if matched.size == 0:
+            return set()
+        out = {int(b) for b in matched.tolist()}
+        if tombstones:
+            out.difference_update(tombstones)
+        return out
 
     def ensure_suffix_index(self) -> None:
         if self._suffixes_built:
@@ -983,6 +1059,24 @@ class SymbolGraphIndex:
                     if out:
                         return out
         return ()
+
+    def get_out_edges_with_types(self, bid: int) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """Single-lookup `(out_edges, out_edge_type_codes)` across overlay, snap, and CSR shards."""
+        if bid in self.out_edges:
+            edges = self.out_edges[bid]
+            etypes = self.out_edge_types.get(bid)
+            if etypes is None or len(etypes) != len(edges):
+                etypes = (EDGE_CALLS,) * len(edges)
+            return edges, etypes
+        if self._snap is not None and 0 <= bid < self._snap.n_records:
+            edges = self._snap.get_edge_ids(bid)
+            return edges, (EDGE_CALLS,) * len(edges)
+        for sh in self._csr_shards.values():
+            if sh.contains_bid_range(bid):
+                edges, etypes = sh.get_out_edges_with_types(bid)
+                if edges:
+                    return edges, etypes
+        return (), ()
 
     def get_edge_type(self, u: int, v: int) -> str:
         """Return typed edge label (`calls`, `imports`, `inherits`, `tests`) for directed edge u -> v."""
@@ -1815,13 +1909,20 @@ class SymbolGraphIndex:
         allowed_bids: set[int] | None = None,
         top_k: int = 16,
         namespaces: set[str] | None = None,
+        line_start_fn: Any = None,
     ) -> list[tuple[int, float, str]]:
-        """Find block IDs defining exact or matching symbols for query tokens."""
+        """Find block IDs defining exact or matching symbols for query tokens.
+
+        Breaks same-file/same-symbol ties strictly toward the earliest definition-header
+        block (`min line_start`, then `min bid`) so split continuation chunks never
+        hijack exact-symbol lookup or `kvhawk_read` verbatim signature coverage.
+        """
         self._ensure_loaded()
         q = str(query).strip()
         if not q or (not self.symbol_to_bids and not self._csr_shards):
             return []
-        candidates: list[tuple[float, int, str]] = []
+        # (weight, is_header_decl, line_start, bid, sym)
+        candidates: list[tuple[float, int, int, int, str]] = []
         seen_bids: set[int] = set()
         active_shards = [
             sh for sh in self._csr_shards.values()
@@ -1829,14 +1930,34 @@ class SymbolGraphIndex:
         ]
         is_single_sym = (" " not in q and "\t" not in q and "\n" not in q and len(q) <= 80)
 
+        def _line_start_of(bid: int) -> int:
+            if line_start_fn is not None:
+                ls = line_start_fn(bid)
+                if ls is not None:
+                    return int(ls)
+            if self._snap is not None and 0 <= bid < self._snap.n_records:
+                ls = self._snap.get_line_start(bid)
+                if ls is not None:
+                    return int(ls)
+            return int(bid)
+
+        def _is_header_forward_decl(rel_p: str, kind_v: str) -> int:
+            if not rel_p:
+                return 0
+            low_p = rel_p.lower()
+            is_hdr = low_p.endswith((".h", ".hpp", ".hh", ".hxx", ".pyi"))
+            if is_hdr and kind_v in ("declaration", "preproc_declaration", "function_declarator", ""):
+                return 1
+            return 0
+
         def _score_key(sym: str, weight: float):
+            raw_hits: list[int] = []
             for bid in self.symbol_to_bids.get(sym, ()):
                 if bid in seen_bids or bid in tombstones:
                     continue
                 if allowed_bids is not None and bid not in allowed_bids:
                     continue
-                seen_bids.add(bid)
-                candidates.append((weight, bid, sym))
+                raw_hits.append(int(bid))
             for sh in active_shards:
                 span = sh.sym_map.get(sym)
                 if span is None:
@@ -1847,8 +1968,34 @@ class SymbolGraphIndex:
                         continue
                     if allowed_bids is not None and bid not in allowed_bids:
                         continue
-                    seen_bids.add(bid)
-                    candidates.append((weight, bid, sym))
+                    raw_hits.append(bid)
+            if not raw_hits:
+                return
+
+            # Group matches by (namespace, rel_path) so split continuation chunks of the same
+            # function/class in the same file never tie with the earliest definition-header block.
+            by_file: dict[tuple[str, str], list[tuple[int, int, int]]] = {}
+            for bid in raw_hits:
+                if bid in seen_bids:
+                    continue
+                seen_bids.add(bid)
+                meta = self.get_bid_meta(bid)
+                rel_p = meta[0] if meta is not None else ""
+                ns_p = meta[1] if meta is not None else ""
+                kind_v = meta[4] if meta is not None else ""
+                ls_v = _line_start_of(bid)
+                hdr_flag = _is_header_forward_decl(rel_p, kind_v)
+                by_file.setdefault((ns_p, rel_p), []).append((ls_v, bid, hdr_flag))
+
+            for (_ns_k, _rel_k), group in by_file.items():
+                group.sort(key=lambda x: (x[0], x[1]))
+                for g_idx, (ls_v, bid, hdr_flag) in enumerate(group):
+                    if g_idx == 0 or weight < 8.0:
+                        eff_w = weight
+                    else:
+                        # Demote same-file continuation chunks strictly below strong_sym threshold (8.5)
+                        eff_w = min(weight - 3.5, 6.0)
+                    candidates.append((eff_w, hdr_flag, ls_v, bid, sym))
 
         def _lower_keys(low_q: str) -> list[str]:
             out_k: list[str] = list(self.symbol_lower_to_keys.get(low_q, ()))
@@ -1865,9 +2012,9 @@ class SymbolGraphIndex:
             if exact_k != q:
                 _score_key(exact_k, 8.5)
         # 2.5) Container enclosing_scope fallback (only for single-identifier queries, never NL sentences!)
-        if is_single_sym and not any(sc >= 8.0 for sc, _, _ in candidates) and len(q) >= 3:
+        if is_single_sym and not any(sc >= 8.0 for sc, _, _, _, _ in candidates) and len(q) >= 3:
             ql = q.lower()
-            scope_best: dict[tuple[str, str], tuple[float, int, int, str]] = {}
+            scope_best: dict[tuple[str, str], tuple[float, int, int, int, str]] = {}
             for bid_m, (rel_m, ns_m, sym_m, sc_m, _kd_m) in self.bid_to_meta.items():
                 if not sc_m or bid_m in seen_bids or bid_m in tombstones:
                     continue
@@ -1881,10 +2028,11 @@ class SymbolGraphIndex:
                 else:
                     continue
                 is_init = 0 if sym_m == "__init__" else 1
-                cand_tup = (w, is_init, bid_m, sc_m)
+                ls_m = _line_start_of(bid_m)
+                cand_tup = (w, is_init, ls_m, bid_m, sc_m)
                 k_file = (ns_m, rel_m)
                 prev = scope_best.get(k_file)
-                if prev is None or (-cand_tup[0], cand_tup[1], cand_tup[2]) < (-prev[0], prev[1], prev[2]):
+                if prev is None or (-cand_tup[0], cand_tup[1], cand_tup[2], cand_tup[3]) < (-prev[0], prev[1], prev[2], prev[3]):
                     scope_best[k_file] = cand_tup
             for sh in active_shards:
                 # Fast string-pool filter before scanning meta_scope_sids!
@@ -1913,15 +2061,16 @@ class SymbolGraphIndex:
                         ns_m = sh.namespace if sh.namespace else (sh.strs[int(sh.meta_ns_sids[idx_i])] or "default")
                         sym_m = sh.strs[int(sh.meta_sym_sids[idx_i])]
                         is_init = 0 if sym_m == "__init__" else 1
-                        cand_tup = (w, is_init, bid_m, sc_m)
+                        ls_m = _line_start_of(bid_m)
+                        cand_tup = (w, is_init, ls_m, bid_m, sc_m)
                         k_file = (ns_m, rel_m)
                         prev = scope_best.get(k_file)
-                        if prev is None or (-cand_tup[0], cand_tup[1], cand_tup[2]) < (-prev[0], prev[1], prev[2]):
+                        if prev is None or (-cand_tup[0], cand_tup[1], cand_tup[2], cand_tup[3]) < (-prev[0], prev[1], prev[2], prev[3]):
                             scope_best[k_file] = cand_tup
-            for w, _is_init, bid_m, sc_m in scope_best.values():
+            for w, _is_init, ls_m, bid_m, sc_m in scope_best.values():
                 if bid_m not in seen_bids:
                     seen_bids.add(bid_m)
-                    candidates.append((w, bid_m, sc_m))
+                    candidates.append((w, 0, ls_m, bid_m, sc_m))
         # 3) Qualified/identifier tokens inside natural-language query or scope::sym
         parts = [p for p in q.replace("::", " ").replace(".", " ").split() if len(p) >= 3]
         for tok_s in parts:
@@ -1944,8 +2093,8 @@ class SymbolGraphIndex:
                         for k in keys:
                             _score_key(k, w)
 
-        candidates.sort(key=lambda x: (-x[0], x[1]))
-        return [(bid, sc, sym) for sc, bid, sym in candidates[: max(1, int(top_k))]]
+        candidates.sort(key=lambda x: (-x[0], x[1], x[2], x[3]))
+        return [(bid, sc, sym) for sc, _hdr, _ls, bid, sym in candidates[: max(1, int(top_k))]]
 
     def neighbors(
         self,

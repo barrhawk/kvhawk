@@ -417,41 +417,34 @@ class IvfInt8Index:
         allowed_bids: set[int] | None,
         sims_parts: list[np.ndarray],
         bids_parts: list[np.ndarray],
-    ) -> None:
+    ) -> int:
         n = int(i8_mat.shape[0])
         if n == 0:
-            return
-        sims = (i8_mat.astype(np.float32) @ q) * sc_arr.astype(np.float32)
+            return 0
         del_b = self._deleted_bids
         if not del_b and not tomb and allowed_bids is None:
+            sims = (i8_mat.astype(np.float32) @ q) * sc_arr.astype(np.float32)
             sims_parts.append(sims)
             bids_parts.append(bids_arr)
-            return
-        # Fast filter path: only inspect rows when filters exist
-        keep = np.ones((n,), dtype=bool)
-        if del_b or tomb:
-            b_list = bids_arr.tolist()
-            if del_b and tomb:
-                for i, ib in enumerate(b_list):
-                    if ib in del_b or ib in tomb:
-                        keep[i] = False
-            elif del_b:
-                for i, ib in enumerate(b_list):
-                    if ib in del_b:
-                        keep[i] = False
-            else:
-                assert tomb is not None
-                for i, ib in enumerate(b_list):
-                    if ib in tomb:
-                        keep[i] = False
-        if allowed_bids is not None:
-            b_list = bids_arr.tolist()
-            for i, ib in enumerate(b_list):
-                if keep[i] and ib not in allowed_bids:
-                    keep[i] = False
-        if np.any(keep):
-            sims_parts.append(sims[keep])
-            bids_parts.append(bids_arr[keep])
+            return n
+        # Pre-scoring candidate masking: filter row indices BEFORE int8->fp32 dequant + dot product!
+        b_list = bids_arr.tolist()
+        keep_idx: list[int] = []
+        for i, ib in enumerate(b_list):
+            if del_b and ib in del_b:
+                continue
+            if tomb and ib in tomb:
+                continue
+            if allowed_bids is not None and ib not in allowed_bids:
+                continue
+            keep_idx.append(i)
+        if not keep_idx:
+            return 0
+        idx_arr = np.asarray(keep_idx, dtype=np.int64)
+        sims = (i8_mat[idx_arr].astype(np.float32) @ q) * sc_arr[idx_arr].astype(np.float32)
+        sims_parts.append(sims)
+        bids_parts.append(bids_arr[idx_arr])
+        return len(keep_idx)
 
     def search(
         self,
@@ -480,26 +473,65 @@ class IvfInt8Index:
 
         if self._n_base > 0:
             if self._use_ivf and self.nlist > 0:
-                c_scores = self.centroids @ q
-                kp = min(self.nprobe, self.nlist)
-                if kp < self.nlist:
-                    probe_cids = np.argpartition(-c_scores, kp - 1)[:kp]
-                else:
-                    probe_cids = np.arange(self.nlist, dtype=np.int32)
-                for cid in probe_cids.tolist():
-                    s = int(self.offsets[cid])
-                    e = int(self.offsets[cid + 1])
-                    if e > s:
+                if allowed_bids is not None and len(allowed_bids) <= 4096:
+                    # Selective pre-scoring mask: score ONLY the allowed rows directly (zero IVF cluster starvation!)
+                    allow_arr = np.fromiter(allowed_bids, dtype=np.int64, count=len(allowed_bids))
+                    hit_rows = np.flatnonzero(np.isin(self.base_bids, allow_arr))
+                    if hit_rows.size > 0:
                         self._score_slice_arrays(
                             q,
-                            self.base_i8[s:e],
-                            self.base_sc[s:e],
-                            self.base_bids[s:e],
+                            self.base_i8[hit_rows],
+                            self.base_sc[hit_rows],
+                            self.base_bids[hit_rows],
                             tombstones,
-                            allowed_bids,
+                            None,
                             sims_parts,
                             bids_parts,
                         )
+                elif allowed_bids is not None:
+                    # Broad filter: probe centroids in score order and expand past nprobe until >= k allowed hits found
+                    c_scores = self.centroids @ q
+                    ordered_cids = np.argsort(-c_scores)
+                    kp = min(self.nprobe, self.nlist)
+                    found_n = 0
+                    for idx_c, cid in enumerate(ordered_cids.tolist()):
+                        if idx_c >= kp and found_n >= k:
+                            break
+                        s = int(self.offsets[cid])
+                        e = int(self.offsets[cid + 1])
+                        if e > s:
+                            found_n += self._score_slice_arrays(
+                                q,
+                                self.base_i8[s:e],
+                                self.base_sc[s:e],
+                                self.base_bids[s:e],
+                                tombstones,
+                                allowed_bids,
+                                sims_parts,
+                                bids_parts,
+                            )
+                else:
+                    c_scores = self.centroids @ q
+                    eff_nprobe = max(self.nprobe, min(20, max(14, self.nlist // 15))) if self.nlist >= 64 else self.nprobe
+                    kp = min(eff_nprobe, self.nlist)
+                    if kp < self.nlist:
+                        probe_cids = np.argpartition(-c_scores, kp - 1)[:kp]
+                    else:
+                        probe_cids = np.arange(self.nlist, dtype=np.int32)
+                    for cid in probe_cids.tolist():
+                        s = int(self.offsets[cid])
+                        e = int(self.offsets[cid + 1])
+                        if e > s:
+                            self._score_slice_arrays(
+                                q,
+                                self.base_i8[s:e],
+                                self.base_sc[s:e],
+                                self.base_bids[s:e],
+                                tombstones,
+                                None,
+                                sims_parts,
+                                bids_parts,
+                            )
             else:
                 chunk = 4096
                 for s0 in range(0, self._n_base, chunk):

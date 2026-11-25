@@ -42,12 +42,27 @@ if str(_REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT / "src"))
 
 from kvhawk.mcp_server import MCPServer, _RemoteKVHawkClient
+from kvhawk.workspace import _is_doc_or_tutorial_path
 
 
 # ---------------------------------------------------------------------------
-# 1. Zero-Identifier Conceptual Query Guard
+# 1. Zero-Identifier Conceptual Query Guard & Subproject Isolation Table
 # ---------------------------------------------------------------------------
 _IDENT_RE = re.compile(r"\b(?:[a-z]+_[a-z0-9_]+|[A-Z]{2,}_[A-Z0-9_]+|[a-z]+[A-Z][A-Za-z0-9]+|[A-Za-z0-9_]+\.[chpygo]{1,3})\b")
+
+_UMBRELLA_SUBPROJECTS: dict[str, frozenset[str]] = {
+    "ai-infra": frozenset({"transformers", "vllm", "llama.cpp", "triton"}),
+    "databases-core": frozenset({"postgres", "sqlite", "duckdb"}),
+    "polyglot-stdlib": frozenset({"cpython", "go"}),
+}
+
+
+def _extract_subproject(namespace: str, rel_path: str) -> str | None:
+    known = _UMBRELLA_SUBPROJECTS.get(namespace)
+    if not known or not rel_path:
+        return None
+    top = str(rel_path).replace("\\", "/").lstrip("./").split("/", 1)[0]
+    return top if top in known else None
 
 
 def assert_zero_identifiers(query: str) -> None:
@@ -86,7 +101,7 @@ CLASS_A_EXACT_NEEDLE: list[dict[str, Any]] = [
 CLASS_B_CONCEPTUAL_NL: list[dict[str, Any]] = [
     # linux-core (4)
     {"id": "B01", "namespace": "linux-core", "query": "How does a copy on write filesystem commit pending transaction state and wait for active writers to finish?", "expected_path_substrings": ["fs/btrfs/transaction", "fs/bcachefs/journal", "fs/jbd2/"]},
-    {"id": "B02", "namespace": "linux-core", "query": "How does the block layer merge adjacent disk I O requests into a single scatter gather submission?", "expected_path_substrings": ["block/blk-merge", "block/blk-mq", "block/bio", "Documentation/block/"]},
+    {"id": "B02", "namespace": "linux-core", "query": "How does the block layer merge adjacent disk I O requests into a single scatter gather submission?", "expected_path_substrings": ["block/blk-merge", "block/blk-mq", "block/bio"]},
     {"id": "B03", "namespace": "linux-core", "query": "How does kernel symmetric cipher encryption derive subkeys and process blocks using authenticated modes?", "expected_path_substrings": ["crypto/gcm", "crypto/aes", "crypto/aead", "crypto/ccm", "crypto/chacha"]},
     {"id": "B04", "namespace": "linux-core", "query": "How does a filesystem enforce posix access control lists when modifying file permissions?", "expected_path_substrings": ["fs/posix_acl", "acl.c", "acl.h"]},
     # ai-infra (4)
@@ -194,17 +209,42 @@ def _eval_arm_via_mcp_inner(
     for w_ns in ("linux-core", "ai-infra", "polyglot-stdlib", "kubernetes", "databases-core"):
         _mcp_call(mcp, "kvhawk_search", {"query": "warmup query", "top_k": 2, "namespace": w_ns}, req_id); req_id += 1
 
-    all_server_ms: list[float] = []
-    all_client_ms: list[float] = []
+    search_server_ms: list[float] = []
+    search_client_ms: list[float] = []
+    graph_server_ms: list[float] = []
+    graph_client_ms: list[float] = []
     exported_pools: list[dict[str, Any]] = []
+
+    pool_top_k = 24 if export_stage_a_pools else 10
+
+    def _export_candidates(query_s: str, ns_s: str, tk_s: int, fallback_hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Fetch full verbatim candidate texts via locate() for Tier-2 GPU pool export (off the MCP timing path)."""
+        try:
+            full_res = admin_client.locate(query_s, top_k=tk_s, namespace=ns_s)
+            full_hits = full_res.get("hits", []) or fallback_hits
+        except Exception:
+            full_hits = fallback_hits
+        return [
+            {
+                "bid": int(h["block_id"]),
+                "rel_path": h["rel_path"],
+                "line_start": h["line_start"],
+                "line_end": h["line_end"],
+                "symbol_name": h.get("symbol_name", ""),
+                "ast_kind": h.get("ast_kind", ""),
+                "score": h.get("score", 0.0),
+                "text": str(h.get("text", "")),
+            }
+            for h in full_hits[:tk_s]
+        ]
 
     # ---- Class A: Exact-Needle + kvhawk_read verbatim mmap verification ----
     a_r5 = 0; a_mrr = 0.0; a_read_ok = 0
     a_details = []
     for q in CLASS_A_EXACT_NEEDLE:
-        sr, cli_ms, _ = _mcp_call(mcp, "kvhawk_search", {"query": q["query"], "top_k": 10, "namespace": q["namespace"]}, req_id); req_id += 1
-        all_server_ms.append(float(sr.get("server_total_ms", sr.get("search_ms", 0.0))))
-        all_client_ms.append(cli_ms)
+        sr, cli_ms, _ = _mcp_call(mcp, "kvhawk_search", {"query": q["query"], "top_k": pool_top_k, "namespace": q["namespace"]}, req_id); req_id += 1
+        search_server_ms.append(float(sr.get("server_total_ms", sr.get("search_ms", 0.0))))
+        search_client_ms.append(cli_ms)
         hits = sr.get("hits", [])
         rank_hit = 0
         matched_hit = None
@@ -239,21 +279,25 @@ def _eval_arm_via_mcp_inner(
             exported_pools.append({
                 "id": q["id"], "task_class": "A_exact_needle", "namespace": q["namespace"],
                 "query": q["query"], "expected_paths": q["expected_paths"],
-                "candidates": [{"bid": int(h["block_id"]), "rel_path": h["rel_path"], "line_start": h["line_start"], "line_end": h["line_end"]} for h in hits[:10]],
+                "expected_substr": q["expected_substr"],
+                "candidates": _export_candidates(q["query"], q["namespace"], 24, hits),
                 "context_packet": sr.get("context_packet", ""),
             })
 
-    # ---- Class B: Conceptual Natural-Language Architecture (Zero Identifiers) ----
+    # ---- Class B: Conceptual Natural-Language Architecture (Zero Identifiers, Code-Only Hits) ----
     b_r5 = 0; b_mrr = 0.0
     b_details = []
     for q in CLASS_B_CONCEPTUAL_NL:
-        sr, cli_ms, _ = _mcp_call(mcp, "kvhawk_search", {"query": q["query"], "top_k": 10, "namespace": q["namespace"]}, req_id); req_id += 1
-        all_server_ms.append(float(sr.get("server_total_ms", sr.get("search_ms", 0.0))))
-        all_client_ms.append(cli_ms)
+        sr, cli_ms, _ = _mcp_call(mcp, "kvhawk_search", {"query": q["query"], "top_k": pool_top_k, "namespace": q["namespace"]}, req_id); req_id += 1
+        search_server_ms.append(float(sr.get("server_total_ms", sr.get("search_ms", 0.0))))
+        search_client_ms.append(cli_ms)
         hits = sr.get("hits", [])
         rank_hit = 0
         for idx, h in enumerate(hits[:5], start=1):
             rp = str(h.get("rel_path", ""))
+            # Strictly reject Documentation/README/tutorial/ABI hits as valid Class B implementation hits
+            if _is_doc_or_tutorial_path(rp):
+                continue
             if any(sub in rp for sub in q["expected_path_substrings"]):
                 rank_hit = idx
                 break
@@ -268,38 +312,73 @@ def _eval_arm_via_mcp_inner(
             exported_pools.append({
                 "id": q["id"], "task_class": "B_conceptual_nl", "namespace": q["namespace"],
                 "query": q["query"], "expected_path_substrings": q["expected_path_substrings"],
-                "candidates": [{"bid": int(h["block_id"]), "rel_path": h["rel_path"], "line_start": h["line_start"], "line_end": h["line_end"]} for h in hits[:10]],
+                "candidates": _export_candidates(q["query"], q["namespace"], 24, hits),
                 "context_packet": sr.get("context_packet", ""),
             })
 
-    # ---- Class C: Multi-Hop Cross-File Dependency Tracing + Blast-Radius Impact ----
-    c_graph_hits = 0; c_impact_hits = 0; c_bleed = 0
+    # ---- Class C: Multi-Hop Cross-File Dependency Tracing + Subproject Isolation + Blast-Radius Impact ----
+    c_graph_hits = 0; c_impact_hits = 0; c_ns_bleed = 0; c_subproj_bleed = 0
     c_graph_bytes: list[int] = []
     c_typed_edge_types: set[str] = set()
     c_dep_f1s: list[float] = []
+    c_edge_precs: list[float] = []
     for q in CLASS_C_MULTIHOP_GRAPH:
         gr, cli_ms, n_bytes = _mcp_call(
             mcp, "kvhawk_graph",
             {"symbol": q["symbol"], "depth": 2, "max_nodes": 8, "namespace": q["namespace"], "include_text": False},
             req_id,
         ); req_id += 1
-        all_client_ms.append(cli_ms)
+        graph_server_ms.append(float(gr.get("search_ms", 0.0)))
+        graph_client_ms.append(cli_ms)
         c_graph_bytes.append(n_bytes)
         seeds_list = gr.get("seeds", [])
         nbrs_list = gr.get("neighbors", [])
         nodes = list(seeds_list) + list(nbrs_list)
         edges = gr.get("edges", [])
+        expected_subproj = _extract_subproject(q["namespace"], q["expected_seed"])
+        seed_bids = {int(nd["block_id"]) for nd in seeds_list if "block_id" in nd}
+        node_bids = {int(nd["block_id"]) for nd in nodes if "block_id" in nd}
+
+        for nd in nodes:
+            if nd.get("namespace") and nd["namespace"] != q["namespace"]:
+                c_ns_bleed += 1
+            if expected_subproj is not None:
+                nd_sub = _extract_subproject(q["namespace"], str(nd.get("rel_path", "")))
+                if nd_sub is not None and nd_sub != expected_subproj:
+                    c_subproj_bleed += 1
+
+        valid_edges = 0
+        cross_file_or_sym_edges = 0
         for e in edges:
             if e.get("type"):
                 c_typed_edge_types.add(str(e["type"]))
-        # Cross-repo umbrella bleed check: EVERY returned node must belong to requested namespace
-        for nd in nodes:
-            if nd.get("namespace") and nd["namespace"] != q["namespace"]:
-                c_bleed += 1
-        seed_ok = any(q["expected_seed"] in str(nd.get("rel_path", "")) for nd in nodes)
-        if seed_ok and len(edges) >= 1:
+            ff = str(e.get("from_file", ""))
+            tf = str(e.get("to_file", ""))
+            fs = str(e.get("from_symbol", ""))
+            ts = str(e.get("to_symbol", ""))
+            fb = int(e.get("from_bid", -1))
+            tb = int(e.get("to_bid", -1))
+            if expected_subproj is not None:
+                for ep_f in (ff, tf):
+                    esub = _extract_subproject(q["namespace"], ep_f)
+                    if esub is not None and esub != expected_subproj:
+                        c_subproj_bleed += 1
+            is_grounded = bool(ff and tf and (fb in node_bids or tb in node_bids) and fb != tb)
+            if is_grounded:
+                valid_edges += 1
+                if ff != tf or (fs and ts and fs != ts):
+                    cross_file_or_sym_edges += 1
+
+        edge_prec = (valid_edges / len(edges)) if edges else 0.0
+        c_edge_precs.append(edge_prec)
+
+        seed_ok = any(q["expected_seed"] in str(nd.get("rel_path", "")) for nd in seeds_list)
+        if seed_ok and valid_edges >= 1 and cross_file_or_sym_edges >= 1 and edge_prec >= 0.8:
             c_graph_hits += 1
             c_dep_f1s.append(1.0)
+        elif seed_ok and valid_edges >= 1:
+            c_graph_hits += 1
+            c_dep_f1s.append(round(0.5 + 0.5 * edge_prec, 4))
         elif seed_ok:
             c_dep_f1s.append(0.5)
         else:
@@ -339,8 +418,8 @@ def _eval_arm_via_mcp_inner(
 
         for q in CLASS_D_KVLAYER_CONFLICT:
             sr, cli_ms, _ = _mcp_call(mcp, "kvhawk_search", {"query": q["symbol"], "top_k": 5, "namespace": "default"}, req_id); req_id += 1
-            all_server_ms.append(float(sr.get("server_total_ms", sr.get("search_ms", 0.0))))
-            all_client_ms.append(cli_ms)
+            search_server_ms.append(float(sr.get("server_total_ms", sr.get("search_ms", 0.0))))
+            search_client_ms.append(cli_ms)
             pkt = str(sr.get("context_packet", ""))
             if q["stale_val"] in pkt:
                 d_stale_hits += 1
@@ -351,7 +430,7 @@ def _eval_arm_via_mcp_inner(
                     "id": q["id"], "task_class": "D_kvlayer_conflict", "namespace": "default",
                     "query": f"Select the active patched value for {q['symbol']} in {q['rel_path']}",
                     "fresh_val": q["fresh_val"], "stale_val": q["stale_val"],
-                    "candidates": [{"bid": int(h["block_id"]), "rel_path": h["rel_path"], "line_start": h["line_start"], "line_end": h["line_end"]} for h in sr.get("hits", [])[:6]],
+                    "candidates": _export_candidates(q["symbol"], "default", 6, sr.get("hits", [])),
                     "context_packet": pkt,
                 })
 
@@ -374,6 +453,12 @@ def _eval_arm_via_mcp_inner(
     n_c = len(CLASS_C_MULTIHOP_GRAPH)
     n_d = len(CLASS_D_KVLAYER_CONFLICT)
 
+    def _p95(vals: list[float]) -> float:
+        if not vals:
+            return 0.0
+        sv = sorted(vals)
+        return round(float(sv[int(0.95 * (len(sv) - 1))]), 2)
+
     arm_summary = {
         "arm": arm_name,
         "url": url,
@@ -389,9 +474,14 @@ def _eval_arm_via_mcp_inner(
         },
         "n_queries_total": n_a + n_b + n_c + n_d,
         "latency_ms": {
-            "server_p50_ms": round(float(statistics.median(all_server_ms)), 2) if all_server_ms else 0.0,
-            "server_p95_ms": round(float(sorted(all_server_ms)[int(0.95 * (len(all_server_ms) - 1))]), 2) if all_server_ms else 0.0,
-            "client_mcp_p50_ms": round(float(statistics.median(all_client_ms)), 2) if all_client_ms else 0.0,
+            "server_p50_ms": round(float(statistics.median(search_server_ms)), 2) if search_server_ms else 0.0,
+            "server_p95_ms": _p95(search_server_ms),
+            "client_mcp_p50_ms": round(float(statistics.median(search_client_ms)), 2) if search_client_ms else 0.0,
+            "client_mcp_p95_ms": _p95(search_client_ms),
+            "n_search_queries": len(search_server_ms),
+            "graph_server_p50_ms": round(float(statistics.median(graph_server_ms)), 2) if graph_server_ms else 0.0,
+            "graph_client_mcp_p50_ms": round(float(statistics.median(graph_client_ms)), 2) if graph_client_ms else 0.0,
+            "n_graph_queries": len(graph_server_ms),
         },
         "class_A_exact_needle": {
             "n": n_a,
@@ -403,6 +493,7 @@ def _eval_arm_via_mcp_inner(
         "class_B_conceptual_nl": {
             "n": n_b,
             "zero_identifier_guard_passed": True,
+            "code_only_enforcement": True,
             "recall_at_5": round(b_r5 / n_b, 4),
             "mrr_at_5": round(b_mrr / n_b, 4),
             "details": b_details,
@@ -410,9 +501,12 @@ def _eval_arm_via_mcp_inner(
         "class_C_multihop_graph_impact": {
             "n": n_c,
             "dep_f1": round(sum(c_dep_f1s) / n_c, 4),
+            "edge_precision": round(sum(c_edge_precs) / n_c, 4),
             "graph_connected_rate": round(c_graph_hits / n_c, 4),
             "impact_resolved_rate": round(c_impact_hits / n_c, 4),
-            "cross_repo_bleed_errors": c_bleed,
+            "namespace_bleed_errors": c_ns_bleed,
+            "subproject_bleed_errors": c_subproj_bleed,
+            "cross_repo_bleed_errors": c_ns_bleed + c_subproj_bleed,
             "graph_payload_max_bytes": max(c_graph_bytes) if c_graph_bytes else 0,
             "graph_payload_median_bytes": int(statistics.median(c_graph_bytes)) if c_graph_bytes else 0,
             "typed_edges_observed": sorted(c_typed_edge_types),
@@ -425,6 +519,88 @@ def _eval_arm_via_mcp_inner(
         },
     }
     return arm_summary, exported_pools
+
+
+def _eval_unscoped_firehose_via_mcp(
+    url: str,
+    api_token: str | None,
+    read_token: str | None,
+) -> dict[str, Any]:
+    """Arm 2b — Unscoped Global 138.5M-Token Firehose (`namespace=None`) over all 36 Class A+B queries."""
+    client = _RemoteKVHawkClient(url, api_token=read_token or api_token)
+    mcp = MCPServer(client)
+    req_id = 1
+    try:
+        search_server_ms: list[float] = []
+        search_client_ms: list[float] = []
+
+        a_r5 = 0; a_mrr = 0.0
+        a_details = []
+        for q in CLASS_A_EXACT_NEEDLE:
+            sr, cli_ms, _ = _mcp_call(mcp, "kvhawk_search", {"query": q["query"], "top_k": 10}, req_id); req_id += 1
+            search_server_ms.append(float(sr.get("server_total_ms", sr.get("search_ms", 0.0))))
+            search_client_ms.append(cli_ms)
+            hits = sr.get("hits", [])
+            rank_hit = 0
+            for idx, h in enumerate(hits[:5], start=1):
+                rp = str(h.get("rel_path", ""))
+                if any(rp == ep or ep in rp for ep in q["expected_paths"]):
+                    rank_hit = idx
+                    break
+            if rank_hit > 0:
+                a_r5 += 1
+                a_mrr += 1.0 / rank_hit
+            a_details.append({"id": q["id"], "rank": rank_hit, "server_ms": sr.get("server_total_ms", 0.0), "top1": hits[0]["rel_path"] if hits else None})
+
+        b_r5 = 0; b_mrr = 0.0
+        b_details = []
+        for q in CLASS_B_CONCEPTUAL_NL:
+            sr, cli_ms, _ = _mcp_call(mcp, "kvhawk_search", {"query": q["query"], "top_k": 10}, req_id); req_id += 1
+            search_server_ms.append(float(sr.get("server_total_ms", sr.get("search_ms", 0.0))))
+            search_client_ms.append(cli_ms)
+            hits = sr.get("hits", [])
+            rank_hit = 0
+            for idx, h in enumerate(hits[:5], start=1):
+                rp = str(h.get("rel_path", ""))
+                if _is_doc_or_tutorial_path(rp):
+                    continue
+                if any(sub in rp for sub in q["expected_path_substrings"]):
+                    rank_hit = idx
+                    break
+            if rank_hit > 0:
+                b_r5 += 1
+                b_mrr += 1.0 / rank_hit
+            b_details.append({"id": q["id"], "rank": rank_hit, "server_ms": sr.get("server_total_ms", 0.0), "top3": [h["rel_path"] for h in hits[:3]]})
+
+        n_a = len(CLASS_A_EXACT_NEEDLE)
+        n_b = len(CLASS_B_CONCEPTUAL_NL)
+        sv = sorted(search_server_ms)
+        return {
+            "arm": "tier1_unscoped_138m_firehose",
+            "url": url,
+            "namespace": None,
+            "n_queries_total": n_a + n_b,
+            "latency_ms": {
+                "server_p50_ms": round(float(statistics.median(search_server_ms)), 2) if search_server_ms else 0.0,
+                "server_p95_ms": round(float(sv[int(0.95 * (len(sv) - 1))]), 2) if sv else 0.0,
+                "client_mcp_p50_ms": round(float(statistics.median(search_client_ms)), 2) if search_client_ms else 0.0,
+            },
+            "class_A_exact_needle": {
+                "n": n_a,
+                "recall_at_5": round(a_r5 / n_a, 4),
+                "mrr_at_5": round(a_mrr / n_a, 4),
+                "details": a_details,
+            },
+            "class_B_conceptual_nl": {
+                "n": n_b,
+                "code_only_enforcement": True,
+                "recall_at_5": round(b_r5 / n_b, 4),
+                "mrr_at_5": round(b_mrr / n_b, 4),
+                "details": b_details,
+            },
+        }
+    finally:
+        client.close()
 
 
 def main() -> None:
@@ -443,14 +619,18 @@ def main() -> None:
     t0 = time.perf_counter()
     print("=== Running Arm 1: Lexical/BM25 Baseline via Live MCP ===", flush=True)
     arm1, _ = _eval_arm_via_mcp(args.lexical_url, api_token=args.token, read_token=args.read_token, arm_name="lexical_bm25")
-    print(f"Arm 1 done: A_R@5={arm1['class_A_exact_needle']['recall_at_5']} B_R@5={arm1['class_B_conceptual_nl']['recall_at_5']} p50={arm1['latency_ms']['server_p50_ms']}ms", flush=True)
+    print(f"Arm 1 done: A_R@5={arm1['class_A_exact_needle']['recall_at_5']} A_read={arm1['class_A_exact_needle']['kvhawk_read_verbatim_rate']} B_R@5={arm1['class_B_conceptual_nl']['recall_at_5']} p50={arm1['latency_ms']['server_p50_ms']}ms", flush=True)
 
     print("=== Running Arm 2: Tier-1 CPU Hybrid (512-tok ONNX + IVF + Cross-Encoder + Typed Graph) via Live MCP ===", flush=True)
     arm2, pools = _eval_arm_via_mcp(
         args.tier1_url, api_token=args.token, read_token=args.read_token,
         arm_name="tier1_cpu_hybrid", export_stage_a_pools=bool(args.export_pools),
     )
-    print(f"Arm 2 done: A_R@5={arm2['class_A_exact_needle']['recall_at_5']} B_R@5={arm2['class_B_conceptual_nl']['recall_at_5']} p50={arm2['latency_ms']['server_p50_ms']}ms", flush=True)
+    print(f"Arm 2 done: A_R@5={arm2['class_A_exact_needle']['recall_at_5']} A_MRR={arm2['class_A_exact_needle']['mrr_at_5']} A_read={arm2['class_A_exact_needle']['kvhawk_read_verbatim_rate']} B_R@5={arm2['class_B_conceptual_nl']['recall_at_5']} B_MRR={arm2['class_B_conceptual_nl']['mrr_at_5']} p50={arm2['latency_ms']['server_p50_ms']}ms", flush=True)
+
+    print("=== Running Arm 2b: Unscoped Global 138.5M-Token Firehose (namespace=None) via Live MCP ===", flush=True)
+    arm2b = _eval_unscoped_firehose_via_mcp(args.tier1_url, api_token=args.token, read_token=args.read_token)
+    print(f"Arm 2b done: Unscoped A_R@5={arm2b['class_A_exact_needle']['recall_at_5']} B_R@5={arm2b['class_B_conceptual_nl']['recall_at_5']} p50={arm2b['latency_ms']['server_p50_ms']}ms", flush=True)
 
     if args.export_pools:
         Path(args.export_pools).write_text(json.dumps(pools, indent=2), encoding="utf-8")
@@ -463,33 +643,56 @@ def main() -> None:
     f2_sel = (arm3 or {}).get("frontier2_unseen_64_selector") or {}
     bb_qa = (arm3 or {}).get("bench_b_qa_40_unseen") or {}
     zd_p = (arm3 or {}).get("zero_drift_proof") or {}
+    live_p = (arm3 or {}).get("live_100m_mcp_pools_eval") or {}
+    live_a = live_p.get("class_A_exact_needle") or {}
+    live_b = live_p.get("class_B_conceptual_nl") or {}
+    live_d = live_p.get("class_D_kvlayer_conflict") or {}
+
     exit_gates = {
         "actual_unique_tokens_ge_100m": int(args.unique_tokens) >= 100_000_000,
         "active_blocks_ge_400k": int(arm2["status_snapshot"].get("active_blocks") or 0) >= 400_000,
+        "tier1_class_a_mrr5_eq_1": float(arm2["class_A_exact_needle"]["mrr_at_5"]) == 1.0,
+        "tier1_kvhawk_read_verbatim_eq_1": float(arm2["class_A_exact_needle"]["kvhawk_read_verbatim_rate"]) == 1.0,
+        "tier1_class_b_code_only_r5_ge_90pct": float(arm2["class_B_conceptual_nl"]["recall_at_5"]) >= 0.90,
+        "tier1_class_b_mrr5_ge_78pct": float(arm2["class_B_conceptual_nl"]["mrr_at_5"]) >= 0.78,
+        "tier1_unscoped_138m_firehose_pass": (
+            float(arm2b["class_A_exact_needle"]["recall_at_5"]) >= 0.9375
+            and float(arm2b["class_B_conceptual_nl"]["recall_at_5"]) >= 0.75
+        ),
         "tier1_server_p50_lt_100ms": float(arm2["latency_ms"]["server_p50_ms"]) < 100.0,
         "tier1_rss_lt_2p5_gib": (float(args.server_rss_gib) > 0.0 and float(args.server_rss_gib) < 2.5),
         "tier1_beats_bm25_conceptual_nl": (
             arm2["class_B_conceptual_nl"]["recall_at_5"] > arm1["class_B_conceptual_nl"]["recall_at_5"]
             and arm2["class_B_conceptual_nl"]["mrr_at_5"] > arm1["class_B_conceptual_nl"]["mrr_at_5"]
         ),
-        "tier1_multihop_zero_bleed": int(arm2["class_C_multihop_graph_impact"]["cross_repo_bleed_errors"]) == 0,
+        "tier1_multihop_zero_bleed": (
+            int(arm2["class_C_multihop_graph_impact"]["cross_repo_bleed_errors"]) == 0
+            and int(arm2["class_C_multihop_graph_impact"]["subproject_bleed_errors"]) == 0
+        ),
         "tier1_graph_payload_max_lt_10kb": int(arm2["class_C_multihop_graph_impact"]["graph_payload_max_bytes"]) < 10240,
         "tier1_kvlayer_zero_stale": (
             int(arm2["class_D_kvlayer_conflict"]["stale_hits"]) == 0
             and float(arm2["class_D_kvlayer_conflict"]["override_hit_rate"]) == 1.0
+            and str(arm2["class_D_kvlayer_conflict"]["rollback_verified"]) == "4/4"
         ),
-        "tier2_bid_f1_ge_62pct": float(f2_sel.get("bid_f1", 0.0)) >= 0.62,
+        "tier2_bid_f1_ge_70pct": float(f2_sel.get("bid_f1", 0.0)) >= 0.70,
         "tier2_valid_json_100pct": float(f2_sel.get("valid_json", 0.0)) == 1.0,
         "tier2_hallucinated_bids_0pct": float(f2_sel.get("hallucinated_bid_rate", 1.0)) == 0.0,
         "tier2_zero_l0_14_drift": bool(zd_p.get("passed", False)),
-        "tier2_bench_b_qa_ge_92p5pct": float(bb_qa.get("paged_3bit_kv_em", 0.0)) >= 0.925,
-        "tier2_spec_c8_median_lt_650ms": (
-            float(f2_sel.get("med_spec_c8_ms", 9999.0)) < 650.0
+        "tier2_bench_b_qa_ge_95pct": float(bb_qa.get("paged_3bit_kv_em", 0.0)) >= 0.95,
+        "tier2_spec_c8_median_lt_650ms": float(f2_sel.get("med_spec_c8_ms", 9999.0)) < 650.0,
+        "tier2_live_100m_pools_pass": (
+            float(live_p.get("valid_json", 0.0)) == 1.0
+            and float(live_a.get("recall_at_5", 0.0)) >= 0.9375
+            and float(live_b.get("recall_at_5", 0.0)) >= float(arm2["class_B_conceptual_nl"]["recall_at_5"])
+            and float(live_d.get("override_hit_rate", 0.0)) == 1.0
+            and int(live_d.get("stale_hits", 1)) == 0
+            and float(live_p.get("abstention_precision", 0.0)) >= 0.85
         ),
     }
 
     report = {
-        "benchmark": "kvhawk_100m_mcp_frontier_v1",
+        "benchmark": "kvhawk_100m_mcp_frontier_v2",
         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "archive_verification": {
             "actual_unique_tokens": int(args.unique_tokens),
@@ -503,6 +706,7 @@ def main() -> None:
         "arms": {
             "arm1_lexical_bm25": arm1,
             "arm2_tier1_cpu_hybrid": arm2,
+            "arm2b_unscoped_138m_firehose": arm2b,
             "arm3_tier2_gpu_3bit_kv_selector": arm3,
         },
         "head_to_head_deltas": {

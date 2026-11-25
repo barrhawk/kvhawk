@@ -148,6 +148,16 @@ class NumpyTokenTLB:
         if allowed_bids is not None and len(allowed_bids) == 0:
             return []
 
+        off = int(bid_offset)
+        end_off = off + self.n_blocks
+        local_allow_arr: np.ndarray | None = None
+        if allowed_bids is not None:
+            local_list = [b - off for b in allowed_bids if off <= b < end_off]
+            if not local_list:
+                return []
+            if len(local_list) < self.n_blocks:
+                local_allow_arr = np.asarray(local_list, dtype=np.int64)
+
         scores = np.zeros(self.n_blocks, dtype=np.float32)
         for tid in {int(x) for x in query_toks}:
             if 0 <= tid < self.vocab_size:
@@ -156,30 +166,28 @@ class NumpyTokenTLB:
                 if e > s:
                     scores[self.postings[s:e]] += self.idf[tid]
 
-        nz = np.flatnonzero(scores > 0.0)
+        if local_allow_arr is not None:
+            sub_sc = scores[local_allow_arr]
+            nz = local_allow_arr[sub_sc > 0.0]
+        else:
+            nz = np.flatnonzero(scores > 0.0)
         if nz.size == 0:
             return []
 
-        off = int(bid_offset)
-        if tombstones is None and allowed_bids is None:
-            if nz.size > k:
-                part = np.argpartition(-scores[nz], k - 1)[:k]
-                nz = nz[part]
-            hits = [(int(b) + off, float(scores[b])) for b in nz.tolist()]
-            hits.sort(key=lambda x: (-x[1], x[0]))
-            return hits[:k]
+        if tombstones:
+            local_tomb = [b - off for b in tombstones if off <= b < end_off]
+            if local_tomb:
+                scores[np.asarray(local_tomb, dtype=np.int64)] = 0.0
+                nz = nz[scores[nz] > 0.0]
+                if nz.size == 0:
+                    return []
 
-        tomb = tombstones or set()
-        hits_filtered: list[tuple[int, float]] = []
-        for local_b, sc in zip(nz.tolist(), scores[nz].tolist()):
-            g_bid = int(local_b) + off
-            if g_bid in tomb:
-                continue
-            if allowed_bids is not None and g_bid not in allowed_bids:
-                continue
-            hits_filtered.append((g_bid, float(sc)))
-        hits_filtered.sort(key=lambda x: (-x[1], x[0]))
-        return hits_filtered[:k]
+        if nz.size > k:
+            part = np.argpartition(-scores[nz], k - 1)[:k]
+            nz = nz[part]
+        hits = [(int(b) + off, float(scores[b])) for b in nz.tolist()]
+        hits.sort(key=lambda x: (-x[1], x[0]))
+        return hits[:k]
 
     def close(self):
         """Release any open memmap file descriptors cleanly."""
