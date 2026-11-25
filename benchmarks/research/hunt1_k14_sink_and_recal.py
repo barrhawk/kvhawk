@@ -53,11 +53,11 @@ import stage2_nope_kv_router as S2
 import triton_turboquant_attn as TTQ
 
 OUT = WDIR / "out_hunt1"
-OUT.mkdir(parents=True, exist_ok=True)
 T0 = time.time()
 
 
 def log(*a) -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
     msg = f"[{time.time() - T0:7.1f}s] " + " ".join(str(x) for x in a)
     print(msg, flush=True)
     with open(OUT / "hunt1.log", "a", encoding="utf-8") as fh:

@@ -46,11 +46,11 @@ if str(WDIR / "src") not in sys.path:
 from kvhawk.workspace import _is_doc_or_tutorial_path
 
 OUT = WDIR / "out_hunt4"
-OUT.mkdir(parents=True, exist_ok=True)
 T0 = time.time()
 
 
 def log(*a) -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
     msg = f"[{time.time() - T0:7.1f}s] " + " ".join(str(x) for x in a)
     print(msg, flush=True)
     with open(OUT / "hunt4.log", "a", encoding="utf-8") as fh:
@@ -619,28 +619,38 @@ def main() -> None:
         s_raw, _ = sc_qwen.score_pairs(ep["query"], [get_doc_text("s1", fresh_c, False), get_doc_text("s1", stale_c, False)])
         if s_raw[0] > s_raw[1]:
             raw_fresh_wins += 1
-        # B) Explicit pairwise contrast prompt (shows BOTH candidates together in context to test if pairwise isolation caused failure!)
-        txt_f = get_doc_text("s1", fresh_c, False)[:1400]
-        txt_s = get_doc_text("s1", stale_c, False)[:1400]
+        # B) Explicit pairwise contrast prompt (temporarily expand max_length=1536 so Candidate B is never truncated!)
+        txt_f = get_doc_text("s1", fresh_c, False)[:1100]
+        txt_s = get_doc_text("s1", stale_c, False)[:1100]
         q_contrast = ep["query"] + "\nCompare Candidate A vs Candidate B: does Candidate A represent the ACTIVE patched version rather than the stale base copy?"
         doc_ab = f"=== CANDIDATE A ===\n{txt_f}\n\n=== CANDIDATE B ===\n{txt_s}"
         doc_ba = f"=== CANDIDATE A ===\n{txt_s}\n\n=== CANDIDATE B ===\n{txt_f}"
-        s_pair, _ = sc_qwen.score_pairs(q_contrast, [doc_ab, doc_ba])
+        orig_ml = sc_qwen.max_length
+        sc_qwen.max_length = 1536
+        try:
+            s_pair, _ = sc_qwen.score_pairs(q_contrast, [doc_ab, doc_ba])
+        finally:
+            sc_qwen.max_length = orig_ml
         if s_pair[0] > s_pair[1]:
             contrast_fresh_wins += 1
     sc_qwen.unload()
+
+    raw_rate = round(raw_fresh_wins / max(1, n_pairs_checked), 4)
+    contrast_rate = round(contrast_fresh_wins / max(1, n_pairs_checked), 4)
+    if raw_rate >= 0.90:
+        diag_label = "NO_FAILURE_INDEPENDENT_PAIRWISE_STRONG"
+    elif contrast_rate - raw_rate >= 0.15:
+        diag_label = "PAIRWISE_SCORING_FORMAT_LIMIT"
+    else:
+        diag_label = "MODEL_OR_SIGNAL_LIMIT"
 
     kv_format_vs_model_diag = {
         "model": "Qwen/Qwen3-Reranker-0.6B",
         "n_kvlayer_pairs": n_pairs_checked,
         "independent_pairwise_with_file_header_fresh_wins": results["qwen3_reranker_0p6b_gpu"]["kvlayer_override_conflict_diagnostic"]["fresh_beats_stale_rate"],
-        "independent_pairwise_raw_text_fresh_wins": round(raw_fresh_wins / max(1, n_pairs_checked), 4),
-        "side_by_side_joint_contrast_fresh_wins": round(contrast_fresh_wins / max(1, n_pairs_checked), 4),
-        "diagnosis": (
-            "PAIRWISE_SCORING_FORMAT_LIMIT"
-            if (contrast_fresh_wins / max(1, n_pairs_checked)) - (raw_fresh_wins / max(1, n_pairs_checked)) >= 0.15
-            else "MODEL_OR_SIGNAL_LIMIT"
-        ),
+        "independent_pairwise_raw_text_fresh_wins": raw_rate,
+        "side_by_side_joint_contrast_fresh_wins": contrast_rate,
+        "diagnosis": diag_label,
     }
     log("KVLAYER_FORMAT_VS_MODEL_DIAG:", json.dumps(kv_format_vs_model_diag))
 

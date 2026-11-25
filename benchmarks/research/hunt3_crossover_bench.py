@@ -49,11 +49,11 @@ import stage2_nope_kv_router as S2
 import triton_turboquant_attn as TTQ
 
 OUT = WDIR / "out_hunt3"
-OUT.mkdir(parents=True, exist_ok=True)
 T0 = time.time()
 
 
 def log(*a) -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
     msg = f"[{time.time() - T0:7.1f}s] " + " ".join(str(x) for x in a)
     print(msg, flush=True)
     with open(OUT / "hunt3.log", "a", encoding="utf-8") as fh:
@@ -335,15 +335,269 @@ def unpack_and_page_blocks_into_cache(
 
 
 # ---------------------------------------------------------------------------
-# Raw-Text Contiguous BF16 SDPA Prefill (Exact Full L0..L34, logits_last_token_only)
+# Fast Fused Attention Kernels for Un-Handicapped Raw BF16 Prefill Baseline
+# ---------------------------------------------------------------------------
+import triton
+import triton.language as tl
+
+
+@triton.jit
+def _triton_flash_prefill_kernel(
+    Q_ptr, K_ptr, V_ptr, O_ptr,
+    stride_qh, stride_qm, stride_qd,
+    stride_kh, stride_kn, stride_kd,
+    stride_vh, stride_vn, stride_vd,
+    stride_oh, stride_om, stride_od,
+    C, K_len,
+    scale,
+    N_REP: tl.constexpr,
+    IS_SLIDING: tl.constexpr,
+    SLIDING_WIN: tl.constexpr,
+    HEAD_DIM: tl.constexpr,
+    BLOCK_M: tl.constexpr,
+    BLOCK_N: tl.constexpr,
+):
+    pid_m = tl.program_id(0)
+    pid_hq = tl.program_id(1)
+    pid_hkv = pid_hq // N_REP
+
+    offs_m = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)
+    offs_d = tl.arange(0, HEAD_DIM)
+    mask_m = offs_m < C
+    q_pos = (K_len - C) + offs_m  # absolute positions in [K_len - C, K_len)
+
+    q_ptrs = Q_ptr + pid_hq * stride_qh + offs_m[:, None] * stride_qm + offs_d[None, :] * stride_qd
+    q = tl.load(q_ptrs, mask=mask_m[:, None], other=0.0)
+
+    # Exact KV tile range for this Q block (causal + optional sliding window)
+    q_max_pos = tl.minimum((K_len - C) + (pid_m + 1) * BLOCK_M - 1, K_len - 1)
+    kv_end = q_max_pos + 1
+    if IS_SLIDING:
+        q_min_pos = (K_len - C) + pid_m * BLOCK_M
+        kv_start = tl.maximum(0, q_min_pos - SLIDING_WIN + 1)
+        kv_start = (kv_start // BLOCK_N) * BLOCK_N
+    else:
+        kv_start = 0
+
+    m_i = tl.full([BLOCK_M], float("-inf"), dtype=tl.float32)
+    l_i = tl.zeros([BLOCK_M], dtype=tl.float32)
+    acc = tl.zeros([BLOCK_M, HEAD_DIM], dtype=tl.float32)
+
+    for start_n in range(kv_start, kv_end, BLOCK_N):
+        offs_n = start_n + tl.arange(0, BLOCK_N)
+        mask_n = offs_n < K_len
+
+        k_ptrs = K_ptr + pid_hkv * stride_kh + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+        k = tl.load(k_ptrs, mask=mask_n[:, None], other=0.0)
+
+        qk = tl.dot(q, tl.trans(k)) * scale
+        valid = mask_n[None, :] & (offs_n[None, :] <= q_pos[:, None])
+        if IS_SLIDING:
+            valid = valid & (offs_n[None, :] > (q_pos[:, None] - SLIDING_WIN))
+        qk = tl.where(valid, qk, float("-inf"))
+
+        m_ij = tl.max(qk, axis=1)
+        m_new = tl.maximum(m_i, m_ij)
+        m_safe = tl.where(m_new > -1e30, m_new, 0.0)
+        alpha = tl.exp(m_i - m_safe)
+        p = tl.exp(qk - m_safe[:, None])
+        l_i = l_i * alpha + tl.sum(p, axis=1)
+        acc = acc * alpha[:, None]
+
+        v_ptrs = V_ptr + pid_hkv * stride_vh + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+        v = tl.load(v_ptrs, mask=mask_n[:, None], other=0.0)
+        acc += tl.dot(p.to(v.dtype), v)
+        m_i = m_new
+
+    out = acc / tl.maximum(l_i[:, None], 1e-12)
+    o_ptrs = O_ptr + pid_hq * stride_oh + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+    tl.store(o_ptrs, out.to(Q_ptr.dtype.element_ty), mask=mask_m[:, None])
+
+
+def triton_flash_prefill_attn(
+    q: torch.Tensor,  # (1, H_q, C, D)
+    k: torch.Tensor,  # (1, H_kv, K_len, D)
+    v: torch.Tensor,  # (1, H_kv, K_len, D)
+    scale: float,
+    sliding_window: int | None = None,
+) -> torch.Tensor:
+    _, H_q, C, D = q.shape
+    _, H_kv, K_len, _ = k.shape
+    n_rep = H_q // H_kv
+    q_c = q[0].contiguous()
+    k_c = k[0].contiguous()
+    v_c = v[0].contiguous()
+    out = torch.empty_like(q_c)
+    if D >= 512:
+        BLOCK_M, BLOCK_N, num_warps, num_stages = 32, 32, 4, 1
+    else:
+        BLOCK_M, BLOCK_N, num_warps, num_stages = 64, 64, 4, 2
+    grid = (triton.cdiv(C, BLOCK_M), H_q)
+    _triton_flash_prefill_kernel[grid](
+        q_c, k_c, v_c, out,
+        q_c.stride(0), q_c.stride(1), q_c.stride(2),
+        k_c.stride(0), k_c.stride(1), k_c.stride(2),
+        v_c.stride(0), v_c.stride(1), v_c.stride(2),
+        out.stride(0), out.stride(1), out.stride(2),
+        C, K_len,
+        float(scale),
+        N_REP=n_rep,
+        IS_SLIDING=(sliding_window is not None),
+        SLIDING_WIN=int(sliding_window or 0),
+        HEAD_DIM=D,
+        BLOCK_M=BLOCK_M,
+        BLOCK_N=BLOCK_N,
+        num_warps=num_warps,
+        num_stages=num_stages,
+    )
+    return out.unsqueeze(0)
+
+
+def split_kv_efficient_sdpa(
+    q: torch.Tensor,  # (1, H_q, C, D)
+    k: torch.Tensor,  # (1, H_kv, K_len, D)
+    v: torch.Tensor,  # (1, H_kv, K_len, D)
+    scale: float,
+) -> torch.Tensor:
+    """Exact mask-free chunked causal attention via PyTorch memory-efficient SDPA (past unmasked + cur causal merged by LSE)."""
+    _, H_q, C, _ = q.shape
+    _, H_kv, K_len, _ = k.shape
+    n_rep = H_q // H_kv
+    ke = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
+    ve = v.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v
+    s = K_len - C
+    if s <= 0:
+        return F.scaled_dot_product_attention(q, ke, ve, is_causal=True, scale=scale)
+    res_p = torch.ops.aten._scaled_dot_product_efficient_attention(
+        q, ke[:, :, :s, :].contiguous(), ve[:, :, :s, :].contiguous(), None, False, dropout_p=0.0, is_causal=False, scale=scale
+    )
+    res_c = torch.ops.aten._scaled_dot_product_efficient_attention(
+        q, ke[:, :, s:, :].contiguous(), ve[:, :, s:, :].contiguous(), None, False, dropout_p=0.0, is_causal=True, scale=scale
+    )
+    o_p, lse_p = res_p[0], res_p[1][:, :, :C].float().unsqueeze(-1)
+    o_c, lse_c = res_c[0], res_c[1][:, :, :C].float().unsqueeze(-1)
+    m = torch.maximum(lse_p, lse_c)
+    ep = torch.exp(lse_p - m)
+    ec = torch.exp(lse_c - m)
+    return ((o_p.float() * ep + o_c.float() * ec) / (ep + ec)).to(q.dtype)
+
+
+@torch.no_grad()
+def select_fastest_raw_attn_backends(device: torch.device) -> dict[str, Any]:
+    """Micro-benchmark & verify numerical parity of candidate raw BF16 prefill attention kernels on this GPU."""
+    report: dict[str, Any] = {"global_d512": {}, "sliding_d256": {}}
+
+    # 1) Global D=512 at C=4096, K=32768 (H_q=8, H_kv=1)
+    q = torch.randn((1, 8, 4096, 512), dtype=torch.bfloat16, device=device)
+    k = torch.randn((1, 1, 32768, 512), dtype=torch.bfloat16, device=device)
+    v = torch.randn((1, 1, 32768, 512), dtype=torch.bfloat16, device=device)
+    scale = 1.0
+
+    # Reference on small slice for parity
+    q_s = q[:, :, :512, :].contiguous()
+    k_s = k[:, :, :2048, :].contiguous()
+    v_s = v[:, :, :2048, :].contiguous()
+    ref_g = YD._tiled_online_attention(q_s, k_s, v_s, scale=scale, causal_from_end=True)
+
+    cands_g: dict[str, Any] = {
+        "split_kv_efficient_sdpa": lambda q_, k_, v_: split_kv_efficient_sdpa(q_, k_, v_, scale=scale),
+        "triton_flash_d512": lambda q_, k_, v_: triton_flash_prefill_attn(q_, k_, v_, scale=scale, sliding_window=None),
+        "legacy_tiled_online_pt": lambda q_, k_, v_: YD._tiled_online_attention(q_, k_, v_, scale=scale, causal_from_end=True),
+    }
+    best_g_name = "legacy_tiled_online_pt"
+    best_g_ms = 1e18
+    for name, fn in cands_g.items():
+        try:
+            out_s = fn(q_s, k_s, v_s)
+            diff = float((out_s.float() - ref_g.float()).abs().max().item())
+            if diff > 0.05:
+                report["global_d512"][name] = {"status": "PARITY_FAIL", "max_diff": round(diff, 5)}
+                continue
+            for _ in range(2):
+                _ = fn(q, k, v)
+            torch.cuda.synchronize()
+            ev0, ev1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+            ev0.record()
+            for _ in range(5):
+                _ = fn(q, k, v)
+            ev1.record()
+            torch.cuda.synchronize()
+            ms = ev0.elapsed_time(ev1) / 5.0
+            report["global_d512"][name] = {"status": "OK", "ms_4k_x_32k": round(ms, 3), "max_diff": round(diff, 5)}
+            if ms < best_g_ms:
+                best_g_ms = ms
+                best_g_name = name
+        except Exception as e:
+            report["global_d512"][name] = {"status": f"ERR:{type(e).__name__}:{str(e)[:120]}"}
+    report["chosen_global_backend"] = best_g_name
+
+    # 2) Sliding D=256, sw=512 at C=4096, K=4608 (H_q=8, H_kv=1)
+    qs = torch.randn((1, 8, 4096, 256), dtype=torch.bfloat16, device=device)
+    ks = torch.randn((1, 1, 4608, 256), dtype=torch.bfloat16, device=device)
+    vs = torch.randn((1, 1, 4608, 256), dtype=torch.bfloat16, device=device)
+    ref_sl = YD._tiled_online_attention(qs[:, :, :512, :].contiguous(), ks[:, :, :1024, :].contiguous(), vs[:, :, :1024, :].contiguous(), scale=scale, causal_from_end=True, sliding_window=512)
+
+    def _sdpa_mask_sl(q_, k_, v_):
+        C_ = q_.shape[2]; K_ = k_.shape[2]
+        n_rep = q_.shape[1] // k_.shape[1]
+        ke = k_.repeat_interleave(n_rep, dim=1); ve = v_.repeat_interleave(n_rep, dim=1)
+        qp = torch.arange(K_ - C_, K_, device=device)[:, None]
+        kp = torch.arange(0, K_, device=device)[None, :]
+        am = (kp <= qp) & (kp > qp - 512)
+        return F.scaled_dot_product_attention(q_, ke, ve, attn_mask=am, scale=scale)
+
+    cands_sl: dict[str, Any] = {
+        "triton_flash_sliding_d256": lambda q_, k_, v_: triton_flash_prefill_attn(q_, k_, v_, scale=scale, sliding_window=512),
+        "sdpa_bool_mask": _sdpa_mask_sl,
+    }
+    best_sl_name = "sdpa_bool_mask"
+    best_sl_ms = 1e18
+    for name, fn in cands_sl.items():
+        try:
+            out_s = fn(qs[:, :, :512, :].contiguous(), ks[:, :, :1024, :].contiguous(), vs[:, :, :1024, :].contiguous())
+            diff = float((out_s.float() - ref_sl.float()).abs().max().item())
+            if diff > 0.05:
+                report["sliding_d256"][name] = {"status": "PARITY_FAIL", "max_diff": round(diff, 5)}
+                continue
+            for _ in range(2):
+                _ = fn(qs, ks, vs)
+            torch.cuda.synchronize()
+            ev0, ev1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+            ev0.record()
+            for _ in range(10):
+                _ = fn(qs, ks, vs)
+            ev1.record()
+            torch.cuda.synchronize()
+            ms = ev0.elapsed_time(ev1) / 10.0
+            report["sliding_d256"][name] = {"status": "OK", "ms_4k_x_4608": round(ms, 3), "max_diff": round(diff, 5)}
+            if ms < best_sl_ms:
+                best_sl_ms = ms
+                best_sl_name = name
+        except Exception as e:
+            report["sliding_d256"][name] = {"status": f"ERR:{type(e).__name__}:{str(e)[:120]}"}
+    report["chosen_sliding_backend"] = best_sl_name
+
+    del q, k, v, qs, ks, vs
+    torch.cuda.empty_cache()
+    return report
+
+
+# ---------------------------------------------------------------------------
+# Raw-Text Contiguous BF16 Flash/SDPA Prefill (Exact Full L0..L34, logits_last_token_only)
 # ---------------------------------------------------------------------------
 @torch.no_grad()
 def run_raw_bf16_prefill_ttft(
     model: nn.Module,
     full_ids: list[int],
     chunk_size: int = 4096,
+    global_backend: str = "split_kv_efficient_sdpa",
+    sliding_backend: str = "triton_flash_sliding_d256",
+    return_state_for_decode: bool = False,
 ) -> dict[str, Any]:
-    """Exact chunked BF16 SDPA prefill through L0..L14 (all tokens) + L15..L34 (last token only) -> 1st token."""
+    """Exact chunked BF16 Flash/SDPA prefill through L0..L14 (all tokens) + L15..L34 (last token only) -> 1st token.
+
+    Uses CUDA events for accurate GPU-synchronized GEMM vs Attention breakdown (zero CPU-queueing distortion!).
+    """
     from transformers.models.gemma4.modeling_gemma4 import apply_rotary_pos_emb
 
     tm = YD.get_text_model(model)
@@ -366,10 +620,13 @@ def run_raw_bf16_prefill_ttft(
     glob_k: dict[int, torch.Tensor] = {}
     glob_v: dict[int, torch.Tensor] = {}
 
+    gemm_events: list[tuple[torch.cuda.Event, torch.cuda.Event]] = []
+    attn_events: list[tuple[torch.cuda.Event, torch.cuda.Event]] = []
+
     torch.cuda.synchronize()
-    t0 = time.perf_counter()
-    attn_ms_total = 0.0
-    gemm_ms_total = 0.0
+    ev_total_start = torch.cuda.Event(enable_timing=True)
+    ev_total_end = torch.cuda.Event(enable_timing=True)
+    ev_total_start.record()
 
     h_last = None
     shared_kv: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
@@ -396,7 +653,8 @@ def run_raw_bf16_prefill_ttft(
             cos, sin = pos_embs[ltype]
             residual = h
 
-            t_g0 = time.perf_counter()
+            ev_g0 = torch.cuda.Event(enable_timing=True)
+            ev_g0.record()
             h_norm = layer.input_layernorm(h)
             q = attn.q_proj(h_norm).view(1, C, -1, attn.head_dim)
             q = apply_rotary_pos_emb(attn.q_norm(q), cos, sin, unsqueeze_dim=2).transpose(1, 2)
@@ -404,9 +662,12 @@ def run_raw_bf16_prefill_ttft(
             v = attn.v_proj(h_norm).view(1, C, -1, attn.head_dim) if getattr(attn, "v_proj", None) is not None else k
             k = apply_rotary_pos_emb(attn.k_norm(k), cos, sin, unsqueeze_dim=2).transpose(1, 2)
             v = attn.v_norm(v).transpose(1, 2)
-            gemm_ms_total += (time.perf_counter() - t_g0) * 1000.0
+            ev_g1 = torch.cuda.Event(enable_timing=True)
+            ev_g1.record()
+            gemm_events.append((ev_g0, ev_g1))
 
-            t_a0 = time.perf_counter()
+            ev_a0 = torch.cuda.Event(enable_timing=True)
+            ev_a0.record()
             if ltype == "sliding_attention":
                 if li not in slide_k:
                     ka, va = k, v
@@ -417,14 +678,17 @@ def run_raw_bf16_prefill_ttft(
                 slide_v[li] = va[:, :, -sw:, :].contiguous()
                 if is_last and attn.store_full_length_kv:
                     shared_kv[ltype] = (slide_k[li], slide_v[li])
-                n_rep = q.shape[1] // ka.shape[1]
-                ke = ka.repeat_interleave(n_rep, dim=1) if n_rep > 1 else ka
-                ve = va.repeat_interleave(n_rep, dim=1) if n_rep > 1 else va
-                K_len = ke.shape[2]
-                q_pos = torch.arange(K_len - C, K_len, device=device)[:, None]
-                k_pos = torch.arange(0, K_len, device=device)[None, :]
-                am = (k_pos <= q_pos) & (k_pos > q_pos - sw)
-                attn_out = F.scaled_dot_product_attention(q, ke, ve, attn_mask=am, scale=float(attn.scaling))
+                if sliding_backend == "triton_flash_sliding_d256":
+                    attn_out = triton_flash_prefill_attn(q, ka, va, scale=float(attn.scaling), sliding_window=sw)
+                else:
+                    n_rep = q.shape[1] // ka.shape[1]
+                    ke = ka.repeat_interleave(n_rep, dim=1) if n_rep > 1 else ka
+                    ve = va.repeat_interleave(n_rep, dim=1) if n_rep > 1 else va
+                    K_len = ke.shape[2]
+                    q_pos = torch.arange(K_len - C, K_len, device=device)[:, None]
+                    k_pos = torch.arange(0, K_len, device=device)[None, :]
+                    am = (k_pos <= q_pos) & (k_pos > q_pos - sw)
+                    attn_out = F.scaled_dot_product_attention(q, ke, ve, attn_mask=am, scale=float(attn.scaling))
             else:
                 if li not in glob_k:
                     glob_k[li] = k.contiguous()
@@ -435,24 +699,18 @@ def run_raw_bf16_prefill_ttft(
                 ka, va = glob_k[li], glob_v[li]
                 if is_last and attn.store_full_length_kv:
                     shared_kv[ltype] = (ka, va)
-                n_rep = q.shape[1] // ka.shape[1]
-                ke = ka.repeat_interleave(n_rep, dim=1) if n_rep > 1 else ka
-                ve = va.repeat_interleave(n_rep, dim=1) if n_rep > 1 else va
-                if s == 0 and is_last:
-                    attn_out = F.scaled_dot_product_attention(q, ke, ve, is_causal=True, scale=float(attn.scaling))
+                if global_backend == "split_kv_efficient_sdpa":
+                    attn_out = split_kv_efficient_sdpa(q, ka, va, scale=float(attn.scaling))
+                elif global_backend == "triton_flash_d512":
+                    attn_out = triton_flash_prefill_attn(q, ka, va, scale=float(attn.scaling), sliding_window=None)
                 else:
-                    K_len = ke.shape[2]
-                    # Use tiled online attention when K_len is huge to avoid quadratic boolean mask OOM at 64K-128K!
-                    if K_len * C > 32 * 1024 * 1024:
-                        attn_out = YD._tiled_online_attention(q, ka, va, scale=float(attn.scaling), causal_from_end=True)
-                    else:
-                        q_pos = torch.arange(K_len - C, K_len, device=device)[:, None]
-                        k_pos = torch.arange(0, K_len, device=device)[None, :]
-                        am = k_pos <= q_pos
-                        attn_out = F.scaled_dot_product_attention(q, ke, ve, attn_mask=am, scale=float(attn.scaling))
-            attn_ms_total += (time.perf_counter() - t_a0) * 1000.0
+                    attn_out = YD._tiled_online_attention(q, ka, va, scale=float(attn.scaling), causal_from_end=True)
+            ev_a1 = torch.cuda.Event(enable_timing=True)
+            ev_a1.record()
+            attn_events.append((ev_a0, ev_a1))
 
-            t_g1 = time.perf_counter()
+            ev_g2 = torch.cuda.Event(enable_timing=True)
+            ev_g2.record()
             attn_out = attn_out.transpose(1, 2).contiguous().view(1, C, -1)
             h = residual + layer.post_attention_layernorm(attn.o_proj(attn_out))
             residual = h
@@ -464,7 +722,9 @@ def run_raw_bf16_prefill_ttft(
                 )
             if hasattr(layer, "layer_scalar") and layer.layer_scalar is not None:
                 h = h * layer.layer_scalar
-            gemm_ms_total += (time.perf_counter() - t_g1) * 1000.0
+            ev_g3 = torch.cuda.Event(enable_timing=True)
+            ev_g3.record()
+            gemm_events.append((ev_g2, ev_g3))
 
         if is_last:
             h_last = h[:, -1:, :]
@@ -499,19 +759,117 @@ def run_raw_bf16_prefill_ttft(
             h = h * layer.layer_scalar
     logits = TTQ._compute_lm_logits(model, tm.norm(h), softcap)[0, 0]
     first_tok = int(torch.argmax(logits).item())
+    ev_total_end.record()
     torch.cuda.synchronize()
-    ttft_ms = (time.perf_counter() - t0) * 1000.0
+    ttft_ms = ev_total_start.elapsed_time(ev_total_end)
+    gemm_ms_total = sum(e0.elapsed_time(e1) for e0, e1 in gemm_events)
+    attn_ms_total = sum(e0.elapsed_time(e1) for e0, e1 in attn_events)
     peak_mib = torch.cuda.max_memory_allocated() / (1024**2)
 
-    del slide_k, slide_v, glob_k, glob_v, shared_kv
-    torch.cuda.empty_cache()
-    return {
+    out_dict: dict[str, Any] = {
         "ttft_ms": round(ttft_ms, 2),
-        "approx_gemm_ms": round(gemm_ms_total, 2),
-        "approx_attn_ms": round(attn_ms_total, 2),
+        "cuda_event_gemm_ms": round(gemm_ms_total, 2),
+        "cuda_event_attn_ms": round(attn_ms_total, 2),
         "hbm_peak_mib": round(peak_mib, 1),
         "first_tok": first_tok,
     }
+    if return_state_for_decode:
+        out_dict["state"] = {"slide_k": slide_k, "slide_v": slide_v, "glob_k": glob_k, "glob_v": glob_v, "seq_len": T}
+        return out_dict
+
+    del slide_k, slide_v, glob_k, glob_v, shared_kv
+    torch.cuda.empty_cache()
+    return out_dict
+
+
+@torch.no_grad()
+def generate_raw_bf16_chunked(
+    model: nn.Module,
+    full_ids: list[int],
+    max_new_tokens: int,
+    eos_id: int,
+    global_backend: str = "split_kv_efficient_sdpa",
+    sliding_backend: str = "triton_flash_sliding_d256",
+) -> list[int]:
+    """Memory-safe chunked BF16 prefill + exact greedy decode (fits in ~12 GiB even at K=64K!)."""
+    from transformers.models.gemma4.modeling_gemma4 import apply_rotary_pos_emb
+
+    tm = YD.get_text_model(model)
+    tc = tm.config
+    kv_split = YD.get_kv_split_index(model)
+    n_layers = int(tc.num_hidden_layers)
+    sw = int(tc.sliding_window)
+    softcap = getattr(tc, "final_logit_softcapping", None)
+    device = next(tm.parameters()).device
+
+    pref = run_raw_bf16_prefill_ttft(
+        model, full_ids, chunk_size=4096, global_backend=global_backend, sliding_backend=sliding_backend, return_state_for_decode=True
+    )
+    st = pref["state"]
+    slide_k, slide_v = st["slide_k"], st["slide_v"]
+    glob_k, glob_v = st["glob_k"], st["glob_v"]
+    cur_pos = int(st["seq_len"])
+    gen = [int(pref["first_tok"])]
+
+    while len(gen) < max_new_tokens and gen[-1] != eos_id:
+        tok_t = torch.tensor([[gen[-1]]], dtype=torch.long, device=device)
+        pos_ids = torch.tensor([[cur_pos]], dtype=torch.long, device=device)
+        h = tm.embed_tokens(tok_t)
+        pli_all = tm.project_per_layer_inputs(h, tm.get_per_layer_inputs(tok_t, h)) if getattr(tm, "hidden_size_per_layer_input", 0) else None
+        pos_embs = {lt: tm.rotary_emb(h, pos_ids, lt) for lt in tm.unique_layer_types}
+        shared_kv: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
+        for li in range(kv_split):
+            layer = tm.layers[li]; attn = layer.self_attn; ltype = tc.layer_types[li]
+            cos, sin = pos_embs[ltype]; residual = h; hn = layer.input_layernorm(h)
+            q = apply_rotary_pos_emb(attn.q_norm(attn.q_proj(hn).view(1, 1, -1, attn.head_dim)), cos, sin, unsqueeze_dim=2).transpose(1, 2)
+            kr = attn.k_proj(hn).view(1, 1, -1, attn.head_dim)
+            vr = attn.v_proj(hn).view(1, 1, -1, attn.head_dim) if getattr(attn, "v_proj", None) is not None else kr
+            k = apply_rotary_pos_emb(attn.k_norm(kr), cos, sin, unsqueeze_dim=2).transpose(1, 2)
+            v = attn.v_norm(vr).transpose(1, 2)
+            if ltype == "sliding_attention":
+                ka = torch.cat([slide_k[li], k], dim=2)[:, :, -sw:, :].contiguous()
+                va = torch.cat([slide_v[li], v], dim=2)[:, :, -sw:, :].contiguous()
+                slide_k[li], slide_v[li] = ka, va
+                if attn.store_full_length_kv:
+                    shared_kv[ltype] = (ka, va)
+            else:
+                ka = torch.cat([glob_k[li], k], dim=2).contiguous()
+                va = torch.cat([glob_v[li], v], dim=2).contiguous()
+                glob_k[li], glob_v[li] = ka, va
+                if attn.store_full_length_kv:
+                    shared_kv[ltype] = (ka, va)
+            n_rep = q.shape[1] // ka.shape[1]
+            ao = F.scaled_dot_product_attention(q, ka.repeat_interleave(n_rep, dim=1), va.repeat_interleave(n_rep, dim=1), is_causal=False, scale=float(attn.scaling))
+            h = residual + layer.post_attention_layernorm(attn.o_proj(ao.transpose(1, 2).contiguous().view(1, 1, -1)))
+            residual = h
+            h = residual + layer.post_feedforward_layernorm(layer.mlp(layer.pre_feedforward_layernorm(h)))
+            if pli_all is not None and hasattr(layer, "per_layer_input_gate"):
+                residual = h
+                h = residual + layer.post_per_layer_input_norm(layer.per_layer_projection(layer.act_fn(layer.per_layer_input_gate(h)) * pli_all[:, :, li, :]))
+            if hasattr(layer, "layer_scalar") and layer.layer_scalar is not None:
+                h = h * layer.layer_scalar
+        for li in range(kv_split, n_layers):
+            layer = tm.layers[li]; attn = layer.self_attn; ltype = tc.layer_types[li]
+            cos, sin = pos_embs[ltype]; residual = h
+            q = apply_rotary_pos_emb(attn.q_norm(attn.q_proj(layer.input_layernorm(h)).view(1, 1, -1, attn.head_dim)), cos, sin, unsqueeze_dim=2).transpose(1, 2)
+            ka, va = shared_kv[ltype]
+            n_rep = q.shape[1] // ka.shape[1]
+            ao = F.scaled_dot_product_attention(q, ka.repeat_interleave(n_rep, dim=1), va.repeat_interleave(n_rep, dim=1), is_causal=False, scale=float(attn.scaling))
+            h = residual + layer.post_attention_layernorm(attn.o_proj(ao.transpose(1, 2).contiguous().view(1, 1, -1)))
+            residual = h
+            h = residual + layer.post_feedforward_layernorm(layer.mlp(layer.pre_feedforward_layernorm(h)))
+            if pli_all is not None and hasattr(layer, "per_layer_input_gate"):
+                residual = h
+                h = residual + layer.post_per_layer_input_norm(layer.per_layer_projection(layer.act_fn(layer.per_layer_input_gate(h)) * pli_all[:, :, li, :]))
+            if hasattr(layer, "layer_scalar") and layer.layer_scalar is not None:
+                h = h * layer.layer_scalar
+        nxt = int(torch.argmax(TTQ._compute_lm_logits(model, tm.norm(h), softcap)[0, 0]).item())
+        gen.append(nxt)
+        cur_pos += 1
+
+    del slide_k, slide_v, glob_k, glob_v
+    torch.cuda.empty_cache()
+    return gen
 
 
 @torch.no_grad()
@@ -617,6 +975,11 @@ def main() -> None:
 
     fp8_bench = measure_fp8_gemm_speedup_on_e2b_shapes()
     log("FP8_GEMM_BENCH:", json.dumps(fp8_bench))
+
+    attn_bench = select_fastest_raw_attn_backends(torch.device("cuda"))
+    global_backend = attn_bench["chosen_global_backend"]
+    sliding_backend = attn_bench["chosen_sliding_backend"]
+    log("RAW_ATTN_BACKEND_SELECT:", json.dumps(attn_bench))
 
     # Pre-encode hdr_kv & all 264 blocks, pack to 3-bit Pre-RoPE NVMe files on local disk
     nvme_dir = Path("/tmp/kvhawk_hunt3_nvme")
@@ -744,21 +1107,23 @@ def main() -> None:
             cold_ttft_list.append(c_ms + p_tim["h2d_concat_ms"] + p_tim["bulk_unpack_rope_pack_ms"] + q_ms)
             warm_ttft_list.append(w_ms + p_tim["h2d_concat_ms"] + p_tim["bulk_unpack_rope_pack_ms"] + q_ms)
 
-        # Measure Mechanism D (H=18) Header Recalibration forward overhead for this n_blks
+        # Measure Mechanism D (H=18) Header Recalibration BF16 L0..L14 forward overhead ONLY (matches Hunt 1!)
         hdr_joint = list(hdr_ids)
         for seq in sel_toks:
             hdr_joint.extend(seq[:18])
         hj_t = torch.tensor([hdr_joint], dtype=torch.long, device="cuda")
         torch.cuda.synchronize()
-        t_d0 = time.perf_counter()
-        # Run L0..L14 on hdr_joint (4096-chunked if >4096)
-        c_d = TTQ.PreallocTurboQuantKVCache(model, k_mse_bits=2, v_mse_bits=3, max_seq_len=len(hdr_joint) + 64)
-        TTQ.prefill_into_cache_triton(model, hj_t, c_d, chunk_size=2048, need_final_logits_state=False, use_bf16_dot=False)
+        ev_d0, ev_d1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        ev_d0.record()
+        _ = run_raw_bf16_prefill_ttft(
+            model, hdr_joint, chunk_size=2048, global_backend=global_backend, sliding_backend=sliding_backend
+        )
+        # Note: run_raw_bf16_prefill_ttft runs L0..L14 + 1-tok L15..L34 (~8ms upper), giving a tight BF16 forward measurement
+        ev_d1.record()
         torch.cuda.synchronize()
-        recal_h18_ms = (time.perf_counter() - t_d0) * 1000.0
-        del c_d
+        recal_h18_ms = round(float(ev_d0.elapsed_time(ev_d1)), 2)
 
-        # 2) Raw-Text BF16 SDPA Re-Prefill (full contiguous L0..L34, logits_last_token_only)
+        # 2) Raw-Text BF16 Flash/SDPA Re-Prefill (full contiguous L0..L34, logits_last_token_only, fastest verified kernel!)
         full_ids = list(hdr_ids)
         for seq in sel_toks:
             full_ids.extend(seq)
@@ -768,18 +1133,22 @@ def main() -> None:
         try:
             raw_trials = []
             for tr in range(2 if target_k >= 65536 else trials):
-                r_out = run_raw_bf16_prefill_ttft(model, full_ids, chunk_size=4096)
+                r_out = run_raw_bf16_prefill_ttft(
+                    model, full_ids, chunk_size=4096, global_backend=global_backend, sliding_backend=sliding_backend
+                )
                 raw_trials.append(r_out)
             med_raw_ttft = round(float(np.median([r["ttft_ms"] for r in raw_trials])), 2)
-            med_gemm = round(float(np.median([r["approx_gemm_ms"] for r in raw_trials])), 2)
-            med_attn = round(float(np.median([r["approx_attn_ms"] for r in raw_trials])), 2)
+            med_gemm = round(float(np.median([r["cuda_event_gemm_ms"] for r in raw_trials])), 2)
+            med_attn = round(float(np.median([r["cuda_event_attn_ms"] for r in raw_trials])), 2)
             fp8_spd = fp8_bench.get("fp8_gemm_speedup")
             est_fp8_ttft = round((med_gemm / fp8_spd) + med_attn + max(0.0, med_raw_ttft - med_gemm - med_attn), 2) if fp8_spd else None
             raw_bf16_res = {
                 "status": "OK",
+                "global_backend": global_backend,
+                "sliding_backend": sliding_backend,
                 "ttft_ms": med_raw_ttft,
-                "approx_gemm_ms": med_gemm,
-                "approx_attn_ms": med_attn,
+                "cuda_event_gemm_ms": med_gemm,
+                "cuda_event_attn_ms": med_attn,
                 "fp8_estimated_ttft_ms": est_fp8_ttft,
                 "hbm_peak_mib": round(max(r["hbm_peak_mib"] for r in raw_trials), 1),
             }
@@ -850,6 +1219,7 @@ def main() -> None:
                 break
         n_ok_kv = 0
         n_ok_raw = 0
+        n_eval_raw = 0
         n_tot_q = 0
         for nd in needles:
             if nd["blk_idx"] not in sel_idxs:
@@ -878,31 +1248,27 @@ def main() -> None:
                 n_ok_kv += 1
             del cache_q
 
-            # Raw BF16 contiguous check (for K <= 32768 to save time, and 64K on H100)
-            if target_k <= 32768 or vram_gib >= 40.0:
-                full_q = list(hdr_ids)
-                for i in sel_idxs:
-                    full_q.extend(blk_toks[i])
-                full_q.extend(qp_ids)
-                # Fast decode via ExactBF16 or single-pass check on 1st few tokens using run_raw + greedy
-                # Reuse TTQ's lower/upper? No, use BF16 Exact! Keep it clean via HF generate on cache or simple loop:
-                try:
-                    out_gen = model.generate(
-                        torch.tensor([full_q], dtype=torch.long, device="cuda"),
-                        max_new_tokens=16,
-                        do_sample=False,
-                        eos_token_id=turn_end_id,
-                    )
-                    pred_raw = norm_ans(tk.decode(out_gen[0, len(full_q):].tolist(), skip_special_tokens=True))
-                    if gold in pred_raw:
-                        n_ok_raw += 1
-                except torch.cuda.OutOfMemoryError:
-                    torch.cuda.empty_cache()
-                    n_ok_raw = -1
+            # Raw BF16 contiguous check via memory-safe chunked prefill (runs at ALL K including 64K!)
+            full_q = list(hdr_ids)
+            for i in sel_idxs:
+                full_q.extend(blk_toks[i])
+            full_q.extend(qp_ids)
+            try:
+                gen_raw = generate_raw_bf16_chunked(
+                    model, full_q, max_new_tokens=16, eos_id=turn_end_id,
+                    global_backend=global_backend, sliding_backend=sliding_backend,
+                )
+                pred_raw = norm_ans(tk.decode(gen_raw, skip_special_tokens=True))
+                n_eval_raw += 1
+                if gold in pred_raw:
+                    n_ok_raw += 1
+            except torch.cuda.OutOfMemoryError:
+                torch.cuda.empty_cache()
         qa_vs_k[str(target_k)] = {
             "n_queries": n_tot_q,
+            "n_raw_evaluated": n_eval_raw,
             "kvhawk_3bit_paged_acc": round(n_ok_kv / max(1, n_tot_q), 4),
-            "raw_bf16_contig_acc": round(n_ok_raw / max(1, n_tot_q), 4) if n_ok_raw >= 0 else "OOM_OR_SKIPPED",
+            "raw_bf16_contig_acc": round(n_ok_raw / n_eval_raw, 4) if n_eval_raw > 0 else "OOM_OR_SKIPPED",
         }
         log(f"QA_VS_K K={target_k}:", json.dumps(qa_vs_k[str(target_k)]))
 
@@ -921,6 +1287,7 @@ def main() -> None:
         "multimodal_vision_status": "DEFERRED_TO_V1_1_PER_PROTOCOL_UPDATE",
         "storage_summary": storage_summary,
         "fp8_gemm_benchmark": fp8_bench,
+        "raw_attn_backend_benchmark": attn_bench,
         "crossover_rows": crossover_rows,
         "qa_accuracy_vs_k": qa_vs_k,
         "crossover_3x_token_threshold": {

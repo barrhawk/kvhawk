@@ -77,11 +77,11 @@ def _peft_safe_get_text_model(model: nn.Module) -> nn.Module:
 YD.get_text_model = _peft_safe_get_text_model
 
 OUT = WDIR / "out_stage2b"
-OUT.mkdir(parents=True, exist_ok=True)
 T0 = time.time()
 
 
 def log(*a) -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
     msg = f"[{time.time() - T0:7.1f}s] " + " ".join(str(x) for x in a)
     print(msg, flush=True)
     with open(OUT / "stage2b.log", "a", encoding="utf-8") as fh:

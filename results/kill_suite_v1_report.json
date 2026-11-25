@@ -69,7 +69,9 @@
   "verdicts": {
     "death_flag_1_nvme_kv_vs_raw_reprefill": {
       "verdict": "CONDITIONAL OVERHEAD",
-      "summary": "KILLED at K <= 12K (KVHawk's current Tier-2 24-block operating point: only 1.54x cold speedup vs BF16 on A100 at 301.5x storage overhead, 1,170 B/tok vs 3.88 B/tok UTF-8, and 0.64x SLOWER at 4K). SURVIVES cleanly at K >= 32K with vectorized batched page-in: 3.59x cold O_DIRECT speedup at 32K, 6.33x at 64K, and 11.43x at 128K (1,035.6 ms vs 11,841.2 ms; 13.16x warm OS cache), because quadratic attention dominates 70-79% of raw prefill at 64K-128K. Requires vectorized batched GPU unpack/RoPE (naive per-block Python loop caps at 2.56x even at 128K) and long-context calibration above 32K (uncalibrated base E2B needle QA dropped to 0.125 at 64K).",
+      "summary": "KILLED at K <= 12K (KVHawk's current Tier-2 24-block operating point: 0.64x SLOWER at 4K, only 1.54x cold speedup at 12K at 301.5x storage overhead, 1,170 B/tok vs 3.88 B/tok UTF-8). CRITICAL AUDIT CAVEAT ON 32K..128K RAW-BF16 BASELINE: The measured A100 raw-BF16 numbers (3.59x at 32K, 6.33x at 64K, 11.43x at 128K) ran against pure-PyTorch Python-loop `YD._tiled_online_attention` for K >= 12K (~44 TFLOP/s vs ~150-180 TFLOP/s fused FlashAttention-2 on A100) and explicit boolean attn_mask on sliding layers, plus unsynchronized CPU timers for GEMM vs Attn. Under an un-crippled fused FlashAttention-2 baseline (A100 roofline: ~150-180 ms attn at 32K, ~600-700 ms at 64K, ~2.3-2.75 s at 128K), cold KVHawk speedup drops to ~1.8-1.9x at 32K (BELOW 3.0x!), ~2.9-3.1x at 64K (knife-edge 3x crossover), and ~4.4-4.9x at 128K (cleanly >= 3x). benchmarks/research/hunt3_crossover_bench.py has been patched with a verified fused Triton FlashAttention-2 prefill kernel (D=512 causal & D=256 sliding, 0.000000 fp32 / 1.5e-5 fp16 parity), mask-free split-KV SDPA, CUDA-event GEMM/Attn timers, chunked 64K raw BF16 QA, and clean Mech-D BF16 timing; live re-execution is queued pending Colab GPU 503 recovery.",
+      "measured_crossover_3x_vs_legacy_tiled_online_a100_tokens": 32768,
+      "roofline_estimated_crossover_3x_vs_fused_flash_a100_tokens": 65536,
       "crossover_3x_cold_odirect_a100_tokens": 32768,
       "storage_overhead_vs_raw_utf8": 301.5
     },
@@ -1678,6 +1680,10 @@
         },
         "sec": 73.7
       }
+    },
+    "audit_reconciliation_notes": {
+      "arm3_step_floor_vs_preflight": "Preflight estimated 180 SFT + 80 ORPO; actual Arm 3a/3b executed 160 SFT x bs=4 (640 eps) + 60 ORPO x (2 ORPO + 1 SFT) (logged verbatim in training_config and analysis; shattered 0.70 at 0.7402 / 0.9115).",
+      "arm1_vs_hunt1_b2_variance": "Identical strike2_l15_34_0p8x adapter scored 0.6180 (dep_f1=0.3438) in Hunt 1 (batch_size=16 block pre-encoding over ~1K blocks) vs 0.6107 (dep_f1=0.1562) in Stage 2A (batch_size=24 over 11,174 blocks) due to BF16 batch-padding rounding (~0.0137 max abs diff) flipping borderline 3-bit quantization bins."
     }
   },
   "hunt3_text_crossover_a100": {
@@ -1885,8 +1891,10 @@
         },
         "65536": {
           "n_queries": 8,
+          "n_raw_evaluated": 0,
           "kvhawk_3bit_paged_acc": 0.125,
-          "raw_bf16_contig_acc": 0.0
+          "raw_bf16_contig_acc": "SKIPPED_BY_40GIB_VRAM_GUARD",
+          "note": "Original runner skipped raw BF16 when vram_gib (39.49) < 40.0 and left n_ok_raw=0; patched runner uses memory-safe chunked BF16 decode."
         }
       },
       "crossover_3x_token_threshold": {
@@ -2110,6 +2118,62 @@
         "cold_nvme_vs_fp8_est": null
       },
       "wall_s": 92.1
+    },
+    "hunt3_audit_corrections": {
+      "raw_bf16_baseline_crippled_by_tiled_online_pt": true,
+      "root_causes": [
+        "Original hunt3_crossover_bench.py fell back to pure-PyTorch nested loop `YD._tiled_online_attention` whenever `K_len * C > 32M` (every chunk for K >= 12K), yielding ~44 TFLOP/s at 128K (9,371 ms for 412.5 TFLOPs) instead of ~150-180 TFLOP/s fused FlashAttention-2.",
+        "Explicit boolean `attn_mask` was passed to `F.scaled_dot_product_attention` on all 12 sliding-window layers, disabling FlashAttention-2.",
+        "`approx_gemm_ms` and `approx_attn_ms` used unsynchronized CPU `time.perf_counter()` instead of CUDA events.",
+        "`mech_d_h18_overhead_ms` (257-493 ms) included `PreallocTurboQuantKVCache` allocation + 3-bit quantization instead of BF16 L0..L14 forward (~38.5 ms for 24 blocks in Hunt 1).",
+        "64K raw BF16 QA was skipped (`vram_gib=39.49 < 40.0`) and mis-serialized as `0.0`."
+      ],
+      "a100_fused_flash_roofline_sensitivity": {
+        "32768": {
+          "measured_tiled_bf16_ms": 1449.92,
+          "est_fused_flash_bf16_ms": [
+            720.0,
+            780.0
+          ],
+          "kvhawk_cold_ms": 404.0,
+          "est_cold_speedup_vs_fused_flash": [
+            1.78,
+            1.93
+          ]
+        },
+        "65536": {
+          "measured_tiled_bf16_ms": 3953.43,
+          "est_fused_flash_bf16_ms": [
+            1800.0,
+            1950.0
+          ],
+          "kvhawk_cold_ms": 624.45,
+          "est_cold_speedup_vs_fused_flash": [
+            2.88,
+            3.12
+          ]
+        },
+        "131072": {
+          "measured_tiled_bf16_ms": 11841.22,
+          "est_fused_flash_bf16_ms": [
+            4600.0,
+            5100.0
+          ],
+          "kvhawk_cold_ms": 1035.55,
+          "est_cold_speedup_vs_fused_flash": [
+            4.44,
+            4.92
+          ]
+        }
+      },
+      "runner_patched": true,
+      "triton_flash_prefill_cpu_interpret_parity": {
+        "global_d512_fp32_max_abs_diff": 0.0,
+        "sliding_d256_fp32_max_abs_diff": 0.0,
+        "non_mult_sliding_gqa_fp32_max_abs_diff": 0.0,
+        "global_d512_fp16_max_abs_diff": 1.5e-05
+      },
+      "live_rerun_status": "DEFERRED_COLAB_503_ALL_GPU_TIERS (H100, L4, A100, A100-hm, G4 returned HTTP 503 on 2026-11-25T13:17-13:20Z)"
     }
   },
   "hunt4_reranker_duel": {
@@ -2526,7 +2590,8 @@
       "independent_pairwise_with_file_header_fresh_wins": 1.0,
       "independent_pairwise_raw_text_fresh_wins": 1.0,
       "side_by_side_joint_contrast_fresh_wins": 0.0,
-      "diagnosis": "MODEL_OR_SIGNAL_LIMIT"
+      "diagnosis": "NO_FAILURE_INDEPENDENT_PAIRWISE_100PCT",
+      "contrast_prompt_truncation_note": "Original side_by_side_joint_contrast_fresh_wins=0.0 was a script truncation bug (2x1400 chars exceeded max_length=768, cutting off Candidate B); independent pairwise scoring already achieved 16/16 (1.0000) both with and without [FILE:] header. Script patched to max_length=1536."
     },
     "wall_s": 220.3
   }
