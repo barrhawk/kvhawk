@@ -2590,7 +2590,8 @@ class KVHawkWorkspace:
         lock_cm = self._rlock if self._is_cpu_mode else self._wlock
         with lock_cm:
             t_req0 = time.perf_counter()
-            max_tok = max(1, min(128, int(max_new_tokens)))
+            cap_tok = 96 if self._selector_adapter_loaded else 48
+            max_tok = max(1, min(cap_tok, int(max_new_tokens)))
             max_sel = max(1, int(max_selected))
             cand_k = max(max_sel, int(candidate_blocks))
             loc = self.locate(
