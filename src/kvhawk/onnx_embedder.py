@@ -36,7 +36,18 @@ RERANKER_MODEL_PRESETS: dict[str, tuple[str, int]] = {
     "fast-reranker": ("Xenova/ms-marco-MiniLM-L-2-v2", 96),
     "minilm-reranker": ("Xenova/ms-marco-MiniLM-L-6-v2", 256),
     "bge-reranker-base": ("Xenova/bge-reranker-base", 512),
+    "bge-m3": ("BAAI/bge-reranker-v2-m3", 512),
+    "bge-reranker-v2-m3": ("BAAI/bge-reranker-v2-m3", 512),
+    "bge-m3-onnx": ("gpahal/bge-reranker-v2-m3-onnx-int8", 512),
 }
+
+_STRONG_CODE_RERANKER_TAGS = (
+    "bge-reranker-v2-m3",
+    "bge-reranker-v2",
+    "bge-reranker-large",
+    "qwen3-reranker",
+    "bge_m3_hash_test",
+)
 
 
 def resolve_onnx_model_spec(model_id: str | None, max_tokens: int | None = None) -> tuple[str, int]:
@@ -844,7 +855,8 @@ class OnnxCrossEncoderReranker:
             self.model_id, resolved_max = spec
             self.max_tokens = max(32, int(resolved_max))
             self.disabled_reason = None
-        self.is_hash_test = self.model_id == "hash_reranker_test"
+        self.is_hash_test = self.model_id in ("hash_reranker_test", "bge_m3_hash_test")
+        self.is_strong_code_reranker = any(tag in self.model_id.lower() for tag in _STRONG_CODE_RERANKER_TAGS)
         self._hw = detect_intel_hardware()
         if num_threads is not None:
             self.num_threads = int(num_threads)
@@ -853,11 +865,14 @@ class OnnxCrossEncoderReranker:
             self.num_threads = int(self._hw["p_cores_physical"])
         else:
             self.num_threads = min(6, _recommended_cpu_threads(self._hw))
-        self.onnx_variant = "hash_reranker_test" if self.is_hash_test else "unloaded"
+        self.onnx_variant = self.model_id if self.is_hash_test else "unloaded"
         self._lock = threading.Lock()
         self._tok = None
         self._sess = None
         self._input_names: set[str] = set()
+        self._torch_tok = None
+        self._torch_model = None
+        self._torch_device: str | None = None
 
     @property
     def is_available(self) -> bool:
@@ -896,15 +911,39 @@ class OnnxCrossEncoderReranker:
             raise FileNotFoundError(f"Could not resolve ONNX weights for reranker {self.model_id!r}")
         return tok_path, onnx_path, selected
 
+    def _try_load_torch_backend(self) -> bool:
+        """Optional lazy-imported PyTorch FP16/CUDA cross-encoder fallback (ONLY for PyTorch-only repos like BAAI/bge-reranker-v2-m3)."""
+        try:
+            import torch
+            from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+            use_cuda = torch.cuda.is_available()
+            dev = "cuda" if use_cuda else "cpu"
+            dtype = torch.float16 if use_cuda else torch.float32
+            tok = AutoTokenizer.from_pretrained(self.model_id)
+            try:
+                mdl = AutoModelForSequenceClassification.from_pretrained(self.model_id, dtype=dtype)
+            except TypeError:
+                mdl = AutoModelForSequenceClassification.from_pretrained(self.model_id, torch_dtype=dtype)
+            mdl.to(dev)
+            mdl.eval()
+            self._torch_tok = tok
+            self._torch_model = mdl
+            self._torch_device = dev
+            self.onnx_variant = f"torch_{'cuda_fp16' if use_cuda else 'cpu_fp32'}"
+            return True
+        except Exception:
+            return False
+
     def ensure_loaded(self) -> bool:
         if not self.is_available:
             return False
-        if self.is_hash_test or self._sess is not None:
+        if self.is_hash_test or self._sess is not None or self._torch_model is not None:
             return True
         with self._lock:
             if not self.is_available:
                 return False
-            if self._sess is not None:
+            if self._sess is not None or self._torch_model is not None:
                 return True
             try:
                 import onnxruntime as ort
@@ -939,13 +978,18 @@ class OnnxCrossEncoderReranker:
                     so.add_session_config_entry("session.intra_op.allow_spinning", "1")
                 except Exception:
                     pass
-                sess = ort.InferenceSession(str(onnx_path), sess_options=so, providers=["CPUExecutionProvider"])
+                avail_eps = set(ort.get_available_providers())
+                providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if "CUDAExecutionProvider" in avail_eps else ["CPUExecutionProvider"]
+                sess = ort.InferenceSession(str(onnx_path), sess_options=so, providers=providers)
                 self._tok = tok
                 self._sess = sess
                 self._input_names = {inp.name for inp in sess.get_inputs()}
-                self.onnx_variant = selected
+                active_ep = sess.get_providers()[0] if sess.get_providers() else "CPUExecutionProvider"
+                self.onnx_variant = f"{selected}@{active_ep}" if active_ep != "CPUExecutionProvider" else selected
                 return True
             except Exception as exc:
+                if self._try_load_torch_backend():
+                    return True
                 self.disabled_reason = f"unavailable: {exc}"
                 return False
 
@@ -959,8 +1003,41 @@ class OnnxCrossEncoderReranker:
             p_toks = set(re.findall(r"[a-z0-9_]{2,}", p_low))
             overlap = len(q_toks & p_toks)
             exact_phrase = 2.0 if query.strip().lower() in p_low else 0.0
-            scores[i] = float(overlap) / max(1.0, float(len(q_toks))) * 4.0 + exact_phrase - 1.5
+            if overlap == 0 and exact_phrase == 0.0:
+                scores[i] = -6.0
+            else:
+                scores[i] = float(overlap) / max(1.0, float(len(q_toks))) * 4.0 + exact_phrase - 1.5
         return scores
+
+    def _score_pairs_torch(self, query: str, passages: list[str], batch_size: int) -> np.ndarray:
+        import torch
+
+        assert self._torch_tok is not None and self._torch_model is not None and self._torch_device is not None
+        char_cap = max(512, self.max_tokens * 5)
+        pairs = [(query, p[:char_cap]) for p in passages]
+        n = len(pairs)
+        out = np.empty((n,), dtype=np.float32)
+        bs = max(1, int(batch_size))
+        with torch.no_grad():
+            for s0 in range(0, n, bs):
+                b_pairs = pairs[s0 : s0 + bs]
+                enc = self._torch_tok(
+                    b_pairs,
+                    padding=True,
+                    truncation=True,
+                    max_length=self.max_tokens,
+                    return_tensors="pt",
+                )
+                enc = {k: v.to(self._torch_device) for k, v in enc.items()}
+                logits = self._torch_model(**enc).logits.float().detach().cpu().numpy()
+                if logits.ndim == 2 and logits.shape[1] == 1:
+                    sc = logits[:, 0]
+                elif logits.ndim == 2 and logits.shape[1] >= 2:
+                    sc = logits[:, 1] - logits[:, 0]
+                else:
+                    sc = logits.reshape(-1)
+                out[s0 : s0 + len(b_pairs)] = sc
+        return out
 
     def score_pairs(self, query: str, passages: list[str], batch_size: int = 24) -> np.ndarray | None:
         if not passages:
@@ -971,6 +1048,8 @@ class OnnxCrossEncoderReranker:
             return self._hash_score_pairs(query, passages)
         if not self.ensure_loaded():
             return None
+        if self._torch_model is not None:
+            return self._score_pairs_torch(query, passages, batch_size=batch_size)
         assert self._tok is not None and self._sess is not None
 
         bs = max(1, int(batch_size))

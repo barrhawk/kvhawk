@@ -703,7 +703,7 @@ def main():
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
     ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (bge-small, arctic-xs, arctic-s, minilm)")
     ap.add_argument("--dense-max-tokens", type=int, default=None, help="Max token length for CPU ONNX dense encoder")
-    ap.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 INT8 ONNX cross-encoder reranker (auto, ms-marco-minilm, off, or model path)")
+    ap.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 / Tier-1.5 cross-encoder reranker (auto, bge-m3, bge-reranker-v2-m3, ms-marco-minilm, off, or model path)")
     ap.add_argument("--reranker-top-n", type=int, default=24, help="Candidate pool size sent to Stage-2 cross-encoder reranker")
     ap.add_argument("--selector-adapter", default=None, help="Optional BF16 L15..L34 PEFT safetensors adapter path for Tier-2 GPU selector")
     ap.add_argument("--multi-workspace", action="store_true", help="Enable roots-aware LRU multi-workspace UDS/HTTP multiplexer (~/.kvhawk/workspaces/<repo_hash>/)")

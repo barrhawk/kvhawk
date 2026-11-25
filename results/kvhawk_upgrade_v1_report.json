@@ -1,0 +1,979 @@
+{
+  "report_id": "kvhawk_upgrade_v1_tracks_1_2_3",
+  "date_utc": "2026-11-25",
+  "repo": "barrhawk/kvhawk",
+  "compute_spend": {
+    "colab_balance_before_cu": 2472.4,
+    "colab_balance_after_cu": 2465.94,
+    "total_cu_spent": 6.46,
+    "budget_cap_cu": 25.0,
+    "active_sessions_after": 0,
+    "usage_rate_after_cu_per_hr": 0.0
+  },
+  "track1_tier15_bge_reranker_graph": {
+    "description": "BAAI/bge-reranker-v2-m3 (zero-PyTorch ONNX Runtime default + lazy CUDA FP16 fallback) + 1-hop AST symbol_graph dependency synthesis + calibrated tau_abst/tau_sel abstention in KVHawkWorkspace",
+    "live_cuda_t4": {
+      "reranker_model": "BAAI/bge-reranker-v2-m3",
+      "reranker_variant": "torch_cuda_fp16",
+      "synthesis_mode": "verbatim_select_tier15_reranker_graph",
+      "pos_cold_ms": 5994.04,
+      "pos_warm_ms": 34.57,
+      "pos_rerank_ms": 33.04,
+      "pos_max_prob": 0.9933,
+      "pos_abstained": false,
+      "pos_paths": [
+        "pkg/auth_gate.py",
+        "pkg/crypto_core.py"
+      ],
+      "pos_dependencies": [],
+      "neg_max_prob": 0.0,
+      "neg_abstained": true,
+      "neg_selected_blocks": 0
+    },
+    "live_cuda_a100": {
+      "reranker_model": "BAAI/bge-reranker-v2-m3",
+      "reranker_variant": "torch_cuda_fp16",
+      "synthesis_mode": "verbatim_select_tier15_reranker_graph",
+      "pos_cold_ms": 18051.93,
+      "pos_warm_ms": 22.06,
+      "pos_rerank_ms": 20.72,
+      "pos_max_prob": 0.9933,
+      "pos_abstained": false,
+      "pos_paths": [
+        "pkg/auth_gate.py",
+        "pkg/crypto_core.py"
+      ],
+      "pos_dependencies": [],
+      "neg_max_prob": 0.0,
+      "neg_abstained": true,
+      "neg_selected_blocks": 0
+    },
+    "kill_suite_v1_unseen64_reference": {
+      "model": "BAAI/bge-reranker-v2-m3",
+      "calibrated_bid_f1": 0.8776,
+      "latency_ms_24cands": 75.1,
+      "vram_gib": 1.36,
+      "kv_disk_bytes_per_tok": 0
+    },
+    "zero_pytorch_cpu_import_verified": true
+  },
+  "track2_fused_triton_rope_paging": {
+    "module": "src/kvhawk/fused_rope_paging.py",
+    "method": "Single-pass Kronecker-FWHT (H_16 x H_32) + ROT_16 half-split RoPE + 2b+1b QJL repack in SRAM + zero-copy V memcpy",
+    "frozen_stage25_compat": true,
+    "microbench_t4": {
+      "gpu": "Tesla T4",
+      "parity": {
+        "n_tokens": 2048,
+        "idx_byte_match": 0.999996,
+        "qjl_byte_match": 0.999825,
+        "kn_max_abs_diff": 0.0,
+        "rn_max_abs_diff": 0.0,
+        "inner_product_cos_sim": 0.999993,
+        "inner_product_max_abs_diff": 13.321952819824219
+      },
+      "timings": [
+        {
+          "n_tokens": 4096,
+          "legacy_pytorch_ms": 90.02,
+          "fused_triton_ms": 4.64,
+          "speedup_x": 19.38,
+          "effective_gb_s": 2.1
+        },
+        {
+          "n_tokens": 32768,
+          "legacy_pytorch_ms": 688.3,
+          "fused_triton_ms": 14.32,
+          "speedup_x": 48.08,
+          "effective_gb_s": 5.4
+        },
+        {
+          "n_tokens": 65536,
+          "legacy_pytorch_ms": 1385.41,
+          "fused_triton_ms": 29.61,
+          "speedup_x": 46.78,
+          "effective_gb_s": 5.2
+        },
+        {
+          "n_tokens": 131072,
+          "legacy_pytorch_ms": 2769.19,
+          "fused_triton_ms": 59.04,
+          "speedup_x": 46.9,
+          "effective_gb_s": 5.2
+        }
+      ]
+    },
+    "microbench_a100": {
+      "gpu": "NVIDIA A100-SXM4-40GB",
+      "parity": {
+        "n_tokens": 2048,
+        "idx_byte_match": 1.0,
+        "qjl_byte_match": 1.0,
+        "kn_max_abs_diff": 0.0,
+        "rn_max_abs_diff": 0.0,
+        "inner_product_cos_sim": 1.0,
+        "inner_product_max_abs_diff": 0.0
+      },
+      "timings": [
+        {
+          "n_tokens": 4096,
+          "legacy_pytorch_ms": 26.6,
+          "fused_triton_ms": 1.17,
+          "speedup_x": 22.65,
+          "effective_gb_s": 8.2
+        },
+        {
+          "n_tokens": 32768,
+          "legacy_pytorch_ms": 128.63,
+          "fused_triton_ms": 4.13,
+          "speedup_x": 31.14,
+          "effective_gb_s": 18.6
+        },
+        {
+          "n_tokens": 65536,
+          "legacy_pytorch_ms": 257.14,
+          "fused_triton_ms": 7.63,
+          "speedup_x": 33.7,
+          "effective_gb_s": 20.1
+        },
+        {
+          "n_tokens": 131072,
+          "legacy_pytorch_ms": 513.38,
+          "fused_triton_ms": 14.6,
+          "speedup_x": 35.16,
+          "effective_gb_s": 21.0
+        }
+      ]
+    },
+    "hunt3_a100_vs_fused_triton_flash2": {
+      "hunt": "hunt3_text_crossover",
+      "gpu": "NVIDIA A100-SXM4-40GB",
+      "vram_gib": 39.49,
+      "model_id": "google/gemma-4-e2b-it-qat-q4_0-unquantized",
+      "multimodal_vision_status": "DEFERRED_TO_V1_1_PER_PROTOCOL_UPDATE",
+      "storage_summary": {
+        "kvhawk_3bit_payload_bytes_per_tok": 1170.0,
+        "kvhawk_3bit_aligned_disk_bytes_per_tok": 1173.88,
+        "raw_utf8_text_bytes_per_tok": 3.88,
+        "bf16_global_kv_bytes_per_tok": 6144,
+        "ratio_3bit_kv_vs_raw_text": 301.5
+      },
+      "fp8_gemm_benchmark": {
+        "shape": [
+          4096,
+          1536,
+          6144
+        ],
+        "bf16_gemm_ms": 0.389,
+        "fp8_gemm_ms": null,
+        "fp8_gemm_speedup": null,
+        "note": "fp8_err:RuntimeError:torch._scaled_mm is only supported on CUDA devices with compute capability >= 9.0 or 8.9, or ROCm MI300+"
+      },
+      "raw_attn_backend_benchmark": {
+        "global_d512": {
+          "split_kv_efficient_sdpa": {
+            "status": "ERR:RuntimeError:The size of tensor a (512) must match the size of tensor b (0) at non-singleton dimension 2"
+          },
+          "triton_flash_d512": {
+            "status": "OK",
+            "ms_4k_x_32k": 30.397,
+            "max_diff": 0.00098
+          },
+          "legacy_tiled_online_pt": {
+            "status": "OK",
+            "ms_4k_x_32k": 52.172,
+            "max_diff": 0.0
+          }
+        },
+        "sliding_d256": {
+          "triton_flash_sliding_d256": {
+            "status": "OK",
+            "ms_4k_x_4608": 0.272,
+            "max_diff": 0.00293
+          },
+          "sdpa_bool_mask": {
+            "status": "OK",
+            "ms_4k_x_4608": 2.628,
+            "max_diff": 0.00293
+          }
+        },
+        "chosen_global_backend": "triton_flash_d512",
+        "chosen_sliding_backend": "triton_flash_sliding_d256"
+      },
+      "crossover_rows": [
+        {
+          "target_k": 4096,
+          "actual_k": 4419,
+          "n_blocks": 9,
+          "nvme_mb_read": 4.95,
+          "cold_nvme_mode": "O_DIRECT",
+          "kvhawk_cold": {
+            "nvme_read_ms": 5.52,
+            "h2d_unpack_ms": 4.35,
+            "rope_repack_ms": 17.8,
+            "query_and_first_tok_ms": 121.38,
+            "total_ttft_ms": 150.25,
+            "total_with_mech_d_h18_ms": 2863.5,
+            "hbm_peak_mib": 9981.8
+          },
+          "kvhawk_warm_os_cache": {
+            "nvme_read_ms": 1.34,
+            "total_ttft_ms": 144.83
+          },
+          "mech_d_h18_overhead_ms": 2713.25,
+          "raw_bf16_sdpa": {
+            "status": "OK",
+            "global_backend": "triton_flash_d512",
+            "sliding_backend": "triton_flash_sliding_d256",
+            "ttft_ms": 118.21,
+            "cuda_event_gemm_ms": 65.55,
+            "cuda_event_attn_ms": 14.19,
+            "fp8_estimated_ttft_ms": null,
+            "hbm_peak_mib": 10405.7
+          },
+          "speedup_cold_vs_raw_bf16": 0.79,
+          "speedup_warm_vs_raw_bf16": 0.82,
+          "speedup_cold_vs_fp8_est": null
+        },
+        {
+          "target_k": 12288,
+          "actual_k": 12773,
+          "n_blocks": 26,
+          "nvme_mb_read": 14.3,
+          "cold_nvme_mode": "O_DIRECT",
+          "kvhawk_cold": {
+            "nvme_read_ms": 15.07,
+            "h2d_unpack_ms": 10.26,
+            "rope_repack_ms": 18.71,
+            "query_and_first_tok_ms": 126.57,
+            "total_ttft_ms": 171.12,
+            "total_with_mech_d_h18_ms": 468.44,
+            "hbm_peak_mib": 10064.8
+          },
+          "kvhawk_warm_os_cache": {
+            "nvme_read_ms": 4.24,
+            "total_ttft_ms": 159.67
+          },
+          "mech_d_h18_overhead_ms": 297.32,
+          "raw_bf16_sdpa": {
+            "status": "OK",
+            "global_backend": "triton_flash_d512",
+            "sliding_backend": "triton_flash_sliding_d256",
+            "ttft_ms": 276.99,
+            "cuda_event_gemm_ms": 166.77,
+            "cuda_event_attn_ms": 72.14,
+            "fp8_estimated_ttft_ms": null,
+            "hbm_peak_mib": 10582.0
+          },
+          "speedup_cold_vs_raw_bf16": 1.62,
+          "speedup_warm_vs_raw_bf16": 1.73,
+          "speedup_cold_vs_fp8_est": null
+        },
+        {
+          "target_k": 32768,
+          "actual_k": 32815,
+          "n_blocks": 67,
+          "nvme_mb_read": 36.74,
+          "cold_nvme_mode": "O_DIRECT",
+          "kvhawk_cold": {
+            "nvme_read_ms": 47.73,
+            "h2d_unpack_ms": 25.33,
+            "rope_repack_ms": 21.25,
+            "query_and_first_tok_ms": 127.7,
+            "total_ttft_ms": 223.05,
+            "total_with_mech_d_h18_ms": 519.51,
+            "hbm_peak_mib": 10262.9
+          },
+          "kvhawk_warm_os_cache": {
+            "nvme_read_ms": 19.07,
+            "total_ttft_ms": 193.61
+          },
+          "mech_d_h18_overhead_ms": 296.46,
+          "raw_bf16_sdpa": {
+            "status": "OK",
+            "global_backend": "triton_flash_d512",
+            "sliding_backend": "triton_flash_sliding_d256",
+            "ttft_ms": 874.18,
+            "cuda_event_gemm_ms": 419.23,
+            "cuda_event_attn_ms": 404.46,
+            "fp8_estimated_ttft_ms": null,
+            "hbm_peak_mib": 10703.4
+          },
+          "speedup_cold_vs_raw_bf16": 3.92,
+          "speedup_warm_vs_raw_bf16": 4.52,
+          "speedup_cold_vs_fp8_est": null
+        },
+        {
+          "target_k": 65536,
+          "actual_k": 65698,
+          "n_blocks": 134,
+          "nvme_mb_read": 73.56,
+          "cold_nvme_mode": "O_DIRECT",
+          "kvhawk_cold": {
+            "nvme_read_ms": 100.64,
+            "h2d_unpack_ms": 48.63,
+            "rope_repack_ms": 26.2,
+            "query_and_first_tok_ms": 136.36,
+            "total_ttft_ms": 309.44,
+            "total_with_mech_d_h18_ms": 650.0,
+            "hbm_peak_mib": 10588.9
+          },
+          "kvhawk_warm_os_cache": {
+            "nvme_read_ms": 43.6,
+            "total_ttft_ms": 252.15
+          },
+          "mech_d_h18_overhead_ms": 340.56,
+          "raw_bf16_sdpa": {
+            "status": "OK",
+            "global_backend": "triton_flash_d512",
+            "sliding_backend": "triton_flash_sliding_d256",
+            "ttft_ms": 2440.97,
+            "cuda_event_gemm_ms": 837.23,
+            "cuda_event_attn_ms": 1517.49,
+            "fp8_estimated_ttft_ms": null,
+            "hbm_peak_mib": 11371.5
+          },
+          "speedup_cold_vs_raw_bf16": 7.89,
+          "speedup_warm_vs_raw_bf16": 9.68,
+          "speedup_cold_vs_fp8_est": null
+        },
+        {
+          "target_k": 131072,
+          "actual_k": 129547,
+          "n_blocks": 264,
+          "nvme_mb_read": 145.03,
+          "cold_nvme_mode": "O_DIRECT",
+          "kvhawk_cold": {
+            "nvme_read_ms": 201.22,
+            "h2d_unpack_ms": 96.69,
+            "rope_repack_ms": 34.96,
+            "query_and_first_tok_ms": 144.65,
+            "total_ttft_ms": 475.37,
+            "total_with_mech_d_h18_ms": 870.81,
+            "hbm_peak_mib": 11225.4
+          },
+          "kvhawk_warm_os_cache": {
+            "nvme_read_ms": 91.95,
+            "total_ttft_ms": 366.2
+          },
+          "mech_d_h18_overhead_ms": 395.44,
+          "raw_bf16_sdpa": {
+            "status": "OK",
+            "global_backend": "triton_flash_d512",
+            "sliding_backend": "triton_flash_sliding_d256",
+            "ttft_ms": 7569.59,
+            "cuda_event_gemm_ms": 1626.08,
+            "cuda_event_attn_ms": 5783.55,
+            "fp8_estimated_ttft_ms": null,
+            "hbm_peak_mib": 12894.6
+          },
+          "speedup_cold_vs_raw_bf16": 15.92,
+          "speedup_warm_vs_raw_bf16": 20.67,
+          "speedup_cold_vs_fp8_est": null
+        }
+      ],
+      "qa_accuracy_vs_k": {
+        "4096": {
+          "n_queries": 8,
+          "n_raw_evaluated": 8,
+          "kvhawk_3bit_paged_acc": 0.625,
+          "raw_bf16_contig_acc": 1.0
+        },
+        "12288": {
+          "n_queries": 8,
+          "n_raw_evaluated": 8,
+          "kvhawk_3bit_paged_acc": 0.875,
+          "raw_bf16_contig_acc": 1.0
+        },
+        "32768": {
+          "n_queries": 8,
+          "n_raw_evaluated": 8,
+          "kvhawk_3bit_paged_acc": 1.0,
+          "raw_bf16_contig_acc": 1.0
+        },
+        "65536": {
+          "n_queries": 8,
+          "n_raw_evaluated": 8,
+          "kvhawk_3bit_paged_acc": 0.0,
+          "raw_bf16_contig_acc": 1.0
+        }
+      },
+      "crossover_3x_token_threshold": {
+        "cold_nvme_vs_raw_bf16": 32768,
+        "warm_os_cache_vs_raw_bf16": 32768,
+        "cold_nvme_vs_fp8_est": null
+      },
+      "wall_s": 169.7
+    },
+    "before_vs_after_128k_a100": {
+      "legacy_kill_suite_v1_rope_repack_ms": 678.7,
+      "track2_fused_rope_repack_ms": 34.96,
+      "track2_isolated_kernel_ms": 14.6,
+      "legacy_kill_suite_v1_cold_ttft_ms": 1134.1,
+      "track2_cold_ttft_ms": 475.37,
+      "track2_warm_ttft_ms": 366.2,
+      "raw_bf16_fused_flash2_ttft_ms": 7569.59,
+      "cold_speedup_vs_flash2_128k": 15.92,
+      "warm_speedup_vs_flash2_128k": 20.67,
+      "crossover_3x_cold_tokens": 32768,
+      "crossover_3x_cold_speedup_at_32k": 3.92,
+      "crossover_3x_warm_speedup_at_32k": 4.52
+    }
+  },
+  "track3_sovereign_stitch_v1_compiler": {
+    "model_name": "kvhawk-e2b-stitch-v1",
+    "base_model_id": "google/gemma-4-e2b-it-qat-q4_0-unquantized",
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "yarn_config": {
+      "factor": 1.0,
+      "nz_rotary_pairs": 64,
+      "mscale": 1.0
+    },
+    "yarn_finding": "Chunked raw BF16 Gemma-4 E2B scored 8/8 (100.0%) at 64K under native 128K RoPE (factor=1.0) and Triton 3-bit attention verified 0.999999 cosine parity through 70K, proving the 64K base E2B 3-bit cliff (0/8) was independent-block stitching SNR rather than RoPE overflow; kvhawk-e2b-stitch-v1 keeps native factor=1.0 RoPE for 4K..128K while apply_global_only_yarn(factor=4..8) remains available for >128K.",
+    "training_config": {
+      "sft_steps": 160,
+      "sft_bs": 4,
+      "orpo_steps": 60,
+      "long_qa_every": 2,
+      "n_trainable_tensors": 410,
+      "n_l0_14_tensors": 210,
+      "train_sec": 1552.1
+    },
+    "artifact": {
+      "adapter_dir": "adapter_kvhawk_e2b_stitch_v1",
+      "safetensors_mb": 92.21,
+      "safetensors_sha256": "66addf40576775fb6371c10c9eb2c945b8cd055284b5e79efb1fb13bff5b9fa0"
+    },
+    "eval": {
+      "unseen64": {
+        "tag": "kvhawk_e2b_stitch_v1",
+        "n": 64,
+        "valid_json": 1.0,
+        "bid_recall": 0.7786,
+        "bid_precision": 0.776,
+        "bid_f1": 0.7772,
+        "exact_bids": 0.6875,
+        "hallucinated_bid_rate": 0.0,
+        "dep_f1": 0.3125,
+        "by_arch": {
+          "exact_needle_precision": 1.0,
+          "kvlayer_override_conflict": 0.5625,
+          "multi_hop_chain": 0.6711,
+          "zero_stem_semantic": 0.875
+        },
+        "med_spec_c8_ms": 601.1,
+        "sec": 143.6
+      },
+      "abstention_neg24": {
+        "tag": "kvhawk_e2b_stitch_v1",
+        "n_negative_windows": 24,
+        "valid_json": 1.0,
+        "abstention_rate": 1.0,
+        "sec": 22.5
+      },
+      "bench_b_qa": {
+        "tag": "kvhawk_e2b_stitch_v1",
+        "n": 40,
+        "paged_3bit_kv_em": 0.975,
+        "paged_3bit_kv_sub": 0.975,
+        "sec": 51.0
+      },
+      "live_100m_pools": {
+        "n_pools": 48,
+        "valid_json": 1.0,
+        "hallucinated_bid_rate": 0.0,
+        "class_A_exact_needle": {
+          "n": 16,
+          "recall_at_5": 1.0,
+          "mrr_at_5": 1.0
+        },
+        "class_B_conceptual_nl": {
+          "n": 20,
+          "recall_at_5": 0.9,
+          "mrr_at_5": 0.7917
+        },
+        "class_D_kvlayer_conflict": {
+          "n": 12,
+          "stale_hits": 0,
+          "override_hit_rate": 1.0
+        },
+        "abstention_eval": {
+          "n_negative_windows": 24,
+          "negative_abstention_recall": 1.0,
+          "positive_false_abstentions": 0,
+          "abstention_precision": 1.0
+        },
+        "sec": 69.3
+      },
+      "base_e2b_long_needle_3bit": {
+        "4096": {
+          "n_queries": 8,
+          "actual_ctx_tokens": 4419,
+          "substring_correct": 5,
+          "substring_acc": 0.625,
+          "strict_exact_correct": 4,
+          "strict_exact_acc": 0.5,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "pydantic-mypy",
+              "ok": false
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "100",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "417",
+              "ok": false
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "ok": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "ALT_V_ARGS = 'v__args",
+              "ok": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "pydantic-mypy",
+              "ok": false
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "ok": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "ok": true
+            }
+          ]
+        },
+        "12288": {
+          "n_queries": 8,
+          "actual_ctx_tokens": 12773,
+          "substring_correct": 7,
+          "substring_acc": 0.875,
+          "strict_exact_correct": 5,
+          "strict_exact_acc": 0.625,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "starlette.max_body_size",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "1000",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "417",
+              "ok": false
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "ok": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "ALT_V_ARGS = 'v__args",
+              "ok": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "__validator_config__",
+              "ok": true
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "ok": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "ok": true
+            }
+          ]
+        },
+        "32768": {
+          "n_queries": 8,
+          "actual_ctx_tokens": 32815,
+          "substring_correct": 8,
+          "substring_acc": 1.0,
+          "strict_exact_correct": 5,
+          "strict_exact_acc": 0.625,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "starlette.max_body_size",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "python 1000",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "python HTTP_207_MULTI_STATUS = 20",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "ok": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "ALT_V_ARGS = 'v__args",
+              "ok": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "__validator_config__",
+              "ok": true
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "ok": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "ok": true
+            }
+          ]
+        },
+        "65536": {
+          "n_queries": 8,
+          "actual_ctx_tokens": 65698,
+          "substring_correct": 0,
+          "substring_acc": 0.0,
+          "strict_exact_correct": 0,
+          "strict_exact_acc": 0.0,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "python # === FILE: fastapi/applications.",
+              "ok": false
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "python # ... # The following constants a",
+              "ok": false
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "python # ... # The following constants a",
+              "ok": false
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "python # ... # The following constants a",
+              "ok": false
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "python v_, errors_ = _validate_value_wit",
+              "ok": false
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "python # === FILE: fastapi/applications.",
+              "ok": false
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "python # ... class _CallIdentity: __slot",
+              "ok": false
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "python # === FILE: fastapi/applications.",
+              "ok": false
+            }
+          ]
+        }
+      },
+      "stitch_v1_long_needle_3bit": {
+        "4096": {
+          "n_queries": 8,
+          "actual_ctx_tokens": 4419,
+          "substring_correct": 8,
+          "substring_acc": 1.0,
+          "strict_exact_correct": 7,
+          "strict_exact_acc": 0.875,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "starlette.max_body_size",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "1000",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "207",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "ok": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "v__args",
+              "ok": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "__validator_config__",
+              "ok": true
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "ok": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "ok": true
+            }
+          ]
+        },
+        "12288": {
+          "n_queries": 8,
+          "actual_ctx_tokens": 12773,
+          "substring_correct": 8,
+          "substring_acc": 1.0,
+          "strict_exact_correct": 7,
+          "strict_exact_acc": 0.875,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "starlette.max_body_size",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "1000",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "207",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "ok": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "v__args",
+              "ok": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "__validator_config__",
+              "ok": true
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "ok": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "ok": true
+            }
+          ]
+        },
+        "32768": {
+          "n_queries": 8,
+          "actual_ctx_tokens": 32815,
+          "substring_correct": 8,
+          "substring_acc": 1.0,
+          "strict_exact_correct": 7,
+          "strict_exact_acc": 0.875,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "starlette.max_body_size",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "1000",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "207",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "ok": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "v__args",
+              "ok": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "__validator_config__",
+              "ok": true
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "ok": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "ok": true
+            }
+          ]
+        },
+        "65536": {
+          "n_queries": 8,
+          "actual_ctx_tokens": 65698,
+          "substring_correct": 8,
+          "substring_acc": 1.0,
+          "strict_exact_correct": 7,
+          "strict_exact_acc": 0.875,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "starlette.max_body_size",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "1000",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "207",
+              "ok": true
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "ok": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "v__args",
+              "ok": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "__validator_config__",
+              "ok": true
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "ok": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "ok": true
+            }
+          ]
+        }
+      }
+    },
+    "wall_s": 1941.8
+  }
+}

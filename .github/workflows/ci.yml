@@ -39,6 +39,7 @@ jobs:
         run: |
           TRITON_INTERPRET=1 pytest -v \
             --ignore=tests/test_frontier_phase2_selector_cpu.py \
+            --ignore=tests/test_fused_rope_paging_cpu.py \
             --ignore=tests/test_stage25_dynamic_kv_repo_cpu.py \
             --ignore=tests/test_stage25_flat_nvme_cpu.py \
             --ignore=tests/test_stage25_linux_kernel_cpu.py \
@@ -56,6 +57,7 @@ jobs:
           TRITON_INTERPRET=1 pytest -v \
             tests/test_frontier_ab_and_modal_cpu.py \
             tests/test_frontier_phase2_selector_cpu.py \
+            tests/test_fused_rope_paging_cpu.py \
             tests/test_kvlayer_stack_cpu.py \
             tests/test_mcp_and_server_cpu.py \
             tests/test_stage25_dynamic_kv_repo_cpu.py \

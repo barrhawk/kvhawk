@@ -272,6 +272,59 @@ def unpack_and_page_blocks_batched(
     return cache, {"h2d_concat_ms": round(t_h2d_ms, 2), "bulk_unpack_rope_pack_ms": round(t_rope_ms, 2)}
 
 
+def unpack_and_page_blocks_fused_triton(
+    model: nn.Module,
+    hdr_kv: dict[int, tuple[torch.Tensor, torch.Tensor]],
+    raw_bufs: list[bytes],
+    metas: list[dict],
+    global_lis: list[int],
+    codecs: dict[int, TQ.TurboQuantCodec],
+    cache: TTQ.PreallocTurboQuantKVCache | None = None,
+) -> tuple[TTQ.PreallocTurboQuantKVCache, dict[str, float]]:
+    """Track 2: Pinned H2D concat + zero-copy `V` memcpy + single-pass fused Triton Kronecker-FWHT `K` RoPE repack!"""
+    from fused_rope_paging import page_packed_blocks_into_triton_cache_fused
+
+    tm = YD.get_text_model(model)
+    device = next(tm.parameters()).device
+
+    t_h2d0 = time.perf_counter()
+    layer_cpu: dict[int, dict[str, list[np.ndarray]]] = {
+        li: {k: [] for k in ("k_idx", "k_qjl", "k_norm", "r_norm", "v_idx", "v_norm")} for li in global_lis
+    }
+    tot_blk_toks = 0
+    for buf, meta in zip(raw_bufs, metas):
+        off = 0
+        tot_blk_toks += int(meta["seq_len"])
+        for li in global_lis:
+            lay_m = meta["layers"][str(li)]
+            for name in ("k_idx", "k_qjl", "k_norm", "r_norm", "v_idx", "v_norm"):
+                info = lay_m[name]
+                nb = int(info["nbytes"])
+                arr = np.frombuffer(buf, dtype=np.dtype(info["dtype"]), count=int(np.prod(info["shape"])), offset=off).reshape(info["shape"])
+                off += nb
+                layer_cpu[li][name].append(arr)
+
+    layer_gpu: dict[int, dict[str, torch.Tensor]] = {}
+    for li in global_lis:
+        layer_gpu[li] = {
+            name: torch.from_numpy(np.concatenate(layer_cpu[li][name], axis=2)).to(device=device, non_blocking=True)
+            for name in ("k_idx", "k_qjl", "k_norm", "r_norm", "v_idx", "v_norm")
+        }
+    torch.cuda.synchronize()
+    t_h2d_ms = (time.perf_counter() - t_h2d0) * 1000.0
+
+    ev0, ev1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+    torch.cuda.synchronize()
+    ev0.record()
+    cache = page_packed_blocks_into_triton_cache_fused(
+        model, hdr_kv, layer_gpu, tot_blk_toks, global_lis, codecs, cache=cache
+    )
+    ev1.record()
+    torch.cuda.synchronize()
+    t_rope_ms = float(ev0.elapsed_time(ev1))
+    return cache, {"h2d_concat_ms": round(t_h2d_ms, 2), "bulk_unpack_rope_pack_ms": round(t_rope_ms, 2)}
+
+
 def unpack_and_page_blocks_into_cache(
     model: nn.Module,
     hdr_kv: dict[int, tuple[torch.Tensor, torch.Tensor]],
@@ -488,9 +541,10 @@ def select_fastest_raw_attn_backends(device: torch.device) -> dict[str, Any]:
     report: dict[str, Any] = {"global_d512": {}, "sliding_d256": {}}
 
     # 1) Global D=512 at C=4096, K=32768 (H_q=8, H_kv=1)
-    q = torch.randn((1, 8, 4096, 512), dtype=torch.bfloat16, device=device)
-    k = torch.randn((1, 1, 32768, 512), dtype=torch.bfloat16, device=device)
-    v = torch.randn((1, 1, 32768, 512), dtype=torch.bfloat16, device=device)
+    # Scale Q/K to RMSNorm-like unit-dot variance (matching Gemma-4 q_norm/k_norm) so softmax doesn't saturate to 1-hot!
+    q = torch.randn((1, 8, 4096, 512), dtype=torch.bfloat16, device=device) * (512.0 ** -0.25)
+    k = torch.randn((1, 1, 32768, 512), dtype=torch.bfloat16, device=device) * (512.0 ** -0.25)
+    v = torch.randn((1, 1, 32768, 512), dtype=torch.bfloat16, device=device) * 0.5
     scale = 1.0
 
     # Reference on small slice for parity
@@ -532,9 +586,9 @@ def select_fastest_raw_attn_backends(device: torch.device) -> dict[str, Any]:
     report["chosen_global_backend"] = best_g_name
 
     # 2) Sliding D=256, sw=512 at C=4096, K=4608 (H_q=8, H_kv=1)
-    qs = torch.randn((1, 8, 4096, 256), dtype=torch.bfloat16, device=device)
-    ks = torch.randn((1, 1, 4608, 256), dtype=torch.bfloat16, device=device)
-    vs = torch.randn((1, 1, 4608, 256), dtype=torch.bfloat16, device=device)
+    qs = torch.randn((1, 8, 4096, 256), dtype=torch.bfloat16, device=device) * (256.0 ** -0.25)
+    ks = torch.randn((1, 1, 4608, 256), dtype=torch.bfloat16, device=device) * (256.0 ** -0.25)
+    vs = torch.randn((1, 1, 4608, 256), dtype=torch.bfloat16, device=device) * 0.5
     ref_sl = YD._tiled_online_attention(qs[:, :, :512, :].contiguous(), ks[:, :, :1024, :].contiguous(), vs[:, :, :1024, :].contiguous(), scale=scale, causal_from_end=True, sliding_window=512)
 
     def _sdpa_mask_sl(q_, k_, v_):
@@ -1048,6 +1102,8 @@ def main() -> None:
     ).ids
 
     # Crossover sweep: K in {4K, 12K, 32K, 64K, 128K}
+    # Preallocate persistent 3-bit TurboQuant KV cache ONCE (~155 MiB for 133K tok, matching daemon steady-state!)
+    persistent_tq_cache = TTQ.PreallocTurboQuantKVCache(model, k_mse_bits=2, v_mse_bits=3, max_seq_len=133120)
     target_ks = [4096, 12288, 32768, 65536, 131072]
     crossover_rows: list[dict[str, Any]] = []
     trials = 3
@@ -1082,7 +1138,13 @@ def main() -> None:
 
             raw_cold, c_ms, c_mode = _read_cold_odirect(sel_paths)
             cold_mode_used = c_mode
-            cache, p_tim = unpack_and_page_blocks_batched(model, hdr_kv, raw_cold, sel_metas, global_lis, codecs)
+            use_fused_rope = os.environ.get("KVHAWK_HUNT3_FUSED_ROPE", "1") != "0"
+            if use_fused_rope:
+                cache, p_tim = unpack_and_page_blocks_fused_triton(
+                    model, hdr_kv, raw_cold, sel_metas, global_lis, codecs, cache=persistent_tq_cache
+                )
+            else:
+                cache, p_tim = unpack_and_page_blocks_batched(model, hdr_kv, raw_cold, sel_metas, global_lis, codecs)
 
             # Query prefill + 1st token decode
             p_t = torch.tensor([q_ids], dtype=torch.long, device="cuda")
@@ -1094,7 +1156,9 @@ def main() -> None:
             torch.cuda.synchronize()
             q_ms = (time.perf_counter() - t_q0) * 1000.0
             kvhawk_peak_mib = max(kvhawk_peak_mib, torch.cuda.max_memory_allocated() / (1024**2))
-            del cache, raw_cold
+            if not use_fused_rope:
+                del cache
+            del raw_cold
 
             # Separate Warm OS Page-Cache read
             _, w_ms = _read_warm_pagecache(sel_paths)
@@ -1231,7 +1295,10 @@ def main() -> None:
 
             # KVHawk 3-bit paged decode
             raw_b, _ = _read_warm_pagecache([blk_paths[i] for i in sel_idxs])
-            cache_q, _ = unpack_and_page_blocks_batched(model, hdr_kv, raw_b, [blk_metas[i] for i in sel_idxs], global_lis, codecs)
+            if os.environ.get("KVHAWK_HUNT3_FUSED_ROPE", "1") != "0":
+                cache_q, _ = unpack_and_page_blocks_fused_triton(model, hdr_kv, raw_b, [blk_metas[i] for i in sel_idxs], global_lis, codecs)
+            else:
+                cache_q, _ = unpack_and_page_blocks_batched(model, hdr_kv, raw_b, [blk_metas[i] for i in sel_idxs], global_lis, codecs)
             p_t = torch.tensor([qp_ids], dtype=torch.long, device="cuda")
             st = TTQ.prefill_into_cache_triton(model, p_t, cache_q, chunk_size=2048, need_final_logits_state=True, use_bf16_dot=False)
             h_last, skv, pli_l, pe_l = st["h_last"], st["shared_kv"], st["pli_last"], st["pe_last"]
