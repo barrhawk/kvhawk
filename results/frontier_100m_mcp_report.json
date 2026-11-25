@@ -1,12 +1,12 @@
 {
   "benchmark": "kvhawk_100m_mcp_frontier_v1",
-  "generated_utc": "2026-11-24T23:01:59Z",
+  "generated_utc": "2026-11-25T00:15:59Z",
   "archive_verification": {
     "actual_unique_tokens": 138494217,
     "meets_100m_gate": true,
-    "active_blocks": 432035,
+    "active_blocks": 432125,
     "meets_400k_blocks_gate": true,
-    "tier1_server_rss_gib": 2.272,
+    "tier1_server_rss_gib": 2.327,
     "meets_ram_gate_lt_2p5_gib": true,
     "namespaces": [
       "ai-infra",
@@ -23,10 +23,10 @@
       "url": "http://100.68.108.31:8421",
       "status_snapshot": {
         "mode": "lexical",
-        "active_blocks": 432035,
-        "n_blocks": 432035,
-        "n_symbols": 298801,
-        "n_graph_edges": 3270336,
+        "active_blocks": 432125,
+        "n_blocks": 432125,
+        "n_symbols": 298821,
+        "n_graph_edges": 3265852,
         "dense_model": null,
         "reranker_model": null,
         "namespaces": [
@@ -40,9 +40,9 @@
       },
       "n_queries_total": 64,
       "latency_ms": {
-        "server_p50_ms": 11.17,
-        "server_p95_ms": 26.37,
-        "client_mcp_p50_ms": 30.3
+        "server_p50_ms": 19.09,
+        "server_p95_ms": 33.94,
+        "client_mcp_p50_ms": 43.31
       },
       "class_A_exact_needle": {
         "n": 16,
@@ -54,112 +54,112 @@
             "id": "A01",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 313.48,
+            "server_ms": 112.38,
             "top1": "fs/btrfs/inode.c"
           },
           {
             "id": "A02",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 12.23,
+            "server_ms": 20.39,
             "top1": "fs/btrfs/transaction.c"
           },
           {
             "id": "A03",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 13.03,
+            "server_ms": 22.42,
             "top1": "fs/bcachefs/fs.c"
           },
           {
             "id": "A04",
             "rank": 3,
             "read_ok": true,
-            "server_ms": 12.17,
+            "server_ms": 19.37,
             "top1": "vllm/vllm/model_executor/models/gemma4.py"
           },
           {
             "id": "A05",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 9.34,
+            "server_ms": 17.49,
             "top1": "vllm/vllm/model_executor/layers/quantization/mxfp4.py"
           },
           {
             "id": "A06",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 8.91,
+            "server_ms": 19.1,
             "top1": "vllm/vllm/model_executor/models/gemma3n_mm.py"
           },
           {
             "id": "A07",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 9.52,
+            "server_ms": 19.8,
             "top1": "vllm/vllm/models/deepseek_v41/nvidia/ops/candidate_indexer.py"
           },
           {
             "id": "A08",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 13.15,
+            "server_ms": 21.61,
             "top1": "cpython/Python/gc_free_threading.c"
           },
           {
             "id": "A09",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 10.17,
+            "server_ms": 18.99,
             "top1": "cpython/Include/cpython/descrobject.h"
           },
           {
             "id": "A10",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 2.52,
+            "server_ms": 5.34,
             "top1": "go/src/cmd/vendor/golang.org/x/sys/unix/zsyscall_linux_mips64le.go"
           },
           {
             "id": "A11",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 9.58,
+            "server_ms": 14.12,
             "top1": "pkg/controller/deployment/deployment_controller.go"
           },
           {
             "id": "A12",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 75.83,
+            "server_ms": 455.11,
             "top1": "staging/src/k8s.io/client-go/util/workqueue/queue.go"
           },
           {
             "id": "A13",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 7.65,
+            "server_ms": 15.49,
             "top1": "cmd/kube-apiserver/app/options/validation.go"
           },
           {
             "id": "A14",
             "rank": 2,
             "read_ok": true,
-            "server_ms": 13.01,
+            "server_ms": 21.58,
             "top1": "postgres/src/include/access/xloginsert.h"
           },
           {
             "id": "A15",
             "rank": 2,
             "read_ok": false,
-            "server_ms": 6.08,
+            "server_ms": 8.95,
             "top1": "postgres/src/include/storage/procarray.h"
           },
           {
             "id": "A16",
             "rank": 1,
             "read_ok": false,
-            "server_ms": 2.44,
+            "server_ms": 5.78,
             "top1": "sqlite/src/btree.c"
           }
         ]
@@ -173,7 +173,7 @@
           {
             "id": "B01",
             "rank": 2,
-            "server_ms": 15.96,
+            "server_ms": 24.01,
             "reranked": false,
             "top3": [
               "fs/btrfs/scrub.c",
@@ -184,7 +184,7 @@
           {
             "id": "B02",
             "rank": 0,
-            "server_ms": 8.24,
+            "server_ms": 15.29,
             "reranked": false,
             "top3": [
               "Documentation/core-api/dma-api.rst",
@@ -195,7 +195,7 @@
           {
             "id": "B03",
             "rank": 0,
-            "server_ms": 7.73,
+            "server_ms": 10.6,
             "reranked": false,
             "top3": [
               "Documentation/filesystems/fscrypt.rst",
@@ -206,7 +206,7 @@
           {
             "id": "B04",
             "rank": 2,
-            "server_ms": 7.94,
+            "server_ms": 13.89,
             "reranked": false,
             "top3": [
               "Documentation/admin-guide/LSM/apparmor.rst",
@@ -217,7 +217,7 @@
           {
             "id": "B05",
             "rank": 0,
-            "server_ms": 21.82,
+            "server_ms": 27.51,
             "reranked": false,
             "top3": [
               "vllm/vllm/entrypoints/openai/chat_completion/batch_serving.py",
@@ -228,7 +228,7 @@
           {
             "id": "B06",
             "rank": 0,
-            "server_ms": 24.75,
+            "server_ms": 26.47,
             "reranked": false,
             "top3": [
               "triton/python/triton/tools/mxfp.py",
@@ -239,7 +239,7 @@
           {
             "id": "B07",
             "rank": 0,
-            "server_ms": 26.37,
+            "server_ms": 30.79,
             "reranked": false,
             "top3": [
               "vllm/vllm/models/hy_v4/nvidia/dfly_speculator.py",
@@ -250,7 +250,7 @@
           {
             "id": "B08",
             "rank": 0,
-            "server_ms": 25.16,
+            "server_ms": 30.58,
             "reranked": false,
             "top3": [
               "vllm/vllm/model_executor/models/zamba2.py",
@@ -261,7 +261,7 @@
           {
             "id": "B09",
             "rank": 5,
-            "server_ms": 15.5,
+            "server_ms": 15.55,
             "reranked": false,
             "top3": [
               "cpython/Lib/pydoc_data/topics.py",
@@ -272,7 +272,7 @@
           {
             "id": "B10",
             "rank": 1,
-            "server_ms": 16.36,
+            "server_ms": 25.22,
             "reranked": false,
             "top3": [
               "cpython/Lib/asyncio/tasks.py",
@@ -283,7 +283,7 @@
           {
             "id": "B11",
             "rank": 1,
-            "server_ms": 17.19,
+            "server_ms": 24.42,
             "reranked": false,
             "top3": [
               "go/src/cmd/compile/internal/ssa/README.md",
@@ -294,7 +294,7 @@
           {
             "id": "B12",
             "rank": 1,
-            "server_ms": 16.44,
+            "server_ms": 38.52,
             "reranked": false,
             "top3": [
               "go/src/archive/zip/reader.go",
@@ -305,7 +305,7 @@
           {
             "id": "B13",
             "rank": 1,
-            "server_ms": 39.49,
+            "server_ms": 33.94,
             "reranked": false,
             "top3": [
               "pkg/controller/podautoscaler/horizontal.go",
@@ -316,7 +316,7 @@
           {
             "id": "B14",
             "rank": 1,
-            "server_ms": 21.99,
+            "server_ms": 26.04,
             "reranked": false,
             "top3": [
               "pkg/scheduler/algorithm_podgroup.go",
@@ -327,7 +327,7 @@
           {
             "id": "B15",
             "rank": 0,
-            "server_ms": 19.81,
+            "server_ms": 19.07,
             "reranked": false,
             "top3": [
               "pkg/kubelet/pluginmanager/reconciler/reconciler.go",
@@ -338,7 +338,7 @@
           {
             "id": "B16",
             "rank": 1,
-            "server_ms": 22.28,
+            "server_ms": 22.56,
             "reranked": false,
             "top3": [
               "staging/src/k8s.io/apiserver/pkg/server/filters/priority-and-fairness.go",
@@ -349,7 +349,7 @@
           {
             "id": "B17",
             "rank": 1,
-            "server_ms": 20.69,
+            "server_ms": 21.4,
             "reranked": false,
             "top3": [
               "duckdb/src/storage/write_ahead_log.cpp",
@@ -360,7 +360,7 @@
           {
             "id": "B18",
             "rank": 3,
-            "server_ms": 20.34,
+            "server_ms": 21.87,
             "reranked": false,
             "top3": [
               "postgres/src/include/utils/snapshot.h",
@@ -371,7 +371,7 @@
           {
             "id": "B19",
             "rank": 1,
-            "server_ms": 24.34,
+            "server_ms": 30.18,
             "reranked": false,
             "top3": [
               "postgres/src/backend/access/nbtree/nbtsplitloc.c",
@@ -382,7 +382,7 @@
           {
             "id": "B20",
             "rank": 5,
-            "server_ms": 25.15,
+            "server_ms": 29.64,
             "reranked": false,
             "top3": [
               "duckdb/src/README.md",
@@ -398,11 +398,13 @@
         "graph_connected_rate": 1.0,
         "impact_resolved_rate": 0.9375,
         "cross_repo_bleed_errors": 0,
-        "graph_payload_max_bytes": 12623,
-        "graph_payload_median_bytes": 8181,
+        "graph_payload_max_bytes": 6209,
+        "graph_payload_median_bytes": 4306,
         "typed_edges_observed": [
           "calls",
-          "imports"
+          "imports",
+          "inherits",
+          "tests"
         ]
       },
       "class_D_kvlayer_conflict": {
@@ -417,10 +419,10 @@
       "url": "http://100.68.108.31:8420",
       "status_snapshot": {
         "mode": "hybrid_cpu",
-        "active_blocks": 432035,
-        "n_blocks": 432951,
-        "n_symbols": 298801,
-        "n_graph_edges": 3285331,
+        "active_blocks": 432125,
+        "n_blocks": 432787,
+        "n_symbols": 298821,
+        "n_graph_edges": 3281179,
         "dense_model": "Xenova/bge-small-en-v1.5",
         "reranker_model": "Xenova/ms-marco-MiniLM-L-2-v2",
         "namespaces": [
@@ -434,9 +436,9 @@
       },
       "n_queries_total": 64,
       "latency_ms": {
-        "server_p50_ms": 87.69,
-        "server_p95_ms": 180.5,
-        "client_mcp_p50_ms": 77.08
+        "server_p50_ms": 97.16,
+        "server_p95_ms": 215.21,
+        "client_mcp_p50_ms": 78.4
       },
       "class_A_exact_needle": {
         "n": 16,
@@ -448,112 +450,112 @@
             "id": "A01",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 170.92,
+            "server_ms": 271.09,
             "top1": "fs/btrfs/inode.c"
           },
           {
             "id": "A02",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 52.77,
+            "server_ms": 38.09,
             "top1": "fs/btrfs/transaction.c"
           },
           {
             "id": "A03",
             "rank": 1,
             "read_ok": false,
-            "server_ms": 31.82,
+            "server_ms": 62.37,
             "top1": "fs/bcachefs/fs.c"
           },
           {
             "id": "A04",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 33.94,
+            "server_ms": 45.4,
             "top1": "transformers/src/transformers/models/gemma4/modeling_gemma4.py"
           },
           {
             "id": "A05",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 29.58,
+            "server_ms": 38.8,
             "top1": "vllm/vllm/model_executor/layers/quantization/mxfp4.py"
           },
           {
             "id": "A06",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 37.04,
+            "server_ms": 53.44,
             "top1": "vllm/vllm/model_executor/models/gemma3n_mm.py"
           },
           {
             "id": "A07",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 35.01,
+            "server_ms": 53.08,
             "top1": "vllm/vllm/models/deepseek_v41/nvidia/ops/candidate_indexer.py"
           },
           {
             "id": "A08",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 61.24,
+            "server_ms": 40.6,
             "top1": "cpython/Python/gc_free_threading.c"
           },
           {
             "id": "A09",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 47.27,
+            "server_ms": 33.72,
             "top1": "cpython/Include/cpython/descrobject.h"
           },
           {
             "id": "A10",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 22.73,
+            "server_ms": 23.86,
             "top1": "go/src/cmd/vendor/golang.org/x/sys/unix/zsyscall_linux_386.go"
           },
           {
             "id": "A11",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 43.77,
+            "server_ms": 33.32,
             "top1": "pkg/controller/deployment/deployment_controller.go"
           },
           {
             "id": "A12",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 25.41,
+            "server_ms": 34.91,
             "top1": "staging/src/k8s.io/client-go/util/workqueue/queue.go"
           },
           {
             "id": "A13",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 37.62,
+            "server_ms": 35.02,
             "top1": "cmd/kube-apiserver/app/options/validation.go"
           },
           {
             "id": "A14",
             "rank": 1,
             "read_ok": true,
-            "server_ms": 51.21,
+            "server_ms": 39.77,
             "top1": "postgres/src/backend/access/transam/xloginsert.c"
           },
           {
             "id": "A15",
             "rank": 1,
             "read_ok": false,
-            "server_ms": 24.91,
+            "server_ms": 19.59,
             "top1": "postgres/src/backend/storage/ipc/procarray.c"
           },
           {
             "id": "A16",
             "rank": 1,
             "read_ok": false,
-            "server_ms": 30.74,
+            "server_ms": 30.44,
             "top1": "sqlite/src/btree.c"
           }
         ]
@@ -567,7 +569,7 @@
           {
             "id": "B01",
             "rank": 1,
-            "server_ms": 91.88,
+            "server_ms": 80.91,
             "reranked": true,
             "top3": [
               "fs/btrfs/transaction.c",
@@ -578,7 +580,7 @@
           {
             "id": "B02",
             "rank": 3,
-            "server_ms": 62.94,
+            "server_ms": 66.55,
             "reranked": true,
             "top3": [
               "Documentation/ABI/stable/sysfs-block",
@@ -589,7 +591,7 @@
           {
             "id": "B03",
             "rank": 0,
-            "server_ms": 67.26,
+            "server_ms": 69.14,
             "reranked": true,
             "top3": [
               "Documentation/security/keys/core.rst",
@@ -600,7 +602,7 @@
           {
             "id": "B04",
             "rank": 0,
-            "server_ms": 67.59,
+            "server_ms": 68.52,
             "reranked": true,
             "top3": [
               "Documentation/filesystems/adfs.rst",
@@ -611,7 +613,7 @@
           {
             "id": "B05",
             "rank": 1,
-            "server_ms": 88.59,
+            "server_ms": 94.45,
             "reranked": true,
             "top3": [
               "transformers/src/transformers/generation/continuous_batching/input_outputs.py",
@@ -622,7 +624,7 @@
           {
             "id": "B06",
             "rank": 0,
-            "server_ms": 93.0,
+            "server_ms": 96.76,
             "reranked": true,
             "top3": [
               "triton/python/tutorials/gluon/11-tcgen05-mma-scaled.py",
@@ -633,7 +635,7 @@
           {
             "id": "B07",
             "rank": 2,
-            "server_ms": 106.34,
+            "server_ms": 138.74,
             "reranked": true,
             "top3": [
               "vllm/vllm/models/hy_v4/nvidia/dfly_speculator.py",
@@ -644,7 +646,7 @@
           {
             "id": "B08",
             "rank": 1,
-            "server_ms": 99.48,
+            "server_ms": 104.9,
             "reranked": true,
             "top3": [
               "transformers/src/transformers/models/gemma2/modeling_gemma2.py",
@@ -655,7 +657,7 @@
           {
             "id": "B09",
             "rank": 4,
-            "server_ms": 95.24,
+            "server_ms": 86.78,
             "reranked": true,
             "top3": [
               "cpython/Lib/pydoc_data/topics.py",
@@ -666,7 +668,7 @@
           {
             "id": "B10",
             "rank": 1,
-            "server_ms": 102.97,
+            "server_ms": 87.89,
             "reranked": true,
             "top3": [
               "cpython/Lib/asyncio/taskgroups.py",
@@ -677,7 +679,7 @@
           {
             "id": "B11",
             "rank": 1,
-            "server_ms": 79.86,
+            "server_ms": 95.09,
             "reranked": true,
             "top3": [
               "go/src/cmd/compile/internal/ssa/_gen/S390XOps.go",
@@ -688,7 +690,7 @@
           {
             "id": "B12",
             "rank": 2,
-            "server_ms": 76.08,
+            "server_ms": 97.55,
             "reranked": true,
             "top3": [
               "cpython/Lib/zipimport.py",
@@ -699,7 +701,7 @@
           {
             "id": "B13",
             "rank": 1,
-            "server_ms": 100.18,
+            "server_ms": 172.65,
             "reranked": true,
             "top3": [
               "pkg/controller/deployment/sync.go",
@@ -710,7 +712,7 @@
           {
             "id": "B14",
             "rank": 1,
-            "server_ms": 108.0,
+            "server_ms": 113.4,
             "reranked": true,
             "top3": [
               "pkg/scheduler/algorithm_podgroup.go",
@@ -721,7 +723,7 @@
           {
             "id": "B15",
             "rank": 2,
-            "server_ms": 102.72,
+            "server_ms": 136.59,
             "reranked": true,
             "top3": [
               "staging/src/k8s.io/apiserver/pkg/util/flowcontrol/fairqueuing/queueset/types.go",
@@ -732,7 +734,7 @@
           {
             "id": "B16",
             "rank": 1,
-            "server_ms": 82.35,
+            "server_ms": 97.79,
             "reranked": true,
             "top3": [
               "staging/src/k8s.io/apiserver/pkg/server/filters/priority-and-fairness.go",
@@ -743,7 +745,7 @@
           {
             "id": "B17",
             "rank": 0,
-            "server_ms": 83.97,
+            "server_ms": 108.18,
             "reranked": true,
             "top3": [
               "postgres/src/backend/storage/buffer/bufmgr.c",
@@ -754,7 +756,7 @@
           {
             "id": "B18",
             "rank": 1,
-            "server_ms": 86.78,
+            "server_ms": 101.39,
             "reranked": true,
             "top3": [
               "postgres/src/backend/utils/time/snapmgr.c",
@@ -765,7 +767,7 @@
           {
             "id": "B19",
             "rank": 1,
-            "server_ms": 85.5,
+            "server_ms": 137.26,
             "reranked": true,
             "top3": [
               "postgres/src/backend/access/nbtree/README",
@@ -776,7 +778,7 @@
           {
             "id": "B20",
             "rank": 1,
-            "server_ms": 114.57,
+            "server_ms": 128.49,
             "reranked": true,
             "top3": [
               "postgres/src/backend/catalog/catalog.c",
@@ -792,11 +794,13 @@
         "graph_connected_rate": 1.0,
         "impact_resolved_rate": 0.9375,
         "cross_repo_bleed_errors": 0,
-        "graph_payload_max_bytes": 12623,
-        "graph_payload_median_bytes": 8182,
+        "graph_payload_max_bytes": 6209,
+        "graph_payload_median_bytes": 4306,
         "typed_edges_observed": [
           "calls",
-          "imports"
+          "imports",
+          "inherits",
+          "tests"
         ]
       },
       "class_D_kvlayer_conflict": {
@@ -883,7 +887,7 @@
     "conceptual_nl_mrr_at_5_gain": 0.1675,
     "exact_needle_recall_at_5_delta": 0.0
   },
-  "wall_s": 15.0,
+  "wall_s": 22.82,
   "exit_gates": {
     "actual_unique_tokens_ge_100m": true,
     "active_blocks_ge_400k": true,
@@ -891,6 +895,7 @@
     "tier1_rss_lt_2p5_gib": true,
     "tier1_beats_bm25_conceptual_nl": true,
     "tier1_multihop_zero_bleed": true,
+    "tier1_graph_payload_max_lt_10kb": true,
     "tier1_kvlayer_zero_stale": true,
     "tier2_bid_f1_ge_62pct": true,
     "tier2_valid_json_100pct": true,
