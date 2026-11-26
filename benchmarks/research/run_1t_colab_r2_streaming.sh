@@ -70,11 +70,42 @@ python3 -u "${REPO_ROOT}/benchmarks/research/speedometer_duel_1t.py" \
   --seconds 15 \
   --out "${WORK_DIR}/tpu_parity_preflight.json"
 
-echo "Step 2/3: Syncing global Voronoi K=${N_SHARDS} centroids from ${R2_BUCKET}/meta/..."
-aws s3 cp --endpoint-url "${R2_ENDPOINT}" \
-  "${R2_BUCKET}/meta/voronoi_k${N_SHARDS}.npy" "${WORK_DIR}/voronoi_k${N_SHARDS}.npy" 2>/dev/null || \
-  echo "NOTE: No existing voronoi_k${N_SHARDS}.npy in R2 yet; first worker will fit & upload it."
+SHARD_START="${KVHAWK_SHARD_START:-0}"
+SHARD_END="${KVHAWK_SHARD_END:-16}"
+SEG_TOKENS="${KVHAWK_SEGMENT_TOKENS:-15000000000}"
+VORONOI_LOCAL="${WORK_DIR}/voronoi_k${N_SHARDS}.npy"
 
-echo "Step 3/3: Ready for resumable shard-segment ingest + R2 upload."
-echo "Upload command per completed 25 GB spill segment:"
-echo "  aws s3 sync --endpoint-url \"\${R2_ENDPOINT}\" \"${WORK_DIR}/spill/\" \"${R2_BUCKET}/segments/\" && rm -rf \"${WORK_DIR}/spill/\"*"
+echo "Step 2/3: Syncing global Voronoi K=${N_SHARDS} centroids from ${R2_BUCKET}/meta/..."
+if ! aws s3 cp --endpoint-url "${R2_ENDPOINT}" \
+  "${R2_BUCKET}/meta/voronoi_k${N_SHARDS}.npy" "${VORONOI_LOCAL}" 2>/dev/null; then
+  echo "No existing voronoi_k${N_SHARDS}.npy in R2 yet; fitting global K=${N_SHARDS} Voronoi centroids on 500K chunks and uploading..."
+  PYTHONPATH="${REPO_ROOT}/src" \
+  KVHAWK_SCALE_ROOT="${REPO_ROOT}" \
+  python3 -u "${REPO_ROOT}/benchmarks/research/scale_1t_l3_pilot.py" \
+    --work-dir "${WORK_DIR}/voronoi_fit" \
+    --n-shards "${N_SHARDS}" \
+    --voronoi-train-chunks 500000 \
+    --max-parquet-files 0 \
+    --voronoi-centroids-path "${VORONOI_LOCAL}" \
+    --fit-voronoi-only
+  aws s3 cp --endpoint-url "${R2_ENDPOINT}" "${VORONOI_LOCAL}" "${R2_BUCKET}/meta/voronoi_k${N_SHARDS}.npy"
+fi
+
+SEG_ID="seg_${SHARD_START}_${SHARD_END}"
+echo "Step 3/3: Running resumable Parquet slice [${SHARD_START}:${SHARD_END}) -> spill -> R2 (${R2_BUCKET}/segments/${SEG_ID}/)..."
+PYTHONPATH="${REPO_ROOT}/src" \
+KVHAWK_SCALE_ROOT="${REPO_ROOT}" \
+python3 -u "${REPO_ROOT}/benchmarks/research/scale_1t_l3_pilot.py" \
+  --work-dir "${WORK_DIR}/spill/${SEG_ID}" \
+  --fallback-target-tokens "${SEG_TOKENS}" \
+  --n-shards "${N_SHARDS}" \
+  --voronoi-centroids-path "${VORONOI_LOCAL}" \
+  --max-parquet-files 0 \
+  --parquet-start "${SHARD_START}" \
+  --parquet-end "${SHARD_END}" \
+  --max-build-minutes 660
+
+aws s3 sync --endpoint-url "${R2_ENDPOINT}" \
+  "${WORK_DIR}/spill/${SEG_ID}/l3_shards/" "${R2_BUCKET}/segments/${SEG_ID}/l3_shards/"
+rm -rf "${WORK_DIR}/spill/${SEG_ID}"
+echo "SEGMENT ${SEG_ID} COMPLETE AND UPLOADED TO R2 (local scratch wiped)."

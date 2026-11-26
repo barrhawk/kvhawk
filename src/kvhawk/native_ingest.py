@@ -176,6 +176,53 @@ def native_backend_info() -> dict[str, Any]:
     }
 
 
+_MASK64 = 0xFFFFFFFFFFFFFFFF
+_WY_S0 = 0xA0761D6478BD642F
+_WY_S1 = 0xE7037ED1A0B428DB
+_WY_S2 = 0x8EBC6AF09C88C6E3
+_WY_S3 = 0x589965CC75374CC3
+
+
+def _wymix64(a: int, b: int) -> int:
+    r = (a & _MASK64) * (b & _MASK64)
+    return (r & _MASK64) ^ ((r >> 64) & _MASK64)
+
+
+def _wyhash64_bytes(raw: bytes) -> int:
+    """Pure-Python bit-exact mirror of C++17 `hash64_bytes()` (WyHash64)."""
+    n = len(raw)
+    seed = _WY_S0 ^ _wymix64(_WY_S1, n)
+    a = 0
+    b = 0
+    if n <= 16:
+        if n >= 4:
+            off = (n >> 3) << 2
+            a = (int.from_bytes(raw[0:4], "little") << 32) | int.from_bytes(raw[off : off + 4], "little")
+            b = (int.from_bytes(raw[n - 4 : n], "little") << 32) | int.from_bytes(raw[n - 4 - off : n - off], "little")
+        elif n > 0:
+            a = (raw[0] << 16) | (raw[n >> 1] << 8) | raw[n - 1]
+    else:
+        pos = 0
+        rem = n
+        if rem > 48:
+            see1 = seed
+            see2 = seed
+            while rem > 48:
+                seed = _wymix64(int.from_bytes(raw[pos : pos + 8], "little") ^ _WY_S1, int.from_bytes(raw[pos + 8 : pos + 16], "little") ^ seed)
+                see1 = _wymix64(int.from_bytes(raw[pos + 16 : pos + 24], "little") ^ _WY_S2, int.from_bytes(raw[pos + 24 : pos + 32], "little") ^ see1)
+                see2 = _wymix64(int.from_bytes(raw[pos + 32 : pos + 40], "little") ^ _WY_S3, int.from_bytes(raw[pos + 40 : pos + 48], "little") ^ see2)
+                pos += 48
+                rem -= 48
+            seed ^= see1 ^ see2
+        while rem > 16:
+            seed = _wymix64(int.from_bytes(raw[pos : pos + 8], "little") ^ _WY_S1, int.from_bytes(raw[pos + 8 : pos + 16], "little") ^ seed)
+            pos += 16
+            rem -= 16
+        a = int.from_bytes(raw[pos + rem - 16 : pos + rem - 8], "little")
+        b = int.from_bytes(raw[pos + rem - 8 : pos + rem], "little")
+    return _wymix64(_WY_S1 ^ n, _wymix64(a ^ _WY_S1, b ^ seed))
+
+
 def _pack_texts_flat(texts: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     n = len(texts)
     encoded = [t.encode("utf-8", errors="ignore") for t in texts]
@@ -248,7 +295,7 @@ def fast_tokenize_and_hash_batch(
     out_bits = np.zeros((bs_bytes,), dtype=np.uint8) if build_sym_bitset else None
     for i, txt in enumerate(texts):
         raw = txt.encode("utf-8", errors="ignore")
-        out_hashes[i] = int.from_bytes(hashlib.blake2b(raw, digest_size=8).digest(), "little")
+        out_hashes[i] = _wyhash64_bytes(raw)
         cnt = 0
         for m in _TOK_RE.finditer(txt):
             if cnt >= mt:
@@ -384,7 +431,8 @@ def fast_pack_tlb_postings(
         if valid.size == 0:
             continue
         if valid.size > tk:
-            valid = valid[np.argpartition(-idf[valid], tk)[:tk]]
+            # Match C++17 deterministic tie-breaking: descending IDF, ascending token ID
+            valid = valid[np.lexsort((valid, -idf[valid]))[:tk]]
         counts[valid] += 1
         t_parts.append(valid.astype(np.uint32))
         b_parts.append(np.full((valid.size,), b, dtype=np.uint32))

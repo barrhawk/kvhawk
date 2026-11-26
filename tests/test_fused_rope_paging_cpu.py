@@ -6,9 +6,9 @@ import pytest
 
 
 def test_fused_rope_repack_keys_bit_exact_parity_cpu():
+    os.environ.setdefault("TRITON_INTERPRET", "1")
     torch = pytest.importorskip("torch")
     pytest.importorskip("triton")
-    os.environ.setdefault("TRITON_INTERPRET", "1")
 
     from kvhawk import fused_rope_paging as FRP
     from kvhawk import gemma4_turboquant_paging_pt as TQ

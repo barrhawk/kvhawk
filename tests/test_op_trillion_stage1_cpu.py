@@ -101,6 +101,16 @@ def test_voronoi_partitioning_and_q4_rescore(tmp_path: Path):
         assert mm.base_q4 is not None and mm.base_q4.shape == (n_tot, 192)
         res_q4 = mm.search_binary(q_test, top_k=5, rescore_factor=8, rescore_mode="q4")
         assert res_q4[0][0] == 17
+        # Verify selective allowed_bids does NOT starve under IVF search_binary (even for adversarial opposite query!)
+        res_allow = mm.search_binary(-q_test, top_k=1, allowed_bids={17}, rescore_mode="q4")
+        assert len(res_allow) == 1 and res_allow[0][0] == 17
+        # Verify incremental overlay vectors are visible to search_binary
+        ov_v = q_test.reshape(1, dim).copy()
+        ov_sc = np.maximum(np.max(np.abs(ov_v), axis=1) / 127.0, 1e-5).astype(np.float16)
+        ov_i8 = np.clip(np.rint(ov_v / ov_sc.astype(np.float32)[:, None]), -127, 127).astype(np.int8)
+        mm.add(ov_i8, ov_sc, [99999])
+        res_ov = mm.search_binary(q_test, top_k=5, allowed_bids={99999}, rescore_mode="q4")
+        assert len(res_ov) == 1 and res_ov[0][0] == 99999
     finally:
         mm.close()
 
@@ -143,6 +153,14 @@ def test_l0_exact_symbol_bitset_pins_adversarial_shard_and_workspace_no_thrash(t
     assert with_tb[0][0] == "sh_13"
     assert "sh_13" in pinned
 
+    # Namespace-scoped pinning MUST NOT be broken when an excluded shard has more exact-symbol hits!
+    tb_partial = build_l0_tokbits_from_texts(["int KVK_QUORUM_EPOCH_9041(void) { return 1; }"])
+    router.register_shard("sh_scoped_hit", -base_dir, namespace="ns_scoped", tokbits=tb_partial)
+    router.register_shard("sh_scoped_miss", base_dir, namespace="ns_scoped", tokbits=build_l0_tokbits_from_texts(["int boring_fn(void) {}"]))
+    scoped_pairs, scoped_pinned = router.route_with_meta(q_vec, top_m=1, namespaces={"ns_scoped"}, query_tok_ids=q_tids)
+    assert scoped_pairs and scoped_pairs[0][0] == "sh_scoped_hit"
+    assert "sh_scoped_hit" in scoped_pinned
+
     # Verify KVHawkWorkspace persists `ann_l0_tokbits.bin` on build_image & loads it on mount!
     store = KVImageStore(tmp_path / "store")
     rdir = tmp_path / "repo_a"
@@ -171,18 +189,26 @@ def test_native_cpp17_ingest_and_sparse_tlb_bit_exact_parity():
         "CanStoreViewTypes RegisterBitConstructors _PyFrame_SetStackPointer utf8_café_π",
         "",
     ]
-    t_nat, l_nat, _h_nat, b_nat = NI.fast_tokenize_and_hash_batch(samples, build_sym_bitset=True, use_native=True)
-    t_py, l_py, _h_py, b_py = NI.fast_tokenize_and_hash_batch(samples, build_sym_bitset=True, use_native=False)
+    t_nat, l_nat, h_nat, b_nat = NI.fast_tokenize_and_hash_batch(samples, build_sym_bitset=True, use_native=True)
+    t_py, l_py, h_py, b_py = NI.fast_tokenize_and_hash_batch(samples, build_sym_bitset=True, use_native=False)
     assert np.array_equal(l_nat, l_py)
+    assert np.array_equal(h_nat, h_py), "WyHash64 native vs Python fallback diverged!"
     for i in range(len(samples)):
         ln = int(l_nat[i])
         assert np.array_equal(t_nat[i, :ln], t_py[i, :ln])
     assert np.array_equal(b_nat, b_py)
 
-    # Verify TLB posting packing parity (C++17 vs pure-NumPy)
+    # Verify WyHash64 parity across boundary string lengths (0..128 bytes: <=3, 4..16, 17..48, >48)
+    edge_strs = ["", "a", "ab", "abc", "abcd", "0123456789abcdef", "x" * 17, "y" * 48, "z" * 49, "w" * 113]
+    _, _, eh_nat, _ = NI.fast_tokenize_and_hash_batch(edge_strs, use_native=True)
+    _, _, eh_py, _ = NI.fast_tokenize_and_hash_batch(edge_strs, use_native=False)
+    assert np.array_equal(eh_nat, eh_py), "WyHash64 boundary-length parity failed!"
+
+    # Verify TLB posting packing parity (C++17 vs pure-NumPy), INCLUDING tied-IDF > top_k tie-breaking!
     tok_lists = [t_nat[i, : int(l_nat[i])] for i in range(len(samples))] * 32
-    idf_n, off_n, post_n = NI.fast_pack_tlb_postings(tok_lists, vocab_size=4096, top_k=16, use_native=True)
-    idf_p, off_p, post_p = NI.fast_pack_tlb_postings(tok_lists, vocab_size=4096, top_k=16, use_native=False)
+    tok_lists.append(np.arange(10, 210, 10, dtype=np.uint32))
+    idf_n, off_n, post_n = NI.fast_pack_tlb_postings(tok_lists, vocab_size=4096, top_k=4, use_native=True)
+    idf_p, off_p, post_p = NI.fast_pack_tlb_postings(tok_lists, vocab_size=4096, top_k=4, use_native=False)
     assert np.allclose(idf_n, idf_p, atol=1e-5)
     assert np.array_equal(off_n, off_p)
     assert np.array_equal(post_n, post_p)
@@ -236,11 +262,13 @@ def test_op_trillion_stage1_report_artifacts_integrity():
     assert ga["server_rss_gib"] < 0.75
     gb = data["gate_b_1b_to_32k_qa_forward"]
     assert gb["needle_in_top64_rate"] >= 0.875
+    assert gb["strict_exact_acc"] >= 0.875
     assert gb["med_e2e_total_ms"] <= 1800.0
     assert gb["p95_e2e_total_ms"] <= 1800.0
     assert gb["gpu_bucket_pad_exact_diff"] == 0.0
     gc = data["gate_c_500m_voronoi_q4_fineweb"]["real_l3_voronoi_eval"]
     assert gc["level0_recall_at_8"] >= 0.90
+    assert gc["by_class"]["B_zero_stem"]["sa_r96"] >= 0.55
     assert gc["index_bytes_per_token"] <= 1.35
     assert gc["fits_single_2tb_nvme_at_1t"] is True
     econ = data["verified_1t_build_economics"]

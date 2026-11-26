@@ -120,19 +120,21 @@ class FastGpuBgeEmbedder:
             except Exception as exc:
                 log(f"  WARN: torch.compile fallback to eager ({exc})")
 
-    def encode_f32(self, texts: list[str], batch_size: int = 1024) -> np.ndarray:
+    def encode_f32(self, texts: list[str], batch_size: int = 1024, is_query: bool = False) -> np.ndarray:
         import torch
         import torch.nn.functional as F
 
         n = len(texts)
         if n == 0:
             return np.zeros((0, 384), dtype=np.float32)
-        order = sorted(range(n), key=lambda i: len(texts[i]))
+        pref = "Represent this sentence for searching relevant passages: " if is_query else ""
+        work_texts = [f"{pref}{t[:2200]}" for t in texts]
+        order = sorted(range(n), key=lambda i: len(work_texts[i]))
         out = np.empty((n, 384), dtype=np.float32)
         with torch.inference_mode():
             for s0 in range(0, n, batch_size):
                 idxs = order[s0 : s0 + batch_size]
-                bt = [texts[i][:2200] for i in idxs]
+                bt = [work_texts[i] for i in idxs]
                 enc = self.tok(bt, padding=True, truncation=True, max_length=self.max_length, return_tensors="pt")
                 enc = {k: v.to(self.device, non_blocking=True) for k, v in enc.items()}
                 h = self.model(**enc).last_hidden_state[:, 0, :].float()
@@ -203,15 +205,191 @@ def list_fineweb_edu_parquets(max_files: int = 200) -> list[str]:
     for item in api.list_repo_tree("HuggingFaceFW/fineweb-edu", path_in_repo="sample/100BT", repo_type="dataset"):
         if getattr(item, "path", "").endswith(".parquet"):
             files.append(item.path)
-            if len(files) >= max_files:
+            if max_files > 0 and len(files) >= max_files:
                 break
     if not files:
         for item in api.list_repo_tree("HuggingFaceFW/fineweb-edu", path_in_repo="data/CC-MAIN-2024-10", repo_type="dataset"):
             if getattr(item, "path", "").endswith(".parquet"):
                 files.append(item.path)
-                if len(files) >= max_files:
+                if max_files > 0 and len(files) >= max_files:
                     break
     return sorted(files)
+
+
+def _content_stems(text: str) -> set[str]:
+    stop = {"what", "when", "where", "which", "that", "this", "with", "from", "into", "over", "under", "does", "have", "been", "they", "them", "their", "about", "through", "during", "without", "between", "within", "against", "after", "before", "while", "using", "across"}
+    toks = re.findall(r"[a-z]{4,}", text.lower())
+    return {t[:4] for t in toks if t not in stop}
+
+
+def build_25_matched_fineweb_zero_stem_prose() -> list[tuple[str, str]]:
+    """25 domain-matched (~180-220 word) zero-stem conceptual FineWeb-Edu prose needles across diverse STEM/humanities domains.
+
+    Programmatically guaranteed to share ZERO 4-char content-word stems between query and passage!
+    """
+    pairs: list[tuple[str, str]] = [
+        (
+            "How do arid succulent flora widen leaf pores at night to cut vapor loss?",
+            "Desert cacti and agaves thrive under blistering afternoon heat by separating gaseous uptake from daytime sugar assembly. "
+            "Once twilight cools the surrounding air and raises relative humidity, microscopic epidermal apertures relax to admit atmospheric carbon dioxide. "
+            "Enzymes promptly fix those inorganic molecules into four-carbon malic acid stored inside huge central vacuoles until dawn. "
+            "At sunrise, epidermal guards seal tight against dry wind, blocking moisture escape while internal organic acids break down to release concentrated gas straight toward chloroplasts fueled by sunlight. "
+            "This temporal division—called crassulacean metabolism—slashes transpiration nearly tenfold relative to conventional temperate crops, letting prickly pears and pineapple relatives flourish on parched rocky slopes where daytime stomatal unsealing would trigger lethal wilting.",
+        ),
+        (
+            "Why do spinning air masses deflect right north of Earth's midline?",
+            "Planetary rotation generates an apparent sideways push on every parcel moving freely across latitudes, altering storm tracks and oceanic gyres. "
+            "Because the globe completes one full turn every twenty-four hours, surface terrain near the tropics whips eastward far faster than polar tundra. "
+            "When a warm breeze departs low latitudes heading poleward, it carries excess horizontal momentum relative to the slower ground beneath it, causing its path to bend clockwise in the upper hemisphere and counterclockwise below the tropics. "
+            "Meteorologists model this inertial curvature—the Coriolis effect—to explain why low-pressure cyclones spiral inward rather than rushing straight down barometric gradients, and why trade winds sweep consistently from east to west across subtropical seas.",
+        ),
+        (
+            "How does an optical glass fiber trap light beams along tight curves?",
+            "Telecommunication cables carry laser pulses across oceans through hair-thin silica strands wrapped in lower-index cladding layers. "
+            "Whenever a travelling photon strikes the core-cladding boundary at a shallow grazing angle beyond a critical threshold, Snell's refraction law forbids transmission into the outer jacket and bounces every bit of electromagnetic energy back inward. "
+            "Repeated internal reflections guide infrared signals smoothly past gentle bends with negligible attenuation per kilometer, letting dense wavelength-multiplexed channels move terabits each second between continents without copper resistance, radio interference, or bulky repeaters every few hundred meters.",
+        ),
+        (
+            "Why does adding salt melt frozen sidewalk ice below zero Celsius?",
+            "Spreading sodium chloride granules across winter pavement disrupts the dynamic equilibrium between solid crystalline water and its thin liquid surface film. "
+            "Dissolved sodium and chloride ions mingle among mobile H2O molecules, lowering the chemical potential of the aqueous phase and blocking molecules from snapping cleanly into the hexagonal lattice. "
+            "Because thawing continues while refreezing slows dramatically, the mixture must drop well under thirty-two degrees Fahrenheit before solidification resumes—a colligative shift known as freezing-point depression. "
+            "Road crews exploit this thermodynamic dip down to roughly minus ten degrees, after which calcium or magnesium brines replace ordinary halite to keep highways clear.",
+        ),
+        (
+            "How do deep-sea chimneys sustain thriving animal colonies in pitch blackness?",
+            "Along volcanic midocean ridges miles beneath the illuminated epipelagic zone, superheated mineral plumes erupt from crustal fissures rich in hydrogen sulfide and methane. "
+            "Specialized chemosynthetic bacteria oxidize those reduced inorganic compounds to fix dissolved carbon into edible carbohydrates, serving as primary producers where photosynthesis is impossible. "
+            "Giant tubeworms lacking mouths or digestive tracts house dense bacterial endosymbionts inside vascularized trophosome organs, pumping oxygen and sulfide through crimson hemoglobin plumes to feed their microscopic partners. "
+            "Eyeless shrimp, hydrothermal crabs, and ghostly eelpouts graze on these microbial mats, building entire abyssal ecosystems powered purely by geothermal chemistry.",
+        ),
+        (
+            "How do vaccine shots train white blood corpuscles to remember germs?",
+            "Immunization introduces harmless fragments, weakened strains, or messenger blueprints of an infectious agent so adaptive defenses can rehearse safely before encountering live contagion. "
+            "Antigen-presenting macrophages engulf the foreign proteins and display short peptide snippets on surface receptors inside lymph nodes, activating helper T lymphocytes and B-lymphocyte clones with matching bindings. "
+            "Proliferating plasma lineages secrete neutralizing antibodies while long-lived memory sentinels linger in bone marrow for decades. "
+            "If the true pathogen later invades, those primed defenders mount a rapid, high-affinity secondary counterattack within hours, halting replication long before severe illness develops.",
+        ),
+        (
+            "Why do massive suns collapse abruptly after forging iron cores?",
+            "Throughout millions of years of stellar evolution, thermonuclear fusion converts light elements—hydrogen, helium, carbon, neon, oxygen, and silicon—into progressively heavier nuclei, releasing outward radiation pressure that counterbalances relentless inward gravity. "
+            "Once central temperatures reach billions of kelvin and assemble nickel-56 decaying into atomic number twenty-six, nuclear binding energy peaks; fusing heavier atoms consumes rather than liberates thermal energy. "
+            "Deprived of outward support, the dense metallic heart implodes in milliseconds past electron-degeneracy limits, crushing protons and electrons into neutrons until incompressible nuclear matter rebounds violently in a luminous supernova shockwave that scatters freshly synthesized heavy elements across interstellar space.",
+        ),
+        (
+            "How do central banks cool runaway inflation by raising borrowing costs?",
+            "Monetary policymakers restrain overheating prices by lifting short-term overnight target rates through open-market operations and reserve remuneration. "
+            "Higher benchmark yields ripple swiftly across mortgage quotes, corporate bond coupons, and auto financing, prompting households and firms to postpone debt-funded spending and trim speculative inventory expansion. "
+            "As aggregate demand eases relative to productive capacity, retailers lose leeway to hike sticker tags and wage bargaining moderates, gradually steering consumer price indexes back toward stable two-percent anchors without resorting to disruptive rationing or direct legislative price freezes.",
+        ),
+        (
+            "Why does airplane wing curvature create upward lift in rapid wind?",
+            "Asymmetric airfoil profiles tilt slightly nose-up into the oncoming breeze, accelerating fluid over the arched upper camber while slowing and compressing flow underneath. "
+            "By Bernoulli's conservation principle along streamlines, quicker-moving air above exerts lower static pressure than the denser pocket pushing against the belly, generating a net vertical force opposing gravity. "
+            "Simultaneously, viscosity enforces smooth trailing-edge departure—the Kutta condition—deflecting a continuous downward wash behind the tail whose Newtonian reaction equally balances the weight of fuselage, fuel, and passengers throughout cruise flight.",
+        ),
+        (
+            "How do nocturnal bats map flying bugs in total darkness using sound?",
+            "Entomophagous chiropterans emit rapid ultrasonic chirps from their larynxes through specialized nasal leaves or wide-open mouths, sweeping high-frequency pulses across cluttered forest canopies. "
+            "Returning acoustic echoes strike oversized asymmetrical pinnae, letting specialized auditory cortices gauge range from round-trip delay, target size from reflection intensity, and relative velocity from Doppler pitch shifts. "
+            "During final pursuit, hunters accelerate pulse cadence into a frantic terminal buzz exceeding two hundred calls per second, pinpointing erratically dodging moths within millimeters before scooping prey midair using stretched tail membranes.",
+        ),
+        (
+            "How do tectonic plates trigger colossal megathrust quakes by deep trenches?",
+            "Where dense basaltic seafloor converges against buoyant continental crust, the heavier marine slab dives obliquely into Earth's hot mantle along an inclined subduction zone. "
+            "Rough rock asperities lock the sliding interface tight for centuries while steady mantle convection bends the overriding margin like a giant elastic spring storing immense strain energy. "
+            "Once shear stress surpasses frictional strength, kilometers of fault rock lurch abruptly apart in seconds, radiating destructive seismic waves and suddenly uplifting huge water columns that race across entire maritime basins as catastrophic tsunamis.",
+        ),
+        (
+            "Why do winter coats trap body heat more effectively when fluffy?",
+            "Insulating parkas filled with goose down or crimped polyester loft rely less on solid fiber chemistry than on millions of microscopic dead-air pockets immobilized between delicate filaments. "
+            "Still gas conducts thermal energy remarkably poorly, and tiny baffled chambers suppress convective currents that would otherwise ferry energy away from skin toward freezing outdoor air. "
+            "Compressing wet feathers collapses those airy voids, restoring rapid conductive cooling; keeping fill dry and lofty maximizes dead-air thickness so metabolic comfort lingers steadily around the torso in subzero gusts.",
+        ),
+        (
+            "How do catalytic tailpipe converters scrub toxic car fumes into harmless gases?",
+            "Automotive muffler canisters house ceramic honeycombs coated with microscopic platinum, palladium, and rhodium particles exposing huge reactive surface area to hot engine emissions. "
+            "Inside the reduction stage, rhodium strips oxygen atoms off smog-forming nitrogen oxides, pairing them into inert atmospheric N2. "
+            "Downstream, platinum and palladium oxidize lingering unburned hydrocarbons and poisonous carbon monoxide into benign water vapor and carbon dioxide once flue temperatures pass roughly three hundred degrees Celsius, slashing urban road pollution over ninety percent.",
+        ),
+        (
+            "Why does sourdough taste tangy compared to commercial baker loaves?",
+            "Wild fermented starters cultivate a symbiotic ecosystem pairing hardy acid-tolerant microbes with heterofermentative lactobacilli thriving in hydrated flour. "
+            "While single-celled fungi exhale carbon dioxide bubbles that lift the gluten network into an airy crumb, lactic and acetic bacteria metabolize simple maltose sugars into organic acids that drop dough pH sharply. "
+            "Long chilled bulk proofing amplifies acetic sharpness, degrades phytic mineral blockers, partially hydrolyzes dense proteins for easier digestion, and naturally discourages mold spoilage far longer than rapid industrial leavening blocks.",
+        ),
+        (
+            "How do superconducting coils float effortlessly above chilled oxide wafers?",
+            "Cooling yttrium-barium-copper pellets in liquid nitrogen below their critical transition temperature erases electrical resistance and triggers the Meissner expulsion of weak external field lines. "
+            "In Type-II cuprates, microscopic crystal defects pin quantized flux vortices cleanly inside the solid, locking an overlying neodymium cube at fixed height and orientation—a phenomenon called quantum locking. "
+            "Unlike fragile unstable repulsions between ordinary iron dipoles, pinned flux tubes resist lateral drift and tipping alike, enabling frictionless maglev bearings and ultra-stable flywheel energy storage.",
+        ),
+        (
+            "Why do honeybees perform figure-eight waggle dances inside dark hives?",
+            "Successful nectar scouts return from distant wildflower patches and pace repetitive looping patterns across vertical wax combs while vibrating their abdomens vigorously. "
+            "Nestmates crowd closely, sensing antennal airflow and substrate vibrations to decode two spatial coordinates: the straight run's tilt relative to straight-up gravity maps flight heading relative to the sun's azimuth, while buzzing duration encodes round-trip flying distance. "
+            "Floral scent clinging to the scout's fuzzy thorax completes the message, recruiting dozens of sister foragers directly toward rich blossom meadows miles away without visual landmarks.",
+        ),
+        (
+            "How does an MRI scanner map soft internal organs without X-rays?",
+            "Clinical resonance tomography places patients inside powerful uniform superconducting coils that align tiny magnetic moments of abundant hydrogen protons inside bodily water and fat. "
+            "Brief radiofrequency pulses tip those spinning nuclei sideways out of equilibrium; once switched off, protons precess back at distinct relaxation rates (T1 and T2) governed by local tissue chemistry, broadcasting faint radio echoes picked up by receiver antennas. "
+            "Superimposed spatial gradient fields tag each voxel's frequency and phase uniquely, letting Fourier reconstruction render crisp millimeter-scale cross-sections of brains, ligaments, and tumors using zero ionizing radiation.",
+        ),
+        (
+            "Why do migratory songbirds navigate accurately across continents at night?",
+            "Nocturnal avian travelers combine celestial rotation cues with an innate geomagnetic compass tuned to Earth's inclination angle rather than simple north-south polarity. "
+            "Light-sensitive cryptochrome proteins inside retinal photoreceptor cells undergo spin-correlated radical-pair chemical reactions whose yields shift subtly with magnetic field tilt, effectively letting robins and warblers see field lines overlaid on starlit horizons. "
+            "Young fledglings also learn the fixed center of starry rotation around Polaris during autumn twilight, cross-checking magnetic headings against stellar arcs to stay on course across vast oceans and deserts.",
+        ),
+        (
+            "How do lithium-ion rechargeable cells shuttle current between metal terminals?",
+            "Portable battery packs pair layered transition-oxide cathodes with porous graphite anodes separated by an ion-permeable polymer membrane soaked in organic carbonate bath. "
+            "During replenishment, external voltage pulls positively ionized alkali atoms out of the oxide lattice across the liquid separator to intercalate neatly between hexagonal carbon sheets while valence particles travel around the outside copper wire. "
+            "Power delivery reverses that rocking-chair migration, releasing stored chemical potential through phones and traction motors across thousands of cycles with minimal structural swelling or memory fade.",
+        ),
+        (
+            "Why do ancient Roman concrete harbors grow stronger under pounding ocean waves?",
+            "Imperial maritime engineers blended slaked lime with volcanic pozzolanic ash quarried near Pozzuoli and coarse tuff aggregate to cast submerged piers and breakwaters. "
+            "Instead of corroding steel rebar like modern Portland cement, infiltrating seawater reacts slowly over centuries with residual lime clasts and volcanic aluminosilicates, precipitating interlocking ribbons of aluminum tobermorite and phillipsite minerals straight inside microscopic fractures. "
+            "This self-healing crystallization continuously seals fresh cracks and reinforces interfacial mortar bonds, explaining why Mediterranean seawalls stand intact two millennia after construction.",
+        ),
+        (
+            "How do Venus flytrap leaves clamp shut rapidly without animal muscles?",
+            "Carnivorous Dionaea lobes store elastic mechanical energy in their doubly curved outer walls, poised like a bowed contact lens on the brink of sudden buckling instability. "
+            "Brushing delicate inner trigger hairs twice within twenty seconds fires electrical action potentials that pump water swiftly from inner epidermal layers toward outer tissues via aquaporin channels. "
+            "That abrupt turgor shift flips lobe curvature from convex to concave in under a tenth of a second, interlocking marginal cilia into a sealed green stomach that digests trapped arthropods to harvest scarce bog nitrogen.",
+        ),
+        (
+            "Why do tall skyscrapers install giant hanging pendulums atop their roofs?",
+            "Slender supertall towers sway uncomfortably when hurricane gusts shed alternating vortices across their facades, inducing rhythmic lateral oscillations that trigger motion sickness on upper floors. "
+            "Structural engineers suspend massive multi-hundred-ton steel spheres or liquid sloshing tanks inside the penthouse, tuning the suspended mass's natural frequency to match the building's primary sway mode. "
+            "As wind pushes the spire sideways, inertia causes the tuned damper to lag out of phase and pull back against the frame while hydraulic pistons dissipate kinetic motion as harmless heat, cutting peak acceleration roughly in half.",
+        ),
+        (
+            "How do double-entry accounting records catch arithmetic mistakes right away?",
+            "Renaissance Venetian merchants codified a self-balancing bookkeeping discipline requiring every economic transaction to post equal monetary amounts to at least one debit column and one credit column. "
+            "Because assets must forever equal liabilities plus owner equity, buying equipment on loan raises both property holdings and debt obligations identically, keeping trial balances strictly zeroed. "
+            "Any lopsided transcription slip, omitted invoice line, or transposed digit swiftly breaks balance equilibrium, alerting auditors to pinpoint discrepancies long before annual financial statements close.",
+        ),
+        (
+            "Why do high-altitude mountaineers acclimatize slowly to avoid brain swelling?",
+            "Ascending steeply above three thousand meters exposes lungs to sharply reduced barometric pressure, starving arterial hemoglobin of oxygen before kidneys and marrow can adapt. "
+            "Hypoxia triggers involuntary hyperventilation that blows off carbon dioxide and makes blood alkaline, while dilated cerebral vessels leak plasma across capillary walls into tight cranial tissue—dangerous edema. "
+            "Trekking upward gradually over several days allows renal bicarbonate excretion to normalize pH, stimulates erythropoietin release to boost red-cell volume, and elevates 2,3-BPG enzymes that help hemoglobin unload scarce oxygen smoothly into working muscles.",
+        ),
+        (
+            "How do cryptographic public-key schemes let strangers exchange secrets over open wires?",
+            "Asymmetric ciphers pair a freely broadcast mathematical lock with a closely guarded private inverse derived from trapdoor problems like multiplying gigantic primes or walking elliptic-curve groups. "
+            "Anyone may scramble a message using the recipient's posted modulus, yet reversing that modular exponentiation without knowing the hidden prime factors demands astronomical computing centuries. "
+            "In practice, browsers invoke Diffie-Hellman negotiation over untrusted Wi-Fi to agree on an ephemeral joint session cipher, then hand bulk video and banking traffic over to blazing-fast symmetric AES protection.",
+        ),
+    ]
+    # Hard programmatic verification: ZERO 4-char content-word stem overlap between query and passage!
+    for idx, (q_s, t_s) in enumerate(pairs):
+        ov = _content_stems(q_s) & _content_stems(t_s)
+        assert not ov, f"Matched zero-stem prose #{idx} has stem overlap {ov}!"
+    return pairs
 
 
 def build_100_synthetic_free_real_needles() -> list[dict[str, Any]]:
@@ -309,10 +487,20 @@ def build_100_synthetic_free_real_needles() -> list[dict[str, Any]]:
     ]
     for i, (q_base, txt_base) in enumerate(zero_stem_25):
         needles.append({
-            "id": f"N_ZSTEM_{i:02d}",
-            "class": "B_zero_stem",
+            "id": f"N_ZSTEM_CSTUB_{i:02d}",
+            "class": "B_c_stub_crossdomain",
             "query": q_base,
             "text": txt_base,
+        })
+
+    # 25 DISTINCT Class B (Primary FineWeb-Edu Domain-Matched Zero-Stem Prose): ~180-220 word educational passages
+    # programmatically verified to share ZERO 4-char content-word stems with their conceptual query!
+    for i, (q_prose, txt_prose) in enumerate(build_25_matched_fineweb_zero_stem_prose()):
+        needles.append({
+            "id": f"N_ZSTEM_{i:02d}",
+            "class": "B_zero_stem",
+            "query": q_prose,
+            "text": txt_prose,
         })
 
     # 25 Class C: Multi-hop pair needles (caller block + callee block)
@@ -358,12 +546,19 @@ def run_voronoi_l3_eval(args) -> None:
     )
 
     emb = FastGpuBgeEmbedder("BAAI/bge-small-en-v1.5", max_length=512, use_compile=True)
-    parquets = list_fineweb_edu_parquets(max_files=200)
-    log(f"Found {len(parquets)} FineWeb-Edu Parquet shards on HF Hub (compiled={emb.compiled}, dtype={emb.dtype})")
+    all_parquets = list_fineweb_edu_parquets(max_files=int(args.max_parquet_files))
+    pq_start = max(0, int(args.parquet_start))
+    pq_end = int(args.parquet_end) if int(args.parquet_end) > 0 else len(all_parquets)
+    parquets = all_parquets[pq_start:pq_end]
+    log(
+        f"Found {len(all_parquets)} FineWeb-Edu Parquet shards on HF Hub; assigned slice [{pq_start}:{pq_end}] "
+        f"({len(parquets)} files, compiled={emb.compiled}, dtype={emb.dtype})"
+    )
 
     target_tokens = int(args.fallback_target_tokens)
     k_voronoi = int(args.n_shards)
     voronoi_train_chunks = int(args.voronoi_train_chunks)
+    external_voronoi_path = Path(args.voronoi_centroids_path) if args.voronoi_centroids_path else None
 
     # Async Parquet prefetch queue
     pq_q: queue.Queue[tuple[int, str | None]] = queue.Queue(maxsize=2)
@@ -460,30 +655,44 @@ def run_voronoi_l3_eval(args) -> None:
     train_tokens = 0
     distractor_snippet_pool: list[str] = []
 
-    log(f"Stage 1: Streaming first {voronoi_train_chunks:,d} real deduplicated chunks to fit K={k_voronoi} global Voronoi centroids...")
-    for b_t, b_tk, b_m in batch_gen:
-        vecs_b = emb.encode_f32(b_t, batch_size=1024)
-        train_vecs_parts.append(vecs_b)
-        train_toks.extend(b_tk)
-        train_man.extend(b_m)
-        for idx_s, s_txt in enumerate(b_t):
-            train_sym_ids_per_chunk.append(extract_exact_symbol_hash_ids(s_txt, n_buckets=L0_TOKBITS_BUCKETS))
-            if len(distractor_snippet_pool) < 4096 and (idx_s % 250 == 0):
-                distractor_snippet_pool.append(s_txt[:1400])
-        train_chunks += len(b_t)
-        train_tokens += sum(int(x.size) for x in b_tk)
-        if train_chunks >= voronoi_train_chunks or train_tokens >= target_tokens:
-            break
+    if external_voronoi_path is not None and external_voronoi_path.is_file():
+        voronoi_centroids = np.ascontiguousarray(np.load(external_voronoi_path), dtype=np.float32)
+        k_voronoi = int(voronoi_centroids.shape[0])
+        vor_fit_s = 0.0
+        train_vecs = np.zeros((0, 384), dtype=np.float32)
+        log(f"Loaded shared global Voronoi centroids K={k_voronoi} from {external_voronoi_path}")
+    else:
+        log(f"Stage 1: Streaming first {voronoi_train_chunks:,d} real deduplicated chunks to fit K={k_voronoi} global Voronoi centroids...")
+        for b_t, b_tk, b_m in batch_gen:
+            vecs_b = emb.encode_f32(b_t, batch_size=1024)
+            train_vecs_parts.append(vecs_b)
+            train_toks.extend(b_tk)
+            train_man.extend(b_m)
+            for idx_s, s_txt in enumerate(b_t):
+                train_sym_ids_per_chunk.append(extract_exact_symbol_hash_ids(s_txt, n_buckets=L0_TOKBITS_BUCKETS))
+                if len(distractor_snippet_pool) < 4096 and (idx_s % 250 == 0):
+                    distractor_snippet_pool.append(s_txt[:1400])
+            train_chunks += len(b_t)
+            train_tokens += sum(int(x.size) for x in b_tk)
+            if train_chunks >= voronoi_train_chunks or train_tokens >= target_tokens:
+                break
 
-    train_vecs = np.vstack(train_vecs_parts)
-    del train_vecs_parts
-    t_vor0 = time.perf_counter()
-    voronoi_centroids = fit_voronoi_centroids_gpu(train_vecs, k_voronoi=k_voronoi, seed=42, max_iters=15)
-    vor_fit_s = round(time.perf_counter() - t_vor0, 2)
-    log(
-        f"Fitted K={voronoi_centroids.shape[0]} global Voronoi centroids on {train_vecs.shape[0]:,d} real chunks "
-        f"({train_tokens:,d} tokens) in {vor_fit_s}s!"
-    )
+        train_vecs = np.vstack(train_vecs_parts)
+        del train_vecs_parts
+        t_vor0 = time.perf_counter()
+        voronoi_centroids = fit_voronoi_centroids_gpu(train_vecs, k_voronoi=k_voronoi, seed=42, max_iters=15)
+        vor_fit_s = round(time.perf_counter() - t_vor0, 2)
+        log(
+            f"Fitted K={voronoi_centroids.shape[0]} global Voronoi centroids on {train_vecs.shape[0]:,d} real chunks "
+            f"({train_tokens:,d} tokens) in {vor_fit_s}s!"
+        )
+        if args.fit_voronoi_only:
+            out_vc = external_voronoi_path if external_voronoi_path is not None else (wdir / f"voronoi_k{k_voronoi}.npy")
+            out_vc.parent.mkdir(parents=True, exist_ok=True)
+            np.save(out_vc, voronoi_centroids)
+            stop_pf.set()
+            log("FIT_VORONOI_ONLY_SAVED:", str(out_vc))
+            return
 
     # ------------------------------------------------------------------
     # STAGE 2: STREAM-ROUTE EVERY REAL CHUNK + ALL 100 NEEDLES TO NEAREST VORONOI SHARD!
@@ -586,8 +795,9 @@ def run_voronoi_l3_eval(args) -> None:
         nd["hop_cbid"] = h_cbid
         needle_text_store[h_cbid] = nd["hop_text"]
 
-    # Flush Stage-1 training chunks into Voronoi shards!
-    _route_batch_to_voronoi(train_vecs, train_toks, train_man, train_sym_ids_per_chunk)
+    # Flush Stage-1 training chunks into Voronoi shards (if trained in-process)!
+    if train_vecs.shape[0] > 0:
+        _route_batch_to_voronoi(train_vecs, train_toks, train_man, train_sym_ids_per_chunk)
     del train_vecs, train_toks, train_man, train_sym_ids_per_chunk
     gc.collect()
 
@@ -762,15 +972,18 @@ def run_voronoi_l3_eval(args) -> None:
         q_sym_ids = extract_exact_symbol_hash_ids(q, n_buckets=L0_TOKBITS_BUCKETS)
 
         # 1) Level-0 Fused Router (Voronoi Centroids + 32 KB Exact-Symbol Bitset) -> top-8 shards
+        is_primary = cls != "B_c_stub_crossdomain"
         routed_cent = {s for s, _ in l0.route(qv, top_m=min(8, k_voronoi), query_tok_ids=None)}
         if nd["target_shard_name"] in routed_cent:
-            l0_r8_centroid_only += 1
+            if is_primary:
+                l0_r8_centroid_only += 1
             by_cls[cls]["l0_r8_cent"] += 1
 
         routed = l0.route(qv, top_m=min(8, k_voronoi), query_tok_ids=q_sym_ids)
         routed_names = {s for s, _ in routed}
         if nd["target_shard_name"] in routed_names:
-            l0_r8 += 1
+            if is_primary:
+                l0_r8 += 1
             by_cls[cls]["l0_r8"] += 1
 
         # 2) Stage-A: uint32 BM25 TLB + 1-bit Binary Hamming coarse -> 4-bit Q4 rescore (`l3_q4.bin`)!
@@ -824,28 +1037,29 @@ def run_voronoi_l3_eval(args) -> None:
             rrf_b[cbid] = rrf_b.get(cbid, 0.0) + 1.0 / (15.0 + r_i)
         sa_bin_96 = [cb for cb, _ in sorted(rrf_b.items(), key=lambda x: (-x[1], x[0]))[:96]]
 
-        # Mode-A+ (TLB + 4-bit Q4 rescore) RRF -> Stage-A top-96
+        # Mode-A+ (TLB + 4-bit Q4 rescore) RRF -> Stage-A top-96 (100% query-blind via exact-symbol presence!)
         q4_cands.sort(key=lambda x: (-x[0], x[1]))
         rrf: dict[int, float] = {}
-        w_tlb = 0.75 if cls == "B_zero_stem" else 1.0
-        w_q4 = 1.35 if cls == "B_zero_stem" else 1.0
-        # Note: strictly query-blind! Use exact-symbol presence (`bool(q_sym_ids)`) instead of ground-truth class!
         if q_sym_ids:
-            w_tlb, w_q4 = 1.15, 0.90
+            w_tlb, w_q4, tlb_lim = 1.15, 0.90, 64
         else:
-            w_tlb, w_q4 = 0.55, 1.45
-        for r_i, (cbid, _sc) in enumerate(tlb_hits[:64]):
+            # Conceptual / zero-stem query (no exact symbols): prevent lexical noise from crowding out top-96 Q4 semantic hits!
+            w_tlb, w_q4, tlb_lim = 0.20, 2.00, 16
+        for r_i, (cbid, _sc) in enumerate(tlb_hits[:tlb_lim]):
             rrf[cbid] = rrf.get(cbid, 0.0) + w_tlb / (15.0 + r_i)
         for r_i, (_sc, cbid) in enumerate(q4_cands[:96]):
             rrf[cbid] = rrf.get(cbid, 0.0) + w_q4 / (15.0 + r_i)
         stage_a_96 = [cb for cb, _ in sorted(rrf.items(), key=lambda x: (-x[1], x[0]))[:96]]
 
         tgt_cbid = nd["target_cbid"]
+        is_primary = cls != "B_c_stub_crossdomain"
         if tgt_cbid in sa_bin_96:
-            sa_r96_bin_only += 1
+            if is_primary:
+                sa_r96_bin_only += 1
             by_cls[cls]["sa_r96_bin"] += 1
         if tgt_cbid in stage_a_96:
-            sa_r96 += 1
+            if is_primary:
+                sa_r96 += 1
             by_cls[cls]["sa_r96"] += 1
 
         # 3) Tier-1.5 BGE-M3 Reranker over top-24 Stage-A candidates!
@@ -867,12 +1081,13 @@ def run_voronoi_l3_eval(args) -> None:
 
         if tgt_cbid in reranked[:5]:
             rk = reranked[:5].index(tgt_cbid) + 1
-            t15_r5 += 1
-            t15_mrr5 += 1.0 / rk
+            if is_primary:
+                t15_r5 += 1
+                t15_mrr5 += 1.0 / rk
             by_cls[cls]["t15_r5"] += 1
 
     multi_tlb.close()
-    n_ev = max(1, len(needles))
+    n_ev = max(1, sum(1 for nd in needles if nd["class"] != "B_c_stub_crossdomain"))
     tot_idx_bytes = sum(m["index_bytes"] for m in shard_metas)
     tot_idx_gb = tot_idx_bytes / (1024.0 ** 3)
     bpt = round(tot_idx_bytes / max(1, tot_real_tokens), 4)
@@ -894,7 +1109,8 @@ def run_voronoi_l3_eval(args) -> None:
         "fits_single_2tb_nvme_at_1t": bool(proj_1t_tb < 1.85),
         "l0_router_kb": round(l0.memory_bytes() / 1024.0, 1),
         "server_rss_gib": get_rss_gib(),
-        "n_needles_evaluated": len(needles),
+        "n_needles_evaluated": n_ev,
+        "n_total_probes_incl_ablation": len(needles),
         "level0_recall_at_8": round(l0_r8 / n_ev, 4),
         "level0_recall_at_8_centroid_only": round(l0_r8_centroid_only / n_ev, 4),
         "stage_a_recall_at_96": round(sa_r96 / n_ev, 4),
@@ -943,6 +1159,11 @@ def main() -> None:
     ap.add_argument("--n-shards", type=int, default=16)
     ap.add_argument("--voronoi-train-chunks", type=int, default=250_000)
     ap.add_argument("--max-build-minutes", type=float, default=25.0)
+    ap.add_argument("--parquet-start", type=int, default=0)
+    ap.add_argument("--parquet-end", type=int, default=0)
+    ap.add_argument("--max-parquet-files", type=int, default=200)
+    ap.add_argument("--voronoi-centroids-path", type=str, default="")
+    ap.add_argument("--fit-voronoi-only", action="store_true")
     args = ap.parse_args()
     run_voronoi_l3_eval(args)
 

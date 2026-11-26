@@ -46,19 +46,46 @@ python3 -c "import torch, transformers, pyarrow, onnxruntime, huggingface_hub" 2
   pip install -q torch transformers pyarrow onnxruntime huggingface_hub
 
 TOKENS_PER_GPU=$(( TARGET_TOKENS / NUM_GPUS ))
-SHARDS_PER_GPU=$(( N_SHARDS / NUM_GPUS ))
-echo "Launching ${NUM_GPUS} parallel GPU workers (${TOKENS_PER_GPU} tokens, ${SHARDS_PER_GPU} Voronoi shards each)..."
+MAX_PARQUETS="${KVHAWK_1T_MAX_PARQUETS:-0}"
+VORONOI_PATH="${WORK_DIR}/voronoi_k${N_SHARDS}.npy"
+
+if [ ! -f "${VORONOI_PATH}" ]; then
+  echo "Step 1/2: Fitting shared global K=${N_SHARDS} Voronoi centroids on GPU 0 (${VORONOI_TRAIN_CHUNKS} chunks)..."
+  CUDA_VISIBLE_DEVICES=0 \
+  PYTHONPATH="${REPO_ROOT}/src" \
+  KVHAWK_SCALE_ROOT="${REPO_ROOT}" \
+  python3 -u "${REPO_ROOT}/benchmarks/research/scale_1t_l3_pilot.py" \
+    --work-dir "${WORK_DIR}/voronoi_fit" \
+    --n-shards "${N_SHARDS}" \
+    --voronoi-train-chunks "${VORONOI_TRAIN_CHUNKS}" \
+    --max-parquet-files "${MAX_PARQUETS}" \
+    --voronoi-centroids-path "${VORONOI_PATH}" \
+    --fit-voronoi-only \
+    > "${WORK_DIR}/logs/voronoi_fit.log" 2>&1
+fi
+
+TOTAL_PQS="$(PYTHONPATH="${REPO_ROOT}/src" python3 -c "import sys; sys.path.insert(0, '${REPO_ROOT}/benchmarks/research'); from scale_1t_l3_pilot import list_fineweb_edu_parquets; print(len(list_fineweb_edu_parquets(max_files=${MAX_PARQUETS})))")"
+PQS_PER_GPU=$(( (TOTAL_PQS + NUM_GPUS - 1) / NUM_GPUS ))
+echo "Step 2/2: Launching ${NUM_GPUS} parallel GPU workers over ${TOTAL_PQS} disjoint Parquets (${PQS_PER_GPU}/GPU, shared K=${N_SHARDS} Voronoi)..."
 
 PIDS=()
 for g in $(seq 0 $((NUM_GPUS - 1))); do
+  PQ_START=$(( g * PQS_PER_GPU ))
+  PQ_END=$(( (g + 1) * PQS_PER_GPU ))
+  if [ "${PQ_END}" -gt "${TOTAL_PQS}" ]; then
+    PQ_END="${TOTAL_PQS}"
+  fi
   CUDA_VISIBLE_DEVICES="${g}" \
   PYTHONPATH="${REPO_ROOT}/src" \
   KVHAWK_SCALE_ROOT="${REPO_ROOT}" \
   python3 -u "${REPO_ROOT}/benchmarks/research/scale_1t_l3_pilot.py" \
     --work-dir "${WORK_DIR}/gpu_${g}" \
     --fallback-target-tokens "${TOKENS_PER_GPU}" \
-    --n-shards "${SHARDS_PER_GPU}" \
-    --voronoi-train-chunks "${VORONOI_TRAIN_CHUNKS}" \
+    --n-shards "${N_SHARDS}" \
+    --voronoi-centroids-path "${VORONOI_PATH}" \
+    --max-parquet-files "${MAX_PARQUETS}" \
+    --parquet-start "${PQ_START}" \
+    --parquet-end "${PQ_END}" \
     --max-build-minutes 20000 \
     > "${WORK_DIR}/logs/gpu_${g}.log" 2>&1 &
   PIDS+=("$!")

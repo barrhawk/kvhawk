@@ -769,9 +769,31 @@ def build_github_shards_to_1b(
         gc.collect()
 
     stop_prefetch.set()
-    # Record the exact SHA-256 duplicates dropped if resumed from disk (logged during fresh build: 52,161)
-    if not dup_skipped and built_shards and all(s.get("resumed") for s in built_shards):
-        dup_skipped = 52161
+    meta_path = store_root / "github_build_meta.json"
+    if built_shards and all(s.get("resumed") for s in built_shards):
+        if meta_path.is_file():
+            try:
+                saved_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                dup_skipped = int(saved_meta.get("duplicates_dropped", dup_skipped))
+                leak_skipped = int(saved_meta.get("leak_paths_skipped", leak_skipped))
+                pq_idx = int(saved_meta.get("parquet_files_consumed", pq_idx))
+            except Exception:
+                pass
+    else:
+        try:
+            meta_path.write_text(
+                json.dumps(
+                    {
+                        "duplicates_dropped": int(dup_skipped),
+                        "leak_paths_skipped": int(leak_skipped),
+                        "parquet_files_consumed": int(pq_idx),
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
     return {
         "n_new_shards": len(built_shards),
         "new_unique_tokens": total_new_tokens,
@@ -1384,9 +1406,19 @@ def evaluate_scale_point(
 # ---------------------------------------------------------------------------
 # 7. End-to-End 1B -> 32K Track 2 Fused Paging + Track 3 `stitch-v1` QA
 # ---------------------------------------------------------------------------
-def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Path) -> dict[str, Any]:
+def run_end_to_end_1b_qa(
+    qa_packets_path: Path,
+    adapter_dir: Path,
+    out_path: Path,
+    *,
+    tail_sliding_window: bool = True,
+) -> dict[str, Any]:
     import torch
     from huggingface_hub import snapshot_download
+    import peft.import_utils as _peft_iu
+    import peft.tuners.lora.torchao as _peft_tao
+    _peft_iu.is_torchao_available = lambda: False
+    _peft_tao.is_torchao_available = lambda: False
     from peft import PeftModel
     from tokenizers import Tokenizer
     from transformers import AutoModelForCausalLM
@@ -1483,16 +1515,26 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
 
     for pkt in packets:
         # Encode the 64 routed blocks into 3-bit Pre-RoPE NVMe payload & measure cold NVMe read + Track 2 fused Triton page-in!
-        # Relevance-nearest RAG ordering (highest-ranked blocks closest to the Question — query-blind Liu et al. 2023)
+        # Relevance-nearest RAG ordering (highest-ranked block closest to the Question — query-blind Liu et al. 2023).
+        # When `tail_sliding_window=True`, blocks [0..62] (~30.5K-31K tokens -> 32K fixed Triton bucket!) are paged
+        # via Track 2 fused Triton RoPE paging, and the final block (<= 511 tokens, literally inside Gemma-4's exact
+        # 512-token sliding_window right before the Question!) is prefilled alongside the Question so ALL 25 sliding-
+        # attention layers see the true causal trailing window instead of being zeroed out!
         ordered_texts = list(reversed(pkt["routed_texts"]))
         tok_seqs = [tk.encode(t, add_special_tokens=False).ids[:511] for t in ordered_texts]
+        if tail_sliding_window and len(tok_seqs) > 1:
+            paged_tok_seqs = tok_seqs[:-1]
+            tail_blk_ids = tok_seqs[-1]
+        else:
+            paged_tok_seqs = tok_seqs
+            tail_blk_ids = []
         layer_cpu: dict[int, dict[str, list[np.ndarray]]] = {
             li: {k: [] for k in ("k_idx", "k_qjl", "k_norm", "r_norm", "v_idx", "v_norm")} for li in global_lis
         }
         tot_blk_toks = 0
         with torch.no_grad():
-            for s0 in range(0, len(tok_seqs), 16):
-                grp = [[bos_id] + s for s in tok_seqs[s0 : s0 + 16]]
+            for s0 in range(0, len(paged_tok_seqs), 16):
+                grp = [[bos_id] + s for s in paged_tok_seqs[s0 : s0 + 16]]
                 ml = max(len(x) for x in grp)
                 bt = torch.zeros((len(grp), ml), dtype=torch.long, device=device)
                 bm = torch.zeros((len(grp), ml), dtype=torch.long, device=device)
@@ -1547,12 +1589,13 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
         torch.cuda.synchronize()
         page_in_ms = round((time.perf_counter() - t_pg0) * 1000.0, 2)
 
-        # Decode answer with Track 3 stitch-v1!
+        # Decode answer with Track 3 stitch-v1 (full 64-block ~32K context, honoring sliding_window on trailing block)!
         q_str = (
             f"\n--- END ARCHIVE ---\nQuestion: In `{pkt['target_rel_path']}`, what exact literal value is defined for "
             f"`{pkt['sym']}`? Reply with ONLY the exact value.{c_post}"
         )
-        qp_ids = tk.encode(q_str, add_special_tokens=False).ids
+        qp_ids = list(tail_blk_ids) + tk.encode(q_str, add_special_tokens=False).ids
+        tot_routed_toks = tot_blk_toks + len(tail_blk_ids)
         t_dec0 = time.perf_counter()
         with torch.no_grad():
             p_t = torch.tensor([qp_ids], dtype=torch.long, device=device)
@@ -1587,7 +1630,9 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
             "ok_sub": ok_sub,
             "ok_em": ok_em,
             "needle_in_top64": pkt["needle_in_top64"],
-            "routed_tokens": tot_blk_toks,
+            "routed_tokens": tot_routed_toks,
+            "paged_3bit_tokens": tot_blk_toks,
+            "tail_sliding_tokens": len(tail_blk_ids),
             "route_1b_ms": pkt["route_ms"],
             "cold_nvme_ms": cold_nvme_ms,
             "fused_page_in_ms": page_in_ms,
@@ -1635,6 +1680,7 @@ def main() -> None:
     ap.add_argument("--n-shards", type=int, default=8)
     ap.add_argument("--phase", choices=["build-and-eval", "qa-only", "all"], default="build-and-eval")
     ap.add_argument("--adapter-dir", type=str, default="/content/adapter_kvhawk_e2b_stitch_v1")
+    ap.add_argument("--no-tail-sliding-window", action="store_true")
     args = ap.parse_args()
 
     wdir = Path(args.work_dir)
@@ -1698,7 +1744,12 @@ def main() -> None:
         log("SCALE_1B_BUILD_AND_EVAL_DONE:", str(out_dir / "scale_1b_results.json"))
 
     if args.phase in ("qa-only", "all"):
-        run_end_to_end_1b_qa(qa_pkt_path, Path(args.adapter_dir), out_dir / "qa_1b_e2e_results.json")
+        run_end_to_end_1b_qa(
+            qa_pkt_path,
+            Path(args.adapter_dir),
+            out_dir / "qa_1b_e2e_results.json",
+            tail_sliding_window=(not args.no_tail_sliding_window),
+        )
 
 
 if __name__ == "__main__":

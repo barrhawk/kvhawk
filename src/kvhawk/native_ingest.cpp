@@ -498,7 +498,7 @@ uint64_t kvhawk_pack_tlb_postings(
         double d_f = static_cast<double>(df[v]);
         out_idf[v] = static_cast<float>(std::log((n_f - d_f + 0.5) / (d_f + 0.5) + 1.0));
     }
-    uint32_t max_df = std::max(4U, static_cast<uint32_t>(max_df_ratio * static_cast<float>(n_blocks)));
+    uint32_t max_df = std::max(4U, static_cast<uint32_t>(static_cast<double>(max_df_ratio) * n_f));
 
     // Step 3: Parallel per-block top-K rare token filtering + thread-local counts
     std::vector<std::vector<uint32_t>> local_cnt(nt, std::vector<uint32_t>(vocab_size, 0));

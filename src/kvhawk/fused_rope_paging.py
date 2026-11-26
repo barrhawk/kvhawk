@@ -423,7 +423,8 @@ def warmup_fixed_bucket_triton_kernels(
     dummy_v_norm = torch.ones((1, h_kv, max_b, 1), dtype=torch.float16, device=device)
 
     per_bucket_ms: dict[str, float] = {}
-    dummy_prompt = torch.full((1, 48), 2, dtype=torch.long, device=device)
+    dummy_prompt_short = torch.full((1, 48), 2, dtype=torch.long, device=device)
+    dummy_prompt_tail = torch.full((1, 512), 2, dtype=torch.long, device=device)
     dummy_tok = torch.full((1, 1), 2, dtype=torch.long, device=device)
 
     for b_len in buckets:
@@ -444,12 +445,19 @@ def warmup_fixed_bucket_triton_kernels(
         page_packed_blocks_into_triton_cache_fused(
             model, hdr_kv, layer_gpu, n_blk, global_lis, codecs, cache=cache, bucket_pad=True, buckets=buckets
         )
-        # Warm prompt prefill (C > 1, multi-tile + causal tail tile) + 2 decode steps (C == 1 Split-K)
-        st = TTQ.prefill_into_cache_triton(
-            model, dummy_prompt, cache, chunk_size=2048, need_final_logits_state=True, use_bf16_dot=use_bf16_dot
-        )
-        h_l, skv, pli_l, pe_l = st["h_last"], st["shared_kv"], st["pli_last"], st["pe_last"]
-        _ = TTQ._run_upper_single_triton(tm, tc, kv_split, n_layers, h_l, skv, pli_l, pe_l, use_bf16_dot=use_bf16_dot)
+        base_len = int(cache.seq_len)
+        # Warm both short prompt prefill (C=48) and sliding-window tail+question prefill (C=512) + 2 Split-K decode steps
+        for dp in (dummy_prompt_short, dummy_prompt_tail):
+            cache.seq_len = base_len
+            for li_g in global_lis:
+                cache.layer_len[li_g] = base_len
+            cache.slide_k.clear()
+            cache.slide_v.clear()
+            st = TTQ.prefill_into_cache_triton(
+                model, dp, cache, chunk_size=2048, need_final_logits_state=True, use_bf16_dot=use_bf16_dot
+            )
+            h_l, skv, pli_l, pe_l = st["h_last"], st["shared_kv"], st["pli_last"], st["pe_last"]
+            _ = TTQ._run_upper_single_triton(tm, tc, kv_split, n_layers, h_l, skv, pli_l, pe_l, use_bf16_dot=use_bf16_dot)
         for _step in range(2):
             h_l, skv, pli_l, pe_l = TTQ._run_chunk_lower_triton(
                 tm, tc, kv_split, cache, dummy_tok,

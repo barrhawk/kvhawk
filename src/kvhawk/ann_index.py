@@ -480,6 +480,7 @@ class Level0CentroidRouter:
         self._fill_rates = np.ones((0,), dtype=np.float32)
         self._self_info = np.zeros((0,), dtype=np.float32)
         self._n_with_bits = 0
+        self._n_sel_shards = 0
 
     def __len__(self) -> int:
         return len(self._entries)
@@ -534,6 +535,7 @@ class Level0CentroidRouter:
         self._fill_rates = np.ones((0,), dtype=np.float32)
         self._self_info = np.zeros((0,), dtype=np.float32)
         self._n_with_bits = 0
+        self._n_sel_shards = 0
 
     def _rebuild(self) -> None:
         if not self._dirty:
@@ -581,13 +583,18 @@ class Level0CentroidRouter:
         self._fill_rates = fill_rates
         self._self_info = self_info
         self._n_with_bits = int(has_bits.sum())
+        self._n_sel_shards = int((has_bits & (fill_rates < 0.85)).sum())
 
     def memory_bytes(self) -> int:
         self._rebuild()
         bits_b = int(self._bits_mat.nbytes) if self._n_with_bits > 0 else 0
         return int(self._mat.nbytes + self._row_to_shard_idx.nbytes + bits_b)
 
-    def _score_tokbits(self, query_tok_ids: Iterable[int] | None) -> tuple[np.ndarray, np.ndarray, int]:
+    def _score_tokbits(
+        self,
+        query_tok_ids: Iterable[int] | None,
+        eligible_mask: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, int]:
         n_sh = len(self._shard_names)
         tok_scores = np.zeros((n_sh,), dtype=np.float32)
         tok_hits = np.zeros((n_sh,), dtype=np.int32)
@@ -596,19 +603,22 @@ class Level0CentroidRouter:
         uniq = sorted({int(t) % self.n_tok_buckets for t in query_tok_ids if int(t) >= 0})
         if not uniq:
             return tok_scores, tok_hits, 0
+        sel_base = self._has_bits & (self._fill_rates < 0.85)
+        if eligible_mask is not None:
+            sel_base = sel_base & eligible_mask
+        n_sel_shards = int(sel_base.sum())
+        if n_sel_shards == 0:
+            return tok_scores, tok_hits, 0
         n_sel = 0
-        n_wb = self._n_with_bits
         for tid in uniq:
             byte_i = tid >> 3
             bit_m = np.uint8(1 << (tid & 7))
-            present = ((self._bits_mat[:, byte_i] & bit_m) != 0) & self._has_bits
-            selective_present = present & (self._fill_rates < 0.85)
+            selective_present = ((self._bits_mat[:, byte_i] & bit_m) != 0) & sel_base
             sdf = int(selective_present.sum())
             if sdf == 0:
                 continue
-            n_sel_shards = int((self._has_bits & (self._fill_rates < 0.85)).sum())
             if n_sel_shards > 1 and sdf >= n_sel_shards:
-                # Present in every non-saturated shard -> non-discriminative
+                # Present in every eligible non-saturated shard -> non-discriminative
                 continue
             w_idf = float(math.log((float(max(1, n_sel_shards)) + 1.0) / (float(sdf) + 0.5)))
             tok_scores[selective_present] += w_idf * self._self_info[selective_present]
@@ -643,10 +653,6 @@ class Level0CentroidRouter:
         best = np.full((n_sh,), -1e9, dtype=np.float32)
         np.maximum.at(best, self._row_to_shard_idx, sims)
 
-        tok_scores, tok_hits, n_sel = self._score_tokbits(query_tok_ids)
-        max_tok_sc = float(tok_scores.max()) if n_sel > 0 else 0.0
-        max_tok_hits = int(tok_hits.max()) if n_sel > 0 else 0
-
         eligible_idx: list[int] = []
         for i, name in enumerate(self._shard_names):
             if namespaces is not None and self._shard_ns[i] not in namespaces:
@@ -657,6 +663,15 @@ class Level0CentroidRouter:
                 eligible_idx.append(i)
         if not eligible_idx:
             return [], []
+
+        elig_mask: np.ndarray | None = None
+        if len(eligible_idx) < n_sh:
+            elig_mask = np.zeros((n_sh,), dtype=bool)
+            elig_mask[eligible_idx] = True
+
+        tok_scores, tok_hits, n_sel = self._score_tokbits(query_tok_ids, eligible_mask=elig_mask)
+        max_tok_sc = max((float(tok_scores[i]) for i in eligible_idx), default=0.0) if n_sel > 0 else 0.0
+        max_tok_hits = max((int(tok_hits[i]) for i in eligible_idx), default=0) if n_sel > 0 else 0
 
         if max_tok_sc <= 1e-9:
             out = [(self._shard_names[i], float(best[i])) for i in eligible_idx]
@@ -1380,63 +1395,105 @@ class IvfInt8Index:
         sims_parts: list[np.ndarray] = []
         rows_parts: list[np.ndarray] = []
         if self._use_ivf and self.nlist > 0:
-            c_scores = self.centroids @ q
-            eff_nprobe = max(self.nprobe, min(20, max(14, self.nlist // 15))) if self.nlist >= 64 else self.nprobe
-            kp = min(eff_nprobe, self.nlist)
-            probe_cids = np.argpartition(-c_scores, kp - 1)[:kp] if kp < self.nlist else np.arange(self.nlist, dtype=np.int32)
-            for cid in probe_cids.tolist():
-                s = int(self.offsets[cid])
-                e = int(self.offsets[cid + 1])
-                if e > s:
-                    sims_parts.append(hamming_similarities(q_bin, self.base_bin[s:e], self.dim))
-                    rows_parts.append(np.arange(s, e, dtype=np.int64))
+            if allowed_bids is not None and len(allowed_bids) <= 4096:
+                allow_arr = np.fromiter(allowed_bids, dtype=np.int64, count=len(allowed_bids))
+                hit_rows = np.flatnonzero(np.isin(self.base_bids, allow_arr))
+                if hit_rows.size > 0:
+                    sims_parts.append(hamming_similarities(q_bin, self.base_bin[hit_rows], self.dim))
+                    rows_parts.append(hit_rows.astype(np.int64))
+            elif allowed_bids is not None:
+                c_scores = self.centroids @ q
+                ordered_cids = np.argsort(-c_scores)
+                kp = min(self.nprobe, self.nlist)
+                found_n = 0
+                for idx_c, cid in enumerate(ordered_cids.tolist()):
+                    if idx_c >= kp and found_n >= k_coarse:
+                        break
+                    s = int(self.offsets[cid])
+                    e = int(self.offsets[cid + 1])
+                    if e > s:
+                        keep = [r for r in range(s, e) if int(self.base_bids[r]) in allowed_bids]
+                        if keep:
+                            kr = np.asarray(keep, dtype=np.int64)
+                            sims_parts.append(hamming_similarities(q_bin, self.base_bin[kr], self.dim))
+                            rows_parts.append(kr)
+                            found_n += len(keep)
+            else:
+                c_scores = self.centroids @ q
+                eff_nprobe = max(self.nprobe, min(20, max(14, self.nlist // 15))) if self.nlist >= 64 else self.nprobe
+                kp = min(eff_nprobe, self.nlist)
+                probe_cids = np.argpartition(-c_scores, kp - 1)[:kp] if kp < self.nlist else np.arange(self.nlist, dtype=np.int32)
+                for cid in probe_cids.tolist():
+                    s = int(self.offsets[cid])
+                    e = int(self.offsets[cid + 1])
+                    if e > s:
+                        sims_parts.append(hamming_similarities(q_bin, self.base_bin[s:e], self.dim))
+                        rows_parts.append(np.arange(s, e, dtype=np.int64))
         else:
-            for s0 in range(0, self._n_base, 16384):
-                e0 = min(self._n_base, s0 + 16384)
-                sims_parts.append(hamming_similarities(q_bin, self.base_bin[s0:e0], self.dim))
-                rows_parts.append(np.arange(s0, e0, dtype=np.int64))
+            if allowed_bids is not None and len(allowed_bids) <= 4096:
+                allow_arr = np.fromiter(allowed_bids, dtype=np.int64, count=len(allowed_bids))
+                hit_rows = np.flatnonzero(np.isin(self.base_bids, allow_arr))
+                if hit_rows.size > 0:
+                    sims_parts.append(hamming_similarities(q_bin, self.base_bin[hit_rows], self.dim))
+                    rows_parts.append(hit_rows.astype(np.int64))
+            else:
+                for s0 in range(0, self._n_base, 16384):
+                    e0 = min(self._n_base, s0 + 16384)
+                    sims_parts.append(hamming_similarities(q_bin, self.base_bin[s0:e0], self.dim))
+                    rows_parts.append(np.arange(s0, e0, dtype=np.int64))
 
-        if not sims_parts:
-            return []
-        all_h = sims_parts[0] if len(sims_parts) == 1 else np.concatenate(sims_parts)
-        all_r = rows_parts[0] if len(rows_parts) == 1 else np.concatenate(rows_parts)
-        tot = int(all_h.size)
-        if tot > k_coarse:
-            top_i = np.argpartition(-all_h, k_coarse - 1)[:k_coarse]
-            cand_rows = all_r[top_i]
-            cand_h = all_h[top_i]
-        else:
-            cand_rows = all_r
-            cand_h = all_h
-
-        # Coarse-to-fine rescore: prefer Q4 if explicitly requested or when INT8 absent, INT8 in auto mode if available
-        has_i8 = self.base_i8 is not None and self.base_i8.shape[0] == self._n_base
-        has_q4 = self.base_q4 is not None and self.base_q4.shape[0] == self._n_base
-        mode = str(rescore_mode or "auto").lower()
-        if mode == "q4" and has_q4:
-            final_scores = q4_cosine_similarities(q, self.base_q4[cand_rows], self.dim)
-        elif mode == "none":
-            final_scores = cand_h
-        elif has_i8 and mode in ("auto", "int8"):
-            sub_i8 = self.base_i8[cand_rows].astype(np.float32)
-            sub_sc = self.base_sc[cand_rows].astype(np.float32)
-            final_scores = (sub_i8 @ q) * sub_sc
-        elif has_q4:
-            final_scores = q4_cosine_similarities(q, self.base_q4[cand_rows], self.dim)
-        else:
-            final_scores = cand_h
-
-        cand_bids = self.base_bids[cand_rows]
         out: list[tuple[int, float]] = []
-        for b_raw, sc_raw in zip(cand_bids.tolist(), final_scores.tolist()):
-            bi = int(b_raw)
-            if bi in self._deleted_bids:
-                continue
-            if tombstones and bi in tombstones:
-                continue
-            if allowed_bids is not None and bi not in allowed_bids:
-                continue
-            out.append((bi, float(sc_raw)))
+        if sims_parts:
+            all_h = sims_parts[0] if len(sims_parts) == 1 else np.concatenate(sims_parts)
+            all_r = rows_parts[0] if len(rows_parts) == 1 else np.concatenate(rows_parts)
+            tot = int(all_h.size)
+            if tot > k_coarse:
+                top_i = np.argpartition(-all_h, k_coarse - 1)[:k_coarse]
+                cand_rows = all_r[top_i]
+                cand_h = all_h[top_i]
+            else:
+                cand_rows = all_r
+                cand_h = all_h
+
+            # Coarse-to-fine rescore: prefer Q4 if explicitly requested or when INT8 absent, INT8 in auto mode if available
+            has_i8 = self.base_i8 is not None and self.base_i8.shape[0] == self._n_base
+            has_q4 = self.base_q4 is not None and self.base_q4.shape[0] == self._n_base
+            mode = str(rescore_mode or "auto").lower()
+            if mode == "q4" and has_q4:
+                final_scores = q4_cosine_similarities(q, self.base_q4[cand_rows], self.dim)
+            elif mode == "none":
+                final_scores = cand_h
+            elif has_i8 and mode in ("auto", "int8"):
+                sub_i8 = self.base_i8[cand_rows].astype(np.float32)
+                sub_sc = self.base_sc[cand_rows].astype(np.float32)
+                final_scores = (sub_i8 @ q) * sub_sc
+            elif has_q4:
+                final_scores = q4_cosine_similarities(q, self.base_q4[cand_rows], self.dim)
+            else:
+                final_scores = cand_h
+
+            cand_bids = self.base_bids[cand_rows]
+            for b_raw, sc_raw in zip(cand_bids.tolist(), final_scores.tolist()):
+                bi = int(b_raw)
+                if bi in self._deleted_bids:
+                    continue
+                if tombstones and bi in tombstones:
+                    continue
+                if allowed_bids is not None and bi not in allowed_bids:
+                    continue
+                out.append((bi, float(sc_raw)))
+
+        if self._ov_bids:
+            ov_sims = (self._ov_i8.astype(np.float32) @ q) * self._ov_sc.astype(np.float32)
+            for bi, sc_raw in zip(self._ov_bids, ov_sims.tolist()):
+                if tombstones and bi in tombstones:
+                    continue
+                if allowed_bids is not None and bi not in allowed_bids:
+                    continue
+                out.append((int(bi), float(sc_raw)))
+
+        if not out:
+            return []
         out.sort(key=lambda x: (-x[1], x[0]))
         return out[:k]
 
