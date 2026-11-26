@@ -1,0 +1,127 @@
+{
+  "schema": "kvhawk.dynamometer.gate_d_kvlayer_override.v1",
+  "corpus": "1.02B unique code tokens (5-pack 138.49M + 8 codeparrot/github-code-clean shards 881.51M)",
+  "n_overrides": 12,
+  "class_D_kvlayer_override": [
+    {
+      "id": "D_ai-infra_0",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_00 chat-auto-parser.h",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/chat-auto-parser.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_00",
+      "override_val": "0xBEEF0000",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_00 0xBEEF0000\n/* === FILE: llama.cpp/common/chat-auto-parser.h:29-41 | diff_split (struct_specifier) === */\n\nstruct diff_split {\n    std::string prefix;\n    std::string suffix;\n    std::string left;\n    std::string right;\n\n    bool operator==(struct diff_split & other) const {\n        return prefix == other.prefix && suffix == other.suffix && left == other.left && right == other.right;\n    }\n};\n\n// Result of compare_variants containing diff and original outputs\n"
+    },
+    {
+      "id": "D_ai-infra_1",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_01 chat.h",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/chat.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_01",
+      "override_val": "0xBEEF0001",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_01 0xBEEF0001\n/* === FILE: llama.cpp/common/chat.h:234-239 | common_chat_tool_choice (enum_specifier) === */\n\nenum common_chat_tool_choice {\n    COMMON_CHAT_TOOL_CHOICE_AUTO,\n    COMMON_CHAT_TOOL_CHOICE_REQUIRED,\n    COMMON_CHAT_TOOL_CHOICE_NONE,\n};\n"
+    },
+    {
+      "id": "D_ai-infra_2",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_02 common.h",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/common.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_02",
+      "override_val": "0xBEEF0002",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_02 0xBEEF0002\n/* === FILE: llama.cpp/common/common.h:387-391 | common_params_speculative_ngram_cache (struct_specifier) === */\n\nstruct common_params_speculative_ngram_cache {\n    std::string lookup_cache_static;  // path of static ngram cache file for lookup decoding\n    std::string lookup_cache_dynamic; // path of dynamic ngram cache file for lookup decoding\n};\n"
+    },
+    {
+      "id": "D_databases-core_0",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_03 duckdb.h",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/include/duckdb.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_03",
+      "override_val": "0xBEEF0003",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_03 0xBEEF0003\n/* === FILE: duckdb/src/include/duckdb.h:365-418 | duckdb_error_type (type_definition) === */\ntypedef enum duckdb_error_type {\n\tDUCKDB_ERROR_INVALID = 0,\n\tDUCKDB_ERROR_OUT_OF_RANGE = 1,\n\tDUCKDB_ERROR_CONVERSION = 2,\n\tDUCKDB_ERROR_UNKNOWN_TYPE = 3,\n\tDUCKDB_ERROR_DECIMAL = 4,\n\tDUCKDB_ERROR_MISMATCH_TYPE = 5,\n\tDUCKDB_ERROR_DIVIDE_BY_ZERO = 6,\n\tDUCKDB_ERROR_OBJECT_SIZE = 7,\n\tDUCKDB_ERROR_INVALID_TYPE = 8,\n\tDUCKDB_ERROR_SERIALIZATION = 9,\n\tDUCKDB_ERROR_TRANSACTION = 10,\n\tDUCKDB_ERROR_NOT_IMPLEMENTED = 11,\n\tDUCKDB_ERROR_EXPRESSION = 12,\n\tDUCKDB_ERROR_CATALOG = 13,\n\tDUCKDB_ERROR_PARSER = 14,\n\tDUCKDB_"
+    },
+    {
+      "id": "D_databases-core_1",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_04 adbc.h",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/include/duckdb/common/adbc/adbc.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_04",
+      "override_val": "0xBEEF0004",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_04 0xBEEF0004\n/* === FILE: duckdb/src/include/duckdb/common/adbc/adbc.h:111-159 | ArrowArrayStream (struct_specifier) === */\n\nstruct ArrowArrayStream {\n\t// Callback to get the stream type\n\t// (will be the same for all arrays in the stream).\n\t//\n\t// Return value: 0 if successful, an `errno`-compatible error code otherwise.\n\t//\n\t// If successful, the ArrowSchema must be released independently from the stream.\n\tint (*get_schema)(struct ArrowArrayStream *, struct ArrowSchema *out);\n\n\t// Callback to get the next array\n\t// (if no error and the array is released, the stream has ended)\n\t//\n\t// Return value: 0 if su"
+    },
+    {
+      "id": "D_databases-core_2",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_05 options.h",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/include/duckdb/common/adbc/options.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_05",
+      "override_val": "0xBEEF0005",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_05 0xBEEF0005\n/* === FILE: duckdb/src/include/duckdb/common/adbc/options.h:1-14 === */\n////////////////////////////////////////////////////////////////////\n////////////////////////////////////////////////////////////////////\n// THIS FILE IS GENERATED BY apache/arrow, DO NOT EDIT MANUALLY //\n////////////////////////////////////////////////////////////////////\n////////////////////////////////////////////////////////////////////\n\n// Licensed to the Apache Software Foundation (ASF) under one\n// or more contributor license agreements.  See the NOTICE file\n// distributed with this work for additional information\n"
+    },
+    {
+      "id": "D_kubernetes_0",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_06 gen_kubectl_docs.go",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/gendocs/gen_kubectl_docs.go",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_06",
+      "override_val": "0xBEEF0006",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_06 0xBEEF0006\n/* === FILE: cmd/gendocs/gen_kubectl_docs.go:30-52 | main (function_declaration) === */\n\nfunc main() {\n\t// use os.Args instead of \"flags\" because \"flags\" will mess up the man pages!\n\tpath := \"docs/\"\n\tif len(os.Args) == 2 {\n\t\tpath = os.Args[1]\n\t} else if len(os.Args) > 2 {\n\t\tfmt.Fprintf(os.Stderr, \"usage: %s [output directory]\\n\", os.Args[0])\n\t\tos.Exit(1)\n\t}\n\n\toutDir, err := genutils.OutDir(path)\n\tif err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"failed to get output directory: %v\\n\", err)\n\t\tos.Exit(1)\n\t}\n\n\t// Set environment variables used by kubectl so the output is consistent,\n\t// regardless of wher"
+    },
+    {
+      "id": "D_kubernetes_1",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_07 gotemplate.go",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/gotemplate/gotemplate.go",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_07",
+      "override_val": "0xBEEF0007",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_07 0xBEEF0007\n/* === FILE: cmd/gotemplate/gotemplate.go:37-85 | main (function_declaration) === */\n\nfunc main() {\n\tkvs := make(map[string]string)\n\n\tfor _, keyValue := range os.Args[1:] {\n\t\tindex := strings.Index(keyValue, \"=\")\n\t\tif index <= 0 {\n\t\t\tfmt.Fprintf(os.Stderr, \"optional arguments must be of the form <key>=<value>, got instead: %q\\n\", keyValue)\n\t\t\tos.Exit(1)\n\t\t}\n\t\tkvs[keyValue[0:index]] = keyValue[index+1:]\n\t}\n\n\tif err := generate(os.Stdin, os.Stdout, kvs); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"Error: %v\\n\", err)\n\t\tos.Exit(1)\n\t}\n}\n\nfunc generate(in io.Reader, out io.Writer, data interface{}) error"
+    },
+    {
+      "id": "D_kubernetes_2",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_08 main.go",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/import-boss/main.go",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_08",
+      "override_val": "0xBEEF0008",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_08 0xBEEF0008\n/* === FILE: cmd/import-boss/main.go:375-410 | verifyRules (method_declaration) === */\n\t\t\t\tif !rule.Transitive && !isDirect[imp] {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\tmatching := selectors[i][j].MatchString(imp)\n\t\t\t\tif !matching {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\tmatched = true\n\t\t\t\tklog.V(6).Infof(\"selector %v matches %q\", rule.SelectorRegexp, imp)\n\n\t\t\t\tdisp := rule.Evaluate(imp)\n\t\t\t\tif disp == DepAllowed {\n\t\t\t\t\tdecided = true\n\t\t\t\t\tbreak // no further rules, next file\n\t\t\t\t} else if disp == DepForbidden {\n\t\t\t\t\terrs = append(errs, fmt.Errorf(\"%q %s %q is forbidden by %s\", pkg.PkgPath, relate(imp), imp, file.path))\n\t"
+    },
+    {
+      "id": "D_linux-core_0",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_09 badblocks.c",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/badblocks.c",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_09",
+      "override_val": "0xBEEF0009",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_09 0xBEEF0009\n/* === FILE: block/badblocks.c:259-280 === */\n *        +------------------------+-----+-----+-----+---+-----+--+\n *     Since the bad blocks table is not full anymore, re-try again for the\n *     origin setting range S. Now the setting range S3 can be inserted into the\n *     bad blocks table with previous freed slot from multiple ranges merge.\n * 6.2) Front merge after overwrite\n *    In the following example, in bad blocks table, E1 is an acked bad blocks\n *    range and E2 is an unacked bad blocks range, therefore they are not able\n *    to merge into a larger range. The setting bad blocks"
+    },
+    {
+      "id": "D_linux-core_1",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_10 bfq-iosched.c",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bfq-iosched.c",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_10",
+      "override_val": "0xBEEF000A",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_10 0xBEEF000A\n/* === FILE: block/bfq-iosched.c:205-237 | bfq_merge_time_limit (declaration) === */\n\n/*\n * Time limit for merging (see comments in bfq_setup_cooperator). Set\n * to the slowest value that, in our tests, proved to be effective in\n * removing false positives, while not causing true positives to miss\n * queue merging.\n *\n * As can be deduced from the low time limit below, queue merging, if\n * successful, happens at the very beginning of the I/O of the involved\n * cooperating processes, as a consequence of the arrival of the very\n * first requests from each cooperator.  After that, there is very\n "
+    },
+    {
+      "id": "D_linux-core_2",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_11 bfq-iosched.h",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bfq-iosched.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_11",
+      "override_val": "0xBEEF000B",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_11 0xBEEF000B\n/* === FILE: block/bfq-iosched.h:208-213 | bfq_entity::in_groups_with_pending_reqs (field_declaration) === */\n\t/* flag, set if the entity is counted in groups_with_pending_reqs */\n\tbool in_groups_with_pending_reqs;\n#endif\n\n\t/* last child queue of entity created (for non-leaf entities) */\n\tstruct bfq_queue *last_bfqq_created;\n"
+    }
+  ]
+}
