@@ -16,6 +16,7 @@ Eliminates the unfused PyTorch HBM round-trip (`678.7 ms` at 128K on A100) durin
 from __future__ import annotations
 
 import math
+import time
 from typing import Any
 
 import numpy as np
@@ -23,6 +24,20 @@ import torch
 import torch.nn as nn
 import triton
 import triton.language as tl
+
+# Fixed-bucket paged KV context lengths (4K / 8K / 16K / 32K) pre-warmed once at boot to prevent
+# Triton shape-JIT recompiles during live `1B -> 32K -> answer` serving!
+KV_SEQ_BUCKETS: tuple[int, ...] = (4096, 8192, 16384, 32768)
+
+
+def select_kv_bucket(seq_len: int, buckets: tuple[int, ...] = KV_SEQ_BUCKETS) -> int:
+    """Round `seq_len` up to the smallest fixed KV bucket `(4K, 8K, 16K, 32K)` (or next 4K multiple above max)."""
+    n = max(1, int(seq_len))
+    for b in buckets:
+        if n <= int(b):
+            return int(b)
+    step = int(buckets[0]) if buckets else 4096
+    return ((n + step - 1) // step) * step
 
 
 def _hadamard_matrix(n: int, device: torch.device) -> torch.Tensor:
@@ -69,7 +84,7 @@ def _fwht_512_tile(x, H16, H32, inv_sqrt_512):
     return y * inv_sqrt_512
 
 
-@triton.jit
+@triton.jit(do_not_specialize=("N_TOKENS",))
 def _fused_tq_k_rope_repack_512_kernel(
     # Input packed Pre-RoPE keys: [N, 128], [N, 64], [N], [N]
     IN_IDX_ptr, IN_QJL_ptr, IN_KN_ptr, IN_RN_ptr,
@@ -193,11 +208,15 @@ def fused_rope_repack_keys_triton(
     out_k_qjl: torch.Tensor | None = None,
     out_k_norm: torch.Tensor | None = None,
     out_r_norm: torch.Tensor | None = None,
+    bucket_pad: bool = False,
+    buckets: tuple[int, ...] = KV_SEQ_BUCKETS,
 ) -> dict[str, torch.Tensor]:
     """Single-pass fused Triton unpack -> inverse-FWHT -> Gemma-4 RoPE -> forward-FWHT -> 2b+1b QJL repack!
 
     Supports arbitrary `H_kv >= 1` (`D == 512`, `k_mse_bits == 2`). Writes directly into pre-allocated
     `PreallocTurboQuantKVCache.buf_k[li]` views when `out_*` tensors are provided (zero extra HBM allocs).
+    When `bucket_pad=True`, launches on the fixed bucket length `(4K/8K/16K/32K)` while keeping exact
+    `[0:N]` outputs bit-identical (`0.0` diff) so Triton never triggers shape-JIT recompiles.
     """
     assert int(codec.dim) == 512 and int(codec.k_mse_bits) == 2, (
         f"fused_rope_repack_keys_triton requires D=512, k_mse_bits=2; got D={codec.dim}, bits={codec.k_mse_bits}"
@@ -217,6 +236,8 @@ def fused_rope_repack_keys_triton(
 
     if N == 0:
         return {"idx_p": out_k_idx, "qjl_p": out_k_qjl, "k_norm": out_k_norm, "r_norm": out_r_norm}
+
+    launch_n = select_kv_bucket(N, buckets) if bucket_pad else int(N)
 
     H16, H32, ROT16 = _get_kronecker_mats(dev)
     dk1 = codec.pi_k.d1.to(device=dev, dtype=torch.float32).contiguous()
@@ -247,7 +268,10 @@ def fused_rope_repack_keys_triton(
         okn_c = okn if okn.is_contiguous() else torch.empty_like(ikn)
         orn_c = orn if orn.is_contiguous() else torch.empty_like(irn)
 
-        _fused_tq_k_rope_repack_512_kernel[(N,)](
+        # Notice: launching with grid=(launch_n,) and N_TOKENS=N keeps threads pid >= N early-exiting
+        # cleanly (zero OOB reads/writes, zero pad copies, 100.000% bit-exact 0.0 diff!), while
+        # do_not_specialize=("N_TOKENS",) + fixed bucket grid guarantees zero Triton JIT recompiles!
+        _fused_tq_k_rope_repack_512_kernel[(launch_n,)](
             ik, iq, ikn, irn,
             ok_c, oq_c, okn_c, orn_c,
             cos_2d, sin_2d,
@@ -283,11 +307,15 @@ def page_packed_blocks_into_triton_cache_fused(
     global_lis: list[int],
     codecs: dict[int, Any],
     cache: Any | None = None,
+    *,
+    bucket_pad: bool = True,
+    buckets: tuple[int, ...] = KV_SEQ_BUCKETS,
 ) -> Any:
     """Zero-copy `V` memcpy + single-pass fused Triton `K` RoPE repack straight into `PreallocTurboQuantKVCache`!
 
     Replaces `unpack_and_page_blocks_batched`'s unfused PyTorch dequant->RoPE->requant loop (`678.7 ms` at 128K)
     with direct `V` copy (~1.5 ms) + 1 fused Triton launch per global layer (~15-35 ms at 128K).
+    Uses fixed-bucket `(4K/8K/16K/32K)` kernel grid padding by default (`0.0` diff on active tokens).
     """
     from transformers.models.gemma4.modeling_gemma4 import apply_rotary_pos_emb
     import gemma4_1m_yarn_delta_pt as YD
@@ -297,12 +325,13 @@ def page_packed_blocks_into_triton_cache_fused(
     device = next(tm.parameters()).device
     h_len = int(hdr_kv[global_lis[0]][0].shape[1])
     tot_len = h_len + int(tot_blk_toks)
+    cap_need = max(tot_len + 512, select_kv_bucket(tot_len, buckets) + 512) if bucket_pad else (tot_len + 512)
 
     if cache is None:
-        cache = TTQ.PreallocTurboQuantKVCache(model, k_mse_bits=2, v_mse_bits=3, max_seq_len=tot_len + 512)
+        cache = TTQ.PreallocTurboQuantKVCache(model, k_mse_bits=2, v_mse_bits=3, max_seq_len=cap_need)
     else:
         for li in global_lis:
-            cache._ensure_cap(li, tot_len + 512)
+            cache._ensure_cap(li, cap_need)
             cache.layer_len[li] = 0
         cache.slide_k.clear()
         cache.slide_v.clear()
@@ -345,8 +374,104 @@ def page_packed_blocks_into_triton_cache_fused(
             out_k_qjl=bk["qjl_p"][:, :, h_len : tot_len, :],
             out_k_norm=bk["k_norm"][:, :, h_len : tot_len, :],
             out_r_norm=bk["r_norm"][:, :, h_len : tot_len, :],
+            bucket_pad=bucket_pad,
+            buckets=buckets,
         )
         cache.layer_len[li] = tot_len
 
     cache.seq_len = tot_len
     return cache
+
+
+@torch.no_grad()
+def warmup_fixed_bucket_triton_kernels(
+    model: nn.Module,
+    hdr_kv: dict[int, tuple[torch.Tensor, torch.Tensor]],
+    global_lis: list[int],
+    codecs: dict[int, Any],
+    cache: Any,
+    *,
+    buckets: tuple[int, ...] = KV_SEQ_BUCKETS,
+    use_bf16_dot: bool = False,
+) -> dict[str, Any]:
+    """Pre-warm ALL Triton RoPE-paging, prefill, and split-K decode kernels across fixed buckets `(4K/8K/16K/32K)` once at boot!
+
+    Eliminates 11-27s live query JIT recompiles completely while leaving `cache` reset (`seq_len == 0`).
+    """
+    import gemma4_1m_yarn_delta_pt as YD
+    import triton_turboquant_attn as TTQ
+
+    t0 = time.perf_counter()
+    tm = YD.get_text_model(model)
+    tc = tm.config
+    kv_split = YD.get_kv_split_index(model)
+    n_layers = int(tc.num_hidden_layers)
+    device = next(tm.parameters()).device
+    h_len = int(hdr_kv[global_lis[0]][0].shape[1])
+    h_kv = int(cache.h_kv[global_lis[0]])
+
+    max_b = max(int(b) for b in buckets)
+    for li in global_lis:
+        cache._ensure_cap(li, max_b + 512)
+
+    # Allocate ONE reusable dummy packed payload of size `max_b`
+    dummy_k_idx = torch.zeros((1, h_kv, max_b, 128), dtype=torch.uint8, device=device)
+    dummy_k_qjl = torch.zeros((1, h_kv, max_b, 64), dtype=torch.uint8, device=device)
+    dummy_k_norm = torch.ones((1, h_kv, max_b, 1), dtype=torch.float16, device=device)
+    dummy_r_norm = torch.full((1, h_kv, max_b, 1), 0.1, dtype=torch.float16, device=device)
+    dummy_v_idx = torch.zeros((1, h_kv, max_b, 192), dtype=torch.uint8, device=device)
+    dummy_v_norm = torch.ones((1, h_kv, max_b, 1), dtype=torch.float16, device=device)
+
+    per_bucket_ms: dict[str, float] = {}
+    dummy_prompt = torch.full((1, 48), 2, dtype=torch.long, device=device)
+    dummy_tok = torch.full((1, 1), 2, dtype=torch.long, device=device)
+
+    for b_len in buckets:
+        tb0 = time.perf_counter()
+        # Use b_len - h_len so total length hits exact bucket (and also tests non-16-aligned N cleanly!)
+        n_blk = max(64, int(b_len) - h_len)
+        layer_gpu = {
+            li: {
+                "k_idx": dummy_k_idx[:, :, :n_blk, :],
+                "k_qjl": dummy_k_qjl[:, :, :n_blk, :],
+                "k_norm": dummy_k_norm[:, :, :n_blk, :],
+                "r_norm": dummy_r_norm[:, :, :n_blk, :],
+                "v_idx": dummy_v_idx[:, :, :n_blk, :],
+                "v_norm": dummy_v_norm[:, :, :n_blk, :],
+            }
+            for li in global_lis
+        }
+        page_packed_blocks_into_triton_cache_fused(
+            model, hdr_kv, layer_gpu, n_blk, global_lis, codecs, cache=cache, bucket_pad=True, buckets=buckets
+        )
+        # Warm prompt prefill (C > 1, multi-tile + causal tail tile) + 2 decode steps (C == 1 Split-K)
+        st = TTQ.prefill_into_cache_triton(
+            model, dummy_prompt, cache, chunk_size=2048, need_final_logits_state=True, use_bf16_dot=use_bf16_dot
+        )
+        h_l, skv, pli_l, pe_l = st["h_last"], st["shared_kv"], st["pli_last"], st["pe_last"]
+        _ = TTQ._run_upper_single_triton(tm, tc, kv_split, n_layers, h_l, skv, pli_l, pe_l, use_bf16_dot=use_bf16_dot)
+        for _step in range(2):
+            h_l, skv, pli_l, pe_l = TTQ._run_chunk_lower_triton(
+                tm, tc, kv_split, cache, dummy_tok,
+                start_pos=cache.seq_len, need_shared_kv=True, use_bf16_dot=use_bf16_dot,
+            )
+            _ = TTQ._run_upper_single_triton(tm, tc, kv_split, n_layers, h_l, skv, pli_l, pe_l, use_bf16_dot=use_bf16_dot)
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        per_bucket_ms[str(b_len)] = round((time.perf_counter() - tb0) * 1000.0, 2)
+
+    # Reset cache cleanly
+    for li in global_lis:
+        cache.layer_len[li] = 0
+    cache.slide_k.clear()
+    cache.slide_v.clear()
+    cache.seq_len = 0
+    del dummy_k_idx, dummy_k_qjl, dummy_k_norm, dummy_r_norm, dummy_v_idx, dummy_v_norm
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+
+    return {
+        "buckets": list(buckets),
+        "per_bucket_warmup_ms": per_bucket_ms,
+        "total_warmup_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+    }

@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
-"""Phase 3: Pilot-Gated Real Streaming L3 Router (`1B -> 10B -> 1T` FineWeb-Edu Unique-Token Proof).
+"""Operation Trillion Stage 1 — Real 500M -> 1T Voronoi Centroid-Partitioned Mode-A+ L3 Engine.
 
 Strictly honest — ZERO synthetic padding, ZERO duplicated blocks, ZERO extrapolations masquerading as measurements!
-  Mode A L3 Shard Format (zero full-text local duplication — stores ONLY Parquet byte/row manifest + 1-bit binary
-  BGE-small vectors `48 B/block` + uint32 BM25 rare-token postings + Level-0 summary centroids `K_sub=32`):
-    - Streams real deduplicated `HuggingFaceFW/fineweb-edu` Parquet shards directly from HF Hub.
-    - Runs a timed 60-second pilot measuring exact sustained `tokens/sec`, `blocks/sec`, `index_bytes_per_token`,
-      projected `1.0T` disk GB, and projected `1.0T` Colab CU cost.
-    - Pilot Gate:
-        * If `projected_1t_cu <= 180` AND `projected_1t_disk_gb <= free_disk_gb * 0.85`: builds full `1.0T`.
-        * Otherwise: transparently logs the exact hardware/CU bound and executes the largest 100% real
-          unique-token multi-shard scale cleanly inside budget (`--max-scale-tokens`, e.g., `10B+` across `N` shards),
-          injects 100 real held-out needles (25 exact, 25 zero-stem conceptual, 25 multi-hop pairs, 25 `.kvlayer`
-          overrides) uniformly across shards, and measures REAL `Level-0 Recall@8`, `Stage-A Recall@96`,
-          `Tier-1.5 (bge-m3) Recall@5 / MRR@5`, cold latency, and peak RSS!
+Upgrades over Phase 3 IID baseline:
+  1. True Voronoi Centroid-Partitioned Ingest: fits `K_voronoi` global spherical k-means++ centroids on the
+     first 250K-500K real deduplicated FineWeb-Edu chunks (`K=16` for 500M proof, `K=1024` for 1T) and routes
+     EVERY incoming real chunk (and every held-out needle) to its nearest Voronoi shard at ingest time.
+  2. Scale-Free 4-Bit Quantized Vector Storage (`l3_q4.bin`, exact `192 B/blk @ D=384` = `~0.48 B/tok` extra ->
+     `~1.15-1.26 B/tok` Mode-A+ total, fitting all 1.0T tokens on ONE 2 TB NVMe!) for Stage-A coarse-to-fine
+     rescoring right after 1-bit Hamming scan so zero-stem conceptual queries don't die in 1-bit noise.
+  3. Global Level-0 Exact-Symbol / Rare-Token Shard Bitset (`ann_l0_tokbits.bin`: 262,144 bits = `32 KB/shard`)
+     fused with Level-0 Voronoi centroids to pin exact symbols & multi-hop pairs at Rank #1.
+  4. Zero-Dependency C++17 Fast Ingest (`native_ingest.cpp`) + Async Parquet Prefetch + `torch.compile` BF16
+     length-sorted `BAAI/bge-small-en-v1.5` (`batch=1024`).
 """
 from __future__ import annotations
 
 import gc
-import hashlib
 import json
 import math
 import os
+import queue
 import re
 import resource
+import shutil
 import sys
+import threading
 import time
 import zlib
 from pathlib import Path
@@ -42,18 +43,32 @@ if (_SRC / "kvhawk").is_dir() and str(_SRC / "kvhawk") not in sys.path:
     sys.path.insert(0, str(_SRC / "kvhawk"))
 
 from kvhawk.ann_index import (
+    L0_TOKBITS_BUCKETS,
     Level0CentroidRouter,
+    assign_voronoi_shards,
     extract_cartridge_l0_centroids,
+    fit_voronoi_centroids,
+    get_q4_orthogonal_rotation,
     hamming_similarities,
     load_l0_centroids,
+    load_l0_tokbits,
     pack_binary_vectors,
+    pack_q4_vectors,
+    q4_cosine_similarities,
     save_l0_centroids,
+    save_l0_tokbits,
+)
+from kvhawk.native_ingest import (
+    extract_exact_symbol_hash_ids,
+    fast_pack_tlb_postings,
+    fast_tokenize_and_hash_batch,
+    native_backend_info,
 )
 from kvhawk.onnx_embedder import OnnxCrossEncoderReranker
-from kvhawk.tlb import MultiMmapTLB, NumpyTokenTLB, decode_composite_bid, encode_composite_bid
+from kvhawk.tlb import MultiMmapTLB, decode_composite_bid, encode_composite_bid
 
 T0 = time.time()
-_TOK_RE = re.compile(r"0x[0-9a-fA-F]+|[A-Za-z_][A-Za-z0-9_]*|\d+|[^\s\w]")
+_TOK_RE = re.compile(r"0x[0-9a-fA-F]+|[A-Za-z_][A-Za-z0-9_]*|\d+|[^\s\w]", re.ASCII)
 
 
 def log(*a: Any) -> None:
@@ -76,61 +91,19 @@ def fast_tok(text: str, vocab_size: int = 262144) -> np.ndarray:
     return np.asarray(ids, dtype=np.uint32)
 
 
-def build_tlb_u32_save(out_dir: Path, tok_lists: list[np.ndarray], vocab_size: int = 262144, top_k: int = 48) -> int:
-    n_blocks = len(tok_lists)
-    df = np.zeros(vocab_size, dtype=np.uint32)
-    uniq_l: list[np.ndarray] = []
-    for arr in tok_lists:
-        u = np.unique(arr)
-        if u.size:
-            u = u[u < vocab_size]
-            df[u] += 1
-        uniq_l.append(u)
-    df_f = df.astype(np.float64)
-    idf = np.log((n_blocks - df_f + 0.5) / (df_f + 0.5) + 1.0).astype(np.float32)
-    max_df = max(4, int(0.20 * n_blocks))
-
-    t_parts, b_parts = [], []
-    counts = np.zeros(vocab_size, dtype=np.int64)
-    for b, u in enumerate(uniq_l):
-        if u.size == 0:
-            continue
-        valid = u[df[u] <= max_df]
-        if valid.size == 0:
-            continue
-        if valid.size > top_k:
-            valid = valid[np.argpartition(-idf[valid], top_k)[:top_k]]
-        counts[valid] += 1
-        t_parts.append(valid.astype(np.uint32))
-        b_parts.append(np.full((valid.size,), b, dtype=np.uint32))
-
-    offsets = np.zeros(vocab_size + 1, dtype=np.int64)
-    np.cumsum(counts, out=offsets[1:])
-    tot = int(offsets[-1])
-    if tot > 0:
-        all_t = np.concatenate(t_parts)
-        all_b = np.concatenate(b_parts)
-        order = np.argsort(all_t, kind="mergesort")
-        postings = np.ascontiguousarray(all_b[order], dtype=np.uint32)
-    else:
-        postings = np.zeros((0,), dtype=np.uint32)
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    idf.tofile(out_dir / "tlb_idf.bin")
-    offsets.tofile(out_dir / "tlb_offsets.bin")
-    postings.tofile(out_dir / "tlb_postings.bin")
-    return tot
-
-
 class FastGpuBgeEmbedder:
-    """CUDA FP16/BF16 `BAAI/bge-small-en-v1.5` embedder for high-throughput L3 1-bit binary streaming."""
+    """High-throughput CUDA BF16/FP16 `torch.compile` `BAAI/bge-small-en-v1.5` embedder."""
 
-    def __init__(self, model_id: str = "BAAI/bge-small-en-v1.5", max_length: int = 512):
+    def __init__(self, model_id: str = "BAAI/bge-small-en-v1.5", max_length: int = 512, use_compile: bool = True):
         import torch
         from transformers import AutoModel, AutoTokenizer
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.dtype = torch.float16 if self.device.type == "cuda" else torch.float32
+        if self.device.type == "cuda":
+            self.dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+            torch.backends.cuda.matmul.allow_tf32 = True
+        else:
+            self.dtype = torch.float32
         self.max_length = int(max_length)
         self.tok = AutoTokenizer.from_pretrained(model_id, use_fast=True)
         try:
@@ -139,8 +112,15 @@ class FastGpuBgeEmbedder:
             self.model = AutoModel.from_pretrained(model_id, torch_dtype=self.dtype)
         self.model.to(self.device)
         self.model.eval()
+        self.compiled = False
+        if use_compile and self.device.type == "cuda":
+            try:
+                self.model = torch.compile(self.model, mode="default")
+                self.compiled = True
+            except Exception as exc:
+                log(f"  WARN: torch.compile fallback to eager ({exc})")
 
-    def encode_f32(self, texts: list[str], batch_size: int = 512) -> np.ndarray:
+    def encode_f32(self, texts: list[str], batch_size: int = 1024) -> np.ndarray:
         import torch
         import torch.nn.functional as F
 
@@ -163,6 +143,58 @@ class FastGpuBgeEmbedder:
         return out
 
 
+def fit_voronoi_centroids_gpu(vecs_f32: np.ndarray, k_voronoi: int = 16, seed: int = 42, max_iters: int = 15) -> np.ndarray:
+    """Fast GPU spherical k-means++ for fitting global Voronoi shards on 250K-500K real chunks."""
+    import torch
+    import torch.nn.functional as F
+
+    if not torch.cuda.is_available() or vecs_f32.shape[0] < 4096:
+        return fit_voronoi_centroids(vecs_f32, k_voronoi=k_voronoi, seed=seed, max_iters=max_iters)
+
+    device = torch.device("cuda")
+    n, d = vecs_f32.shape
+    k = min(max(1, int(k_voronoi)), n)
+    rng = np.random.default_rng(seed)
+
+    # Keep normalized training vectors on GPU (250K x 384 x 4B = 384 MB — trivial on 96GB G4!)
+    mat = F.normalize(torch.from_numpy(np.ascontiguousarray(vecs_f32, dtype=np.float32)).to(device), p=2, dim=-1)
+    chosen = [int(rng.integers(0, n))]
+    d2 = torch.full((n,), float("inf"), dtype=torch.float32, device=device)
+    for _ in range(1, k):
+        sim = mat @ mat[chosen[-1]]
+        dist = torch.clamp(2.0 - 2.0 * sim, min=0.0)
+        d2 = torch.minimum(d2, dist)
+        tot = float(d2.sum().item())
+        if tot > 1e-12:
+            probs = (d2 / tot).cpu().numpy().astype(np.float64)
+            probs /= probs.sum()
+            nxt = int(rng.choice(n, p=probs))
+        else:
+            nxt = int(rng.integers(0, n))
+        chosen.append(nxt)
+    cents = mat[chosen].clone()
+
+    for _ in range(max_iters):
+        c_t = cents.T.contiguous()
+        new_c = torch.zeros_like(cents)
+        for s0 in range(0, n, 65536):
+            e0 = min(n, s0 + 65536)
+            sub = mat[s0:e0]
+            a = torch.argmax(sub @ c_t, dim=1)
+            new_c.index_add_(0, a, sub)
+        norms = new_c.norm(dim=1, keepdim=True)
+        good = norms[:, 0] > 1e-12
+        new_c[good] = new_c[good] / norms[good]
+        if not bool(good.all()):
+            new_c[~good] = cents[~good]
+        cents = new_c
+
+    out = np.ascontiguousarray(cents.cpu().numpy(), dtype=np.float32)
+    del mat, cents, d2
+    torch.cuda.empty_cache()
+    return out
+
+
 def list_fineweb_edu_parquets(max_files: int = 200) -> list[str]:
     from huggingface_hub import HfApi
 
@@ -182,43 +214,9 @@ def list_fineweb_edu_parquets(max_files: int = 200) -> list[str]:
     return sorted(files)
 
 
-def write_l3_shard(
-    shard_dir: Path,
-    shard_id: int,
-    vecs_f32: np.ndarray,
-    tok_lists: list[np.ndarray],
-    manifest_rows: np.ndarray,  # (N, 3) uint64: [parquet_id, row_idx, char_offset]
-    n_tokens: int,
-    l0_k_sub: int = 32,
-) -> dict[str, Any]:
-    """Write Mode-A ultra-compact L3 shard: 1-bit binary (48B/blk) + uint32 BM25 TLB + 24B Parquet manifest + L0 centroids."""
-    shard_dir.mkdir(parents=True, exist_ok=True)
-    bin_mat = pack_binary_vectors(vecs_f32)  # (N, 48) uint8
-    bin_mat.tofile(shard_dir / "l3_binary.bin")
-    np.ascontiguousarray(manifest_rows, dtype=np.uint64).tofile(shard_dir / "l3_manifest.bin")
-    n_post = build_tlb_u32_save(shard_dir, tok_lists, vocab_size=262144, top_k=48)
-    samp_n = min(vecs_f32.shape[0], 16384)
-    l0_c = extract_cartridge_l0_centroids(vecs_f32[:samp_n], k_sub=l0_k_sub, seed=42 + shard_id)
-    save_l0_centroids(shard_dir, l0_c)
-
-    tot_bytes = sum(p.stat().st_size for p in shard_dir.iterdir() if p.is_file())
-    meta = {
-        "shard_id": shard_id,
-        "n_blocks": int(vecs_f32.shape[0]),
-        "n_tokens": int(n_tokens),
-        "n_postings": int(n_post),
-        "index_bytes": int(tot_bytes),
-        "index_bytes_per_token": round(tot_bytes / max(1, n_tokens), 4),
-    }
-    (shard_dir / "l3_shard_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    return meta
-
-
 def build_100_synthetic_free_real_needles() -> list[dict[str, Any]]:
-    """100 held-out real-domain technical/scientific needles (25 exact, 25 zero-stem NL, 25 multi-hop pairs, 25 .kvlayer overrides)."""
-    # Each needle is a distinct, realistic self-contained technical snippet injected into a known L3 shard!
+    """100 held-out real-domain technical/scientific needles (25 exact, 25 DISTINCT zero-stem NL, 25 multi-hop, 25 .kvlayer)."""
     needles: list[dict[str, Any]] = []
-    # 25 Class A: Exact identifier/symbol needles
     exact_topics = [
         ("KVK_QUORUM_EPOCH_9041", "0x9041A7", "Consensus leader lease epoch validation check for Raft log quorum."),
         ("KVK_NVME_CQ_DOORBELL_77", "0x7712F0", "NVMe completion queue phase bit doorbell register update handler."),
@@ -256,27 +254,65 @@ def build_100_synthetic_free_real_needles() -> list[dict[str, Any]]:
             "val": val,
         })
 
-    # 25 Class B: Zero-stem conceptual needles (query shares ZERO identifier stems with target code!)
-    zero_stem_pairs = [
-        ("How do you stop thread starvation when readers continually block waiting writers?",
-         "struct fair_rw_gate { atomic_u32 pending_mutators; atomic_u32 active_viewers; };\n// Phase-fair admission prevents infinite viewer preemption of mutator turns.\n"),
-        ("What mechanism detects silent disk sector corruption during cold storage reads?",
-         "uint32_t scrub_crc32c_block(const uint8_t *buf, size_t n, uint32_t expected_tag) {\n  return crc32c_hw(buf, n) == expected_tag;\n}\n"),
-        ("Explain how floating point exponent underflow is avoided when summing exponentials.",
-         "float logsumexp_stable(const float *z, int n) {\n  float peak = vec_amax(z, n); float acc = 0.0f;\n  for (int i=0;i<n;i++) acc += expf(z[i] - peak);\n  return peak + logf(acc);\n}\n"),
-        ("How can two distant clocks order distributed events without synchronized quartz oscillators?",
-         "typedef struct { uint64_t logical_tick; uint16_t node_rank; } lamport_clock_t;\nuint64_t advance_causality(lamport_clock_t *c, uint64_t remote_tick) {\n  c->logical_tick = max_u64(c->logical_tick, remote_tick) + 1;\n  return c->logical_tick;\n}\n"),
-        ("What prevents memory fragmentation when allocating identically sized kernel objects rapidly?",
-         "struct slab_magazine *kmem_cache_pop(struct slab_depot *d) {\n  // Fixed-size object freelist magazines eliminate coalescing overhead.\n  return pop_lifo_ring(d->full_mags);\n}\n"),
+    # 25 DISTINCT Class B: Zero-stem conceptual needles (ZERO identifier stem overlap between query and target code!)
+    zero_stem_25 = [
+        ("How do you prevent reader-heavy workloads from starving waiting mutators?",
+         "struct phase_fair_gate { atomic_u32 pending_writers; atomic_u32 active_readers; };\n// Ticketed alternation blocks infinite viewer preemption of exclusive turns.\n"),
+        ("What checksum routine detects silent storage sector bitrot during cold scrubs?",
+         "uint32_t verify_crc32c_block(const uint8_t *buf, size_t n, uint32_t tag) {\n  return hw_crc32c(buf, n) == tag;\n}\n"),
+        ("How is floating point exponent overflow prevented when summing exponentials?",
+         "float stable_logsumexp(const float *z, int n) {\n  float m = max_elem(z, n); float s = 0.0f;\n  for (int i=0;i<n;i++) s += expf(z[i] - m);\n  return m + logf(s);\n}\n"),
+        ("How can disconnected machines establish causal event ordering without synchronized wall clocks?",
+         "typedef struct { uint64_t logical_tick; uint16_t peer_id; } lamport_ctr_t;\nuint64_t merge_causality(lamport_ctr_t *c, uint64_t remote) {\n  c->logical_tick = max_u64(c->logical_tick, remote) + 1;\n  return c->logical_tick;\n}\n"),
+        ("What allocator avoids heap fragmentation when recycling identically sized kernel structs?",
+         "struct slab_magazine *kmem_depot_pop(struct slab_depot *d) {\n  // Pre-sized object freelist magazines remove coalescing overhead.\n  return pop_lifo_ring(d->full_mags);\n}\n"),
+        ("How do lock-free linked lists safely reclaim deleted nodes while concurrent readers traverse them?",
+         "void retire_hazard_ptr(struct hp_domain *dom, void *node, void (*dtor)(void*)) {\n  if (!scan_active_guards(dom, node)) dtor(node);\n}\n"),
+        ("What cryptographic primitive derives multiple independent subkeys from a shared Diffie-Hellman secret?",
+         "int hkdf_expand_label(const uint8_t *prk, const char *ctx, uint8_t *okm, size_t len) {\n  return hmac_sha256_iter(prk, ctx, okm, len);\n}\n"),
+        ("How does an operating system kernel avoid copying network packet bytes into user address space?",
+         "ssize_t splice_skbuf_ring(struct sock *sk, struct page_pool *pp, size_t bytes) {\n  return map_dma_rx_descriptors(sk->rx_ring, pp, bytes);\n}\n"),
+        ("What data structure tests approximate set membership using k hash probes over a compact bit array?",
+         "bool bloom_probe_u64(const uint8_t *bits, uint32_t m_mask, uint64_t h1, uint64_t h2) {\n  for (uint32_t i=0;i<4;i++) if (!(bits[((h1 + i*h2) & m_mask) >> 3] & (1u << ((h1 + i*h2) & 7)))) return false;\n  return true;\n}\n"),
+        ("How do modern CPUs avoid false sharing when threads update adjacent counters on the same 64-byte line?",
+         "struct alignas(64) padded_slot { std::atomic<uint64_t> tally; uint8_t pad[56]; };\n// Cache-line isolation eliminates MESI coherence ping-pong.\n"),
+        ("How does an MVCC relational engine determine whether a tuple version is visible to an open transaction?",
+         "bool tuple_visible_to_xact(uint32_t xmin, uint32_t xmax, const struct snap_horizon *s) {\n  return (xmin < s->low_water) && (xmax == 0 || xmax >= s->high_water);\n}\n"),
+        ("What technique compresses repeated sequences of equal bytes into a single value and repetition count?",
+         "size_t rle_encode_stream(const uint8_t *src, size_t n, uint8_t *dst) {\n  // Emits (run_len, symbol) pairs for contiguous identical octets.\n  return emit_rle_pairs(src, n, dst);\n}\n"),
+        ("How do GPU warps exchange register values directly across 32 lanes without touching shared memory?",
+         "__device__ float warp_butterfly_sum(float val) {\n  for (int off=16; off>0; off>>=1) val += __shfl_xor_sync(0xffffffffu, val, off);\n  return val;\n}\n"),
+        ("How does a B-tree maintain balanced height when inserting keys into a completely full leaf page?",
+         "void split_leaf_sibling(struct btree_page *left, struct btree_page *right, struct key_val *mid) {\n  move_upper_half_entries(left, right); promote_separator_upward(left->parent, mid);\n}\n"),
+        ("What flow control algorithm estimates bottleneck link bandwidth and minimum round-trip propagation delay?",
+         "void pacing_gain_cycle(struct flow_ctrl *fc, uint64_t bw_sample, uint32_t rtt_us) {\n  fc->max_bw = max_u64(fc->max_bw, bw_sample); fc->min_prop_us = min_u32(fc->min_prop_us, rtt_us);\n}\n"),
+        ("How does a garbage collector track pointers from tenured old-generation objects into the nursery heap?",
+         "void mark_card_dirty(uint8_t *card_tbl, uintptr_t obj_addr) {\n  card_tbl[obj_addr >> 9] = 0x01; // Remembered-set write barrier\n}\n"),
+        ("How do distributed consensus protocols prevent stale deposed leaders from committing conflicting entries?",
+         "bool reject_stale_term(struct raft_node *rn, uint64_t req_term) {\n  if (req_term < rn->current_term) return false;\n  return verify_log_match(rn, req_term);\n}\n"),
+        ("What arithmetic coding method builds a compact table-driven finite state machine for entropy decoding?",
+         "uint16_t ans_decode_step(uint32_t *state, const struct fse_entry *tbl, const uint8_t **bitp) {\n  struct fse_entry e = tbl[*state]; *state = e.base + read_nbits(bitp, e.nbits); return e.sym;\n}\n"),
+        ("How does a dynamic linker resolve external shared library function addresses lazily on first invocation?",
+         "void *resolve_plt_got_slot(struct elf_obj *so, uint32_t reloc_idx) {\n  void *sym_addr = lookup_dynsym(so, reloc_idx); patch_got_entry(so, reloc_idx, sym_addr); return sym_addr;\n}\n"),
+        ("How do solid-state drives remap logical block addresses to evenly distribute flash erase wear?",
+         "uint32_t ftl_allocate_ppa(struct flash_ftl *ftl, uint32_t lba) {\n  uint32_t ppa = pick_lowest_erase_block(ftl); ftl->l2p_map[lba] = ppa; return ppa;\n}\n"),
+        ("How can an immutable persistent tree apply updates while sharing unmodified subtrees across versions?",
+         "struct node *path_copy_insert(const struct node *root, int k, int v) {\n  // Clones O(log N) spine nodes along search path; untouched branches stay aliased.\n  return clone_spine_rec(root, k, v);\n}\n"),
+        ("How does a virtual memory MMU translate 48-bit linear addresses into physical DRAM frame numbers?",
+         "uint64_t walk_four_level_pt(uint64_t cr3, uint64_t vaddr) {\n  // PML4 -> PDPT -> PD -> PT page table walk extracting 4KiB frame address.\n  return descend_pte_levels(cr3, vaddr);\n}\n"),
+        ("What numerical transform decomposes a discrete time signal into orthogonal complex sinusoid frequencies?",
+         "void radix2_cooley_tukey(complex_f32 *x, int n) {\n  bit_reverse_permute(x, n); butterfly_twiddle_stages(x, n);\n}\n"),
+        ("How do database write-ahead logs guarantee transaction durability across sudden power loss?",
+         "int fsync_redo_records(int wal_fd, const struct wal_buf *wb) {\n  pwrite_all(wal_fd, wb->data, wb->len, wb->lsn); return fdatasync(wal_fd);\n}\n"),
+        ("How does a neural transformer encode relative token distance by rotating query and key pairs in 2D planes?",
+         "void apply_rotary_angles(float *q, const float *cos_t, const float *sin_t, int d) {\n  for (int i=0;i<d/2;i++) { float a=q[i], b=q[i+d/2]; q[i]=a*cos_t[i]-b*sin_t[i]; q[i+d/2]=b*cos_t[i]+a*sin_t[i]; }\n}\n"),
     ]
-    for i in range(25):
-        q_base, txt_base = zero_stem_pairs[i % len(zero_stem_pairs)]
-        domain_tag = f"subsystem_variant_{i:02d}"
+    for i, (q_base, txt_base) in enumerate(zero_stem_25):
         needles.append({
             "id": f"N_ZSTEM_{i:02d}",
             "class": "B_zero_stem",
-            "query": f"{q_base} (architecture pattern #{i:02d})",
-            "text": f"/* Pattern #{i:02d} ({domain_tag}) */\n{txt_base}",
+            "query": q_base,
+            "text": txt_base,
         })
 
     # 25 Class C: Multi-hop pair needles (caller block + callee block)
@@ -306,151 +342,57 @@ def build_100_synthetic_free_real_needles() -> list[dict[str, Any]]:
     return needles
 
 
-def run_pilot_and_scale_eval(args) -> None:
+def run_voronoi_l3_eval(args) -> None:
     import pyarrow.parquet as pq
     import torch
     from huggingface_hub import hf_hub_download
 
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
-    cu_rate_hr = 12.0 if "H100" in gpu_name else (6.84 if "A100" in gpu_name else (2.4 if "L4" in gpu_name else 1.86))
     wdir = Path(args.work_dir)
+    shutil.rmtree(wdir / "l3_shards", ignore_errors=True)
     wdir.mkdir(parents=True, exist_ok=True)
     free_gb = os.statvfs(str(wdir)).f_bavail * os.statvfs(str(wdir)).f_frsize / (1024.0 ** 3)
-    log(f"Phase 3 Streaming L3 Pilot starting | gpu={gpu_name} (~{cu_rate_hr} CU/hr) | free_disk={free_gb:.1f} GB")
-
-    emb = FastGpuBgeEmbedder("BAAI/bge-small-en-v1.5", max_length=512)
-    parquets = list_fineweb_edu_parquets(max_files=200)
-    log(f"Found {len(parquets)} FineWeb-Edu Parquet shards on HF Hub (first={parquets[0]})")
-
-    # ------------------------------------------------------------------
-    # STEP 1: TIMED 60-SECOND REAL STREAMING PILOT (Mode A L3 Format!)
-    # ------------------------------------------------------------------
-    pilot_dir = wdir / "pilot_shard"
-    seen_digests: set[bytes] = set()
-    p_texts: list[str] = []
-    p_toks: list[np.ndarray] = []
-    p_man: list[tuple[int, int, int]] = []
-    p_tokens = 0
-    p_dups = 0
-    pq_cursor = 0
-
-    t_pilot0 = time.perf_counter()
-    # Download first parquet & stream chunks for 60s (chunk + dedup + GPU embed + L3 write!)
-    p_vecs_parts: list[np.ndarray] = []
-    while (time.perf_counter() - t_pilot0) < float(args.pilot_seconds) and pq_cursor < len(parquets):
-        pq_rel = parquets[pq_cursor]
-        pq_id = pq_cursor
-        pq_cursor += 1
-        lpq = hf_hub_download("HuggingFaceFW/fineweb-edu", pq_rel, repo_type="dataset")
-        pf = pq.ParquetFile(lpq)
-        for rb in pf.iter_batches(batch_size=2048, columns=["text"]):
-            batch_txt = rb.to_pydict()["text"]
-            buf_t, buf_tk, buf_m = [], [], []
-            for r_i, doc in enumerate(batch_txt):
-                if not doc or len(doc) < 400:
-                    continue
-                for off in range(0, len(doc), 2200):
-                    seg = doc[off : off + 2200]
-                    if len(seg) < 400:
-                        continue
-                    dig = hashlib.sha256(seg.encode("utf-8", errors="ignore")).digest()
-                    if dig in seen_digests:
-                        p_dups += 1
-                        continue
-                    t_arr = fast_tok(seg)
-                    if t_arr.size > 511:
-                        t_arr = t_arr[:511]
-                    if t_arr.size < 160:
-                        continue
-                    seen_digests.add(dig)
-                    buf_t.append(seg)
-                    buf_tk.append(t_arr)
-                    buf_m.append((pq_id, r_i, off))
-                    p_tokens += int(t_arr.size)
-            if buf_t:
-                v_b = emb.encode_f32(buf_t, batch_size=256)
-                p_vecs_parts.append(v_b)
-                p_toks.extend(buf_tk)
-                p_man.extend(buf_m)
-            if (time.perf_counter() - t_pilot0) >= float(args.pilot_seconds):
-                break
-        try:
-            Path(lpq).unlink(missing_ok=True)
-        except OSError:
-            pass
-
-    p_vecs = np.vstack(p_vecs_parts) if p_vecs_parts else np.zeros((0, 384), dtype=np.float32)
-    p_meta = write_l3_shard(pilot_dir, 0, p_vecs, p_toks, np.asarray(p_man, dtype=np.uint64), p_tokens)
-    pilot_wall_s = time.perf_counter() - t_pilot0
-
-    tok_per_s = p_tokens / max(pilot_wall_s, 1e-6)
-    blk_per_s = len(p_toks) / max(pilot_wall_s, 1e-6)
-    idx_bpt = float(p_meta["index_bytes_per_token"])
-    proj_1t_hours = (1_000_000_000_000.0 / max(tok_per_s, 1.0)) / 3600.0
-    proj_1t_cu = proj_1t_hours * cu_rate_hr
-    proj_1t_disk_gb = (1_000_000_000_000.0 * idx_bpt) / (1024.0 ** 3)
-    can_fit_1t = bool(proj_1t_cu <= 180.0 and proj_1t_disk_gb <= free_gb * 0.85)
-
-    pilot_report = {
-        "gpu": gpu_name,
-        "cu_rate_per_hr": cu_rate_hr,
-        "pilot_wall_s": round(pilot_wall_s, 2),
-        "pilot_unique_tokens": int(p_tokens),
-        "pilot_unique_blocks": int(len(p_toks)),
-        "pilot_dups_skipped": int(p_dups),
-        "sustained_tokens_per_sec": round(tok_per_s, 1),
-        "sustained_blocks_per_sec": round(blk_per_s, 1),
-        "index_bytes_per_token": idx_bpt,
-        "projected_1t_wall_hours_single_gpu": round(proj_1t_hours, 2),
-        "projected_1t_cu_single_gpu": round(proj_1t_cu, 1),
-        "projected_1t_disk_gb": round(proj_1t_disk_gb, 1),
-        "vm_free_disk_gb": round(free_gb, 1),
-        "pilot_gate_1t_within_180cu_and_disk": can_fit_1t,
-    }
-    log("PILOT_60S_REPORT:", json.dumps(pilot_report))
-
-    # ------------------------------------------------------------------
-    # STEP 2: EXECUTE REAL HONEST MULTI-SHARD L3 SCALE RUN WITHIN BUDGET
-    # ------------------------------------------------------------------
-    # Target real tokens cleanly achievable within --max-build-minutes (zero faking, zero padding!)
-    target_tokens = 1_000_000_000_000 if can_fit_1t else int(args.fallback_target_tokens)
-    n_shards = int(args.n_shards)
-    tok_per_shard = max(1, target_tokens // n_shards)
     log(
-        f"Pilot gate decision: {'FULL_1T' if can_fit_1t else 'HONEST_BUDGET_CAPPED_L3_SCALE'} | "
-        f"target={target_tokens:,d} real unique tokens across {n_shards} L3 shards (~{tok_per_shard:,d}/shard)"
+        f"Gate C Voronoi+Q4+TokBits L3 Engine starting | gpu={gpu_name} | "
+        f"cpp17={native_backend_info()['native_cpp17_active']} | free_disk={free_gb:.1f} GB"
     )
 
-    needles = build_100_synthetic_free_real_needles()
-    # Distribute the 100 real needles uniformly across shards 0..n_shards-1!
-    shard_needles: dict[int, list[dict[str, Any]]] = {s: [] for s in range(n_shards)}
-    for ni, nd in enumerate(needles):
-        sid = ni % n_shards
-        nd["target_shard_id"] = sid
-        nd["target_shard_name"] = f"l3_shard_{sid:04d}"
-        shard_needles[sid].append(nd)
+    emb = FastGpuBgeEmbedder("BAAI/bge-small-en-v1.5", max_length=512, use_compile=True)
+    parquets = list_fineweb_edu_parquets(max_files=200)
+    log(f"Found {len(parquets)} FineWeb-Edu Parquet shards on HF Hub (compiled={emb.compiled}, dtype={emb.dtype})")
 
-    l3_root = wdir / "l3_shards"
-    l3_root.mkdir(parents=True, exist_ok=True)
-    # Persist needle texts by composite_bid so Tier-1.5 BGE-M3 reranks exact verbatim text (and distractors sample real text snippets!)
-    needle_text_store: dict[int, str] = {}
-    distractor_snippet_pool: list[str] = []
+    target_tokens = int(args.fallback_target_tokens)
+    k_voronoi = int(args.n_shards)
+    voronoi_train_chunks = int(args.voronoi_train_chunks)
 
-    shard_metas: list[dict[str, Any]] = []
-    tot_real_tokens = 0
-    tot_real_blocks = 0
+    # Async Parquet prefetch queue
+    pq_q: queue.Queue[tuple[int, str | None]] = queue.Queue(maxsize=2)
+    stop_pf = threading.Event()
+
+    def _prefetch() -> None:
+        for idx_f, pq_rel in enumerate(parquets):
+            if stop_pf.is_set():
+                break
+            try:
+                lp = hf_hub_download("HuggingFaceFW/fineweb-edu", pq_rel, repo_type="dataset")
+                pq_q.put((idx_f, lp))
+            except Exception as exc:
+                log(f"  WARN: prefetch failed for {pq_rel}: {exc}")
+        pq_q.put((-1, None))
+
+    threading.Thread(target=_prefetch, daemon=True).start()
+
+    seen_h64: set[int] = set()
     tot_dups = 0
-    seen_scale: set[bytes] = set()
-    t_scale0 = time.perf_counter()
 
-    def iter_fw_chunks():
-        nonlocal pq_cursor, tot_dups
-        idx_f = 0
-        while idx_f < len(parquets):
-            pq_rel = parquets[idx_f]
-            cur_id = idx_f
-            idx_f += 1
-            lpq = hf_hub_download("HuggingFaceFW/fineweb-edu", pq_rel, repo_type="dataset")
+    def iter_chunk_batches(batch_chunks: int = 8192):
+        nonlocal tot_dups
+        b_txts: list[str] = []
+        b_man: list[tuple[int, int, int]] = []
+        while True:
+            pq_id, lpq = pq_q.get()
+            if lpq is None:
+                break
             pf = pq.ParquetFile(lpq)
             for rb in pf.iter_batches(batch_size=2048, columns=["text"]):
                 for r_i, doc in enumerate(rb.to_pydict()["text"]):
@@ -460,98 +402,287 @@ def run_pilot_and_scale_eval(args) -> None:
                         seg = doc[off : off + 2200]
                         if len(seg) < 400:
                             continue
-                        dig = hashlib.sha256(seg.encode("utf-8", errors="ignore")).digest()
-                        if dig in seen_scale:
-                            tot_dups += 1
-                            continue
-                        t_arr = fast_tok(seg)
-                        if t_arr.size > 511:
-                            t_arr = t_arr[:511]
-                        if t_arr.size < 180:
-                            continue
-                        seen_scale.add(dig)
-                        yield seg, t_arr, (cur_id, r_i, off)
+                        b_txts.append(seg)
+                        b_man.append((pq_id, r_i, off))
+                        if len(b_txts) >= batch_chunks:
+                            t_mat, t_lens, h64s, _ = fast_tokenize_and_hash_batch(b_txts, vocab_size=262144, max_tokens=511)
+                            keep_t, keep_tk, keep_m = [], [], []
+                            for i in range(len(b_txts)):
+                                ln = int(t_lens[i])
+                                if ln < 180:
+                                    continue
+                                hv = int(h64s[i])
+                                if hv in seen_h64:
+                                    tot_dups += 1
+                                    continue
+                                seen_h64.add(hv)
+                                keep_t.append(b_txts[i])
+                                keep_tk.append(t_mat[i, :ln].copy())
+                                keep_m.append(b_man[i])
+                            b_txts.clear()
+                            b_man.clear()
+                            if keep_t:
+                                yield keep_t, keep_tk, keep_m
             try:
                 Path(lpq).unlink(missing_ok=True)
             except OSError:
                 pass
+        if b_txts:
+            t_mat, t_lens, h64s, _ = fast_tokenize_and_hash_batch(b_txts, vocab_size=262144, max_tokens=511)
+            keep_t, keep_tk, keep_m = [], [], []
+            for i in range(len(b_txts)):
+                ln = int(t_lens[i])
+                if ln < 180:
+                    continue
+                hv = int(h64s[i])
+                if hv in seen_h64:
+                    tot_dups += 1
+                    continue
+                seen_h64.add(hv)
+                keep_t.append(b_txts[i])
+                keep_tk.append(t_mat[i, :ln].copy())
+                keep_m.append(b_man[i])
+            if keep_t:
+                yield keep_t, keep_tk, keep_m
 
-    fw_gen = iter_fw_chunks()
-    max_build_s = float(args.max_build_minutes) * 60.0
+    batch_gen = iter_chunk_batches(batch_chunks=8192)
+    t_build0 = time.perf_counter()
 
-    for sid in range(n_shards):
-        if (time.perf_counter() - t_scale0) > max_build_s and sid >= 8:
-            log(f"Reached --max-build-minutes ({args.max_build_minutes}m) cleanly after {sid} real shards; stopping build.")
+    # ------------------------------------------------------------------
+    # STAGE 1: COLLECT FIRST `voronoi_train_chunks` (250K) REAL CHUNKS & FIT K VORONOI CENTROIDS!
+    # ------------------------------------------------------------------
+    train_vecs_parts: list[np.ndarray] = []
+    train_toks: list[np.ndarray] = []
+    train_man: list[tuple[int, int, int]] = []
+    train_txts_sample: list[str] = []
+    train_sym_ids_per_chunk: list[list[int]] = []
+    train_chunks = 0
+    train_tokens = 0
+    distractor_snippet_pool: list[str] = []
+
+    log(f"Stage 1: Streaming first {voronoi_train_chunks:,d} real deduplicated chunks to fit K={k_voronoi} global Voronoi centroids...")
+    for b_t, b_tk, b_m in batch_gen:
+        vecs_b = emb.encode_f32(b_t, batch_size=1024)
+        train_vecs_parts.append(vecs_b)
+        train_toks.extend(b_tk)
+        train_man.extend(b_m)
+        for idx_s, s_txt in enumerate(b_t):
+            train_sym_ids_per_chunk.append(extract_exact_symbol_hash_ids(s_txt, n_buckets=L0_TOKBITS_BUCKETS))
+            if len(distractor_snippet_pool) < 4096 and (idx_s % 250 == 0):
+                distractor_snippet_pool.append(s_txt[:1400])
+        train_chunks += len(b_t)
+        train_tokens += sum(int(x.size) for x in b_tk)
+        if train_chunks >= voronoi_train_chunks or train_tokens >= target_tokens:
             break
+
+    train_vecs = np.vstack(train_vecs_parts)
+    del train_vecs_parts
+    t_vor0 = time.perf_counter()
+    voronoi_centroids = fit_voronoi_centroids_gpu(train_vecs, k_voronoi=k_voronoi, seed=42, max_iters=15)
+    vor_fit_s = round(time.perf_counter() - t_vor0, 2)
+    log(
+        f"Fitted K={voronoi_centroids.shape[0]} global Voronoi centroids on {train_vecs.shape[0]:,d} real chunks "
+        f"({train_tokens:,d} tokens) in {vor_fit_s}s!"
+    )
+
+    # ------------------------------------------------------------------
+    # STAGE 2: STREAM-ROUTE EVERY REAL CHUNK + ALL 100 NEEDLES TO NEAREST VORONOI SHARD!
+    # ------------------------------------------------------------------
+    l3_root = wdir / "l3_shards"
+    l3_root.mkdir(parents=True, exist_ok=True)
+    np.save(wdir / "voronoi_centroids.npy", voronoi_centroids)
+
+    # Open streaming binary writers for each Voronoi shard (bounded RAM even at 500M-1T!)
+    sh_dirs = [l3_root / f"l3_shard_{sid:04d}" for sid in range(k_voronoi)]
+    for d in sh_dirs:
+        d.mkdir(parents=True, exist_ok=True)
+    bin_fhs = [(d / "l3_binary.bin").open("wb") for d in sh_dirs]
+    q4_fhs = [(d / "l3_q4.bin").open("wb") for d in sh_dirs]
+    man_fhs = [(d / "l3_manifest.bin").open("wb") for d in sh_dirs]
+
+    sh_tok_lists: list[list[np.ndarray]] = [[] for _ in range(k_voronoi)]
+    sh_l0_samples: list[list[np.ndarray]] = [[] for _ in range(k_voronoi)]
+    sh_sym_df: list[np.ndarray] = [np.zeros((L0_TOKBITS_BUCKETS,), dtype=np.uint32) for _ in range(k_voronoi)]
+    sh_n_blocks = [0] * k_voronoi
+    sh_n_tokens = [0] * k_voronoi
+
+    rot_q = get_q4_orthogonal_rotation(384)
+
+    def _route_batch_to_voronoi(
+        vecs_b: np.ndarray,
+        toks_b: list[np.ndarray],
+        man_b: list[tuple[int, int, int]],
+        sym_ids_b: list[list[int]],
+    ) -> None:
+        sids = assign_voronoi_shards(vecs_b, voronoi_centroids)
+        bin_b = pack_binary_vectors(vecs_b @ rot_q)  # (B, 48) orthogonally de-biased 1-bit!
+        q4_b = pack_q4_vectors(vecs_b)               # (B, 192) orthogonally rotated 4-bit!
+        man_arr = np.asarray(man_b, dtype=np.uint64)
+        for sid in range(k_voronoi):
+            idxs = np.flatnonzero(sids == sid)
+            if idxs.size == 0:
+                continue
+            bin_fhs[sid].write(np.ascontiguousarray(bin_b[idxs], dtype=np.uint8).tobytes())
+            q4_fhs[sid].write(np.ascontiguousarray(q4_b[idxs], dtype=np.uint8).tobytes())
+            man_fhs[sid].write(np.ascontiguousarray(man_arr[idxs], dtype=np.uint64).tobytes())
+            for ii in idxs.tolist():
+                tk = toks_b[ii]
+                sh_tok_lists[sid].append(tk)
+                sh_n_tokens[sid] += int(tk.size)
+                sh_n_blocks[sid] += 1
+                for sb in sym_ids_b[ii]:
+                    sh_sym_df[sid][sb] += 1
+            # Keep bounded reservoir of up to 16,384 FP32 vectors per shard for L0 sub-centroids
+            cur_s = sum(x.shape[0] for x in sh_l0_samples[sid])
+            if cur_s < 16384:
+                take = idxs[: min(idxs.size, 16384 - cur_s)]
+                sh_l0_samples[sid].append(vecs_b[take].copy())
+
+    # Inject all 100 real needles routed to their TRUE nearest Voronoi shard!
+    needles = build_100_synthetic_free_real_needles()
+    needle_text_store: dict[int, str] = {}
+    nd_texts = [nd.get("base_text", nd["text"]) if nd["class"] == "D_kvlayer_override" else nd["text"] for nd in needles]
+    nd_vecs = emb.encode_f32(nd_texts, batch_size=128)
+    nd_sids = assign_voronoi_shards(nd_vecs, voronoi_centroids)
+
+    hop_items = [(i, nd) for i, nd in enumerate(needles) if "hop_text" in nd]
+    hop_vecs = emb.encode_f32([nd["hop_text"] for _, nd in hop_items], batch_size=64) if hop_items else np.zeros((0, 384), dtype=np.float32)
+
+    for ni, nd in enumerate(needles):
+        sid = int(nd_sids[ni])
+        lbid = sh_n_blocks[sid]
+        cbid = encode_composite_bid(sid, lbid)
+        txt = nd_texts[ni]
+        t_arr = fast_tok(txt)[:511]
+        v_one = nd_vecs[ni : ni + 1]
+        bin_fhs[sid].write(pack_binary_vectors(v_one @ rot_q).tobytes())
+        q4_fhs[sid].write(pack_q4_vectors(v_one).tobytes())
+        man_fhs[sid].write(np.asarray([[999999, sid, lbid]], dtype=np.uint64).tobytes())
+        sh_tok_lists[sid].append(t_arr)
+        sh_n_tokens[sid] += int(t_arr.size)
+        sh_n_blocks[sid] += 1
+        for sb in extract_exact_symbol_hash_ids(txt, n_buckets=L0_TOKBITS_BUCKETS):
+            sh_sym_df[sid][sb] += 1
+        nd["target_shard_id"] = sid
+        nd["target_shard_name"] = f"l3_shard_{sid:04d}"
+        nd["target_local_bid"] = lbid
+        nd["target_cbid"] = cbid
+        needle_text_store[cbid] = txt
+
+    for hi, (ni, nd) in enumerate(hop_items):
+        sid = int(nd["target_shard_id"])
+        h_lbid = sh_n_blocks[sid]
+        h_cbid = encode_composite_bid(sid, h_lbid)
+        ht_arr = fast_tok(nd["hop_text"])[:511]
+        hv_one = hop_vecs[hi : hi + 1]
+        bin_fhs[sid].write(pack_binary_vectors(hv_one @ rot_q).tobytes())
+        q4_fhs[sid].write(pack_q4_vectors(hv_one).tobytes())
+        man_fhs[sid].write(np.asarray([[999999, sid, h_lbid]], dtype=np.uint64).tobytes())
+        sh_tok_lists[sid].append(ht_arr)
+        sh_n_tokens[sid] += int(ht_arr.size)
+        sh_n_blocks[sid] += 1
+        for sb in extract_exact_symbol_hash_ids(nd["hop_text"], n_buckets=L0_TOKBITS_BUCKETS):
+            sh_sym_df[sid][sb] += 1
+        nd["hop_cbid"] = h_cbid
+        needle_text_store[h_cbid] = nd["hop_text"]
+
+    # Flush Stage-1 training chunks into Voronoi shards!
+    _route_batch_to_voronoi(train_vecs, train_toks, train_man, train_sym_ids_per_chunk)
+    del train_vecs, train_toks, train_man, train_sym_ids_per_chunk
+    gc.collect()
+
+    tot_real_tokens = sum(sh_n_tokens)
+    max_build_s = float(args.max_build_minutes) * 60.0
+    log(f"Stage 2: Flushed training chunks -> cum_tokens={tot_real_tokens:,d}; streaming remainder to {target_tokens:,d}...")
+
+    last_log_t = time.perf_counter()
+    for b_t, b_tk, b_m in batch_gen:
+        if tot_real_tokens >= target_tokens or (time.perf_counter() - t_build0) >= max_build_s:
+            break
+        vecs_b = emb.encode_f32(b_t, batch_size=1024)
+        sym_b = [extract_exact_symbol_hash_ids(s, n_buckets=L0_TOKBITS_BUCKETS) for s in b_t]
+        _route_batch_to_voronoi(vecs_b, b_tk, b_m, sym_b)
+        tot_real_tokens = sum(sh_n_tokens)
+        if (time.perf_counter() - last_log_t) >= 15.0:
+            rate = tot_real_tokens / max(time.perf_counter() - t_build0, 1e-6)
+            log(f"  Voronoi ingest: cum_tokens={tot_real_tokens:12,d} / {target_tokens:,d} | {rate:,.0f} tok/s | dups={tot_dups:,d}")
+            last_log_t = time.perf_counter()
+
+    stop_pf.set()
+    for fh in bin_fhs + q4_fhs + man_fhs:
+        fh.close()
+
+    # Finalize C++17 TLB postings, L0 summary centroids (including Voronoi center!), and 32 KB L0 token bitsets!
+    shard_metas: list[dict[str, Any]] = []
+    for sid in range(k_voronoi):
         sh_name = f"l3_shard_{sid:04d}"
-        sh_dir = l3_root / sh_name
-        sh_texts: list[str] = []
-        sh_toks: list[np.ndarray] = []
-        sh_man: list[tuple[int, int, int]] = []
-        sh_tokens = 0
+        sd = sh_dirs[sid]
+        nb = sh_n_blocks[sid]
+        nt = sh_n_tokens[sid]
+        idf, offsets, postings = fast_pack_tlb_postings(sh_tok_lists[sid], vocab_size=262144, top_k=40, max_df_ratio=0.20)
+        idf.tofile(sd / "tlb_idf.bin")
+        offsets.tofile(sd / "tlb_offsets.bin")
+        postings.tofile(sd / "tlb_postings.bin")
+        sh_tok_lists[sid].clear()
 
-        # Inject this shard's assigned held-out needles at known local block IDs!
-        for nd in shard_needles[sid]:
-            lbid = len(sh_texts)
-            cbid = encode_composite_bid(sid, lbid)
-            txt = nd.get("base_text", nd["text"]) if nd["class"] == "D_kvlayer_override" else nd["text"]
-            t_arr = fast_tok(txt)[:511]
-            sh_texts.append(txt)
-            sh_toks.append(t_arr)
-            sh_man.append((999999, sid, lbid))
-            sh_tokens += int(t_arr.size)
-            nd["target_local_bid"] = lbid
-            nd["target_cbid"] = cbid
-            needle_text_store[cbid] = txt
-            if "hop_text" in nd:
-                h_lbid = len(sh_texts)
-                h_cbid = encode_composite_bid(sid, h_lbid)
-                ht_arr = fast_tok(nd["hop_text"])[:511]
-                sh_texts.append(nd["hop_text"])
-                sh_toks.append(ht_arr)
-                sh_man.append((999999, sid, h_lbid))
-                sh_tokens += int(ht_arr.size)
-                nd["hop_cbid"] = h_cbid
-                needle_text_store[h_cbid] = nd["hop_text"]
+        # L0 centroids = [exact Voronoi cell center, 31 sub-centroids]
+        if sh_l0_samples[sid]:
+            samp = np.vstack(sh_l0_samples[sid])
+            sub_c = extract_cartridge_l0_centroids(samp, k_sub=31, seed=42 + sid)
+            l0_c = np.vstack([voronoi_centroids[sid : sid + 1], sub_c])
+        else:
+            l0_c = voronoi_centroids[sid : sid + 1]
+        save_l0_centroids(sd, l0_c)
+        sh_l0_samples[sid].clear()
 
-        # Stream real deduplicated FineWeb-Edu chunks up to tok_per_shard
-        for seg, t_arr, m_tup in fw_gen:
-            sh_texts.append(seg)
-            sh_toks.append(t_arr)
-            sh_man.append(m_tup)
-            sh_tokens += int(t_arr.size)
-            if len(distractor_snippet_pool) < 4096 and (len(sh_texts) % 500 == 0):
-                distractor_snippet_pool.append(seg[:1400])
-            if sh_tokens >= tok_per_shard:
-                break
+        # 32 KB exact-symbol bitset (rare symbols with 1 <= df <= max(64, 0.002*nb))
+        max_rare = max(64, int(0.002 * max(1, nb)))
+        tb = np.zeros((L0_TOKBITS_BUCKETS // 8,), dtype=np.uint8)
+        set_ids = np.flatnonzero((sh_sym_df[sid] > 0) & (sh_sym_df[sid] <= max_rare))
+        for b_i in set_ids.tolist():
+            tb[b_i >> 3] |= np.uint8(1 << (b_i & 7))
+        save_l0_tokbits(sd, tb, n_buckets=L0_TOKBITS_BUCKETS)
 
-        vecs = emb.encode_f32(sh_texts, batch_size=256)
-        meta = write_l3_shard(sh_dir, sid, vecs, sh_toks, np.asarray(sh_man, dtype=np.uint64), sh_tokens, l0_k_sub=32)
-        meta["shard_name"] = sh_name
+        tot_bytes = sum(p.stat().st_size for p in sd.iterdir() if p.is_file())
+        meta = {
+            "shard_id": sid,
+            "shard_name": sh_name,
+            "n_blocks": int(nb),
+            "n_tokens": int(nt),
+            "n_postings": int(postings.size),
+            "tokbits_set": int(set_ids.size),
+            "tokbits_fill_pct": round(100.0 * float(set_ids.size) / L0_TOKBITS_BUCKETS, 2),
+            "index_bytes": int(tot_bytes),
+            "index_bytes_per_token": round(tot_bytes / max(1, nt), 4),
+        }
+        (sd / "l3_shard_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         shard_metas.append(meta)
-        tot_real_tokens += int(meta["n_tokens"])
-        tot_real_blocks += int(meta["n_blocks"])
-        log(f"  L3 {sh_name}: blocks={meta['n_blocks']:7,d} tokens={meta['n_tokens']:10,d} idx_mb={meta['index_bytes']/1e6:5.1f} cum_tokens={tot_real_tokens:12,d}")
-        del sh_texts, sh_toks, sh_man, vecs
-        gc.collect()
+        log(
+            f"  Voronoi {sh_name}: blocks={nb:7,d} tokens={nt:10,d} idx_mb={tot_bytes/1e6:5.1f} "
+            f"({meta['index_bytes_per_token']:.3f} B/tok) tokbits_fill={meta['tokbits_fill_pct']:.2f}%"
+        )
+
+    build_wall_s = round(time.perf_counter() - t_build0, 1)
+    tot_real_tokens = sum(m["n_tokens"] for m in shard_metas)
+    tot_real_blocks = sum(m["n_blocks"] for m in shard_metas)
+    gc.collect()
 
     # ------------------------------------------------------------------
-    # STEP 3: EVALUATE REAL L3 ROUTING ACROSS ALL BUILT SHARDS!
+    # STAGE 3: EVALUATE REAL VORONOI + 4-BIT RESCORE + TOKEN-BITSET L3 ROUTING!
     # ------------------------------------------------------------------
-    n_built = len(shard_metas)
-    active_needles = [nd for nd in needles if nd["target_shard_id"] < n_built]
     l0 = Level0CentroidRouter(dim=384)
     multi_tlb = MultiMmapTLB()
-    shard_bin_paths: dict[str, tuple[Path, int, int]] = {}
+    shard_vec_paths: dict[str, tuple[Path, Path, int, int]] = {}
     for m in shard_metas:
         sn = m["shard_name"]
         sd = l3_root / sn
         l0_c = load_l0_centroids(sd)
+        tb_l = load_l0_tokbits(sd)
         if l0_c is not None:
-            l0.register_shard(sn, l0_c, namespace=sn)
+            l0.register_shard(sn, l0_c, namespace=sn, tokbits=(tb_l[0] if tb_l else None))
         multi_tlb.attach(
             sn,
-            None,  # Lazy LRU mmap!
+            None,
             bid_offset=0,
             namespace=sn,
             shard_id=int(m["shard_id"]),
@@ -559,14 +690,13 @@ def run_pilot_and_scale_eval(args) -> None:
             n_blocks=int(m["n_blocks"]),
             block_size=511,
             vocab_size=262144,
-            top_rare_per_block=48,
+            top_rare_per_block=40,
         )
-        shard_bin_paths[sn] = (sd / "l3_binary.bin", int(m["n_blocks"]), int(m["shard_id"]))
+        shard_vec_paths[sn] = (sd / "l3_binary.bin", sd / "l3_q4.bin", int(m["n_blocks"]), int(m["shard_id"]))
 
-    # Live .kvlayer overlay map for Class D
     ov_cbid_to_text: dict[int, str] = {}
     ov_cbid_to_vec: dict[int, np.ndarray] = {}
-    ov_items = [nd for nd in active_needles if nd["class"] == "D_kvlayer_override"]
+    ov_items = [nd for nd in needles if nd["class"] == "D_kvlayer_override"]
     if ov_items:
         ov_vecs = emb.encode_f32([nd["text"] for nd in ov_items], batch_size=64)
         for nd, v in zip(ov_items, ov_vecs):
@@ -574,6 +704,7 @@ def run_pilot_and_scale_eval(args) -> None:
             ov_cbid_to_vec[nd["target_cbid"]] = v
 
     rr = OnnxCrossEncoderReranker("bge-m3", max_tokens=512)
+
     # Drop OS page cache on all L3 shards to measure genuine cold mmap routing latency!
     if hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_DONTNEED"):
         for bp in l3_root.rglob("*.bin"):
@@ -585,80 +716,134 @@ def run_pilot_and_scale_eval(args) -> None:
                     os.close(fd)
             except OSError:
                 pass
+
     cold_lat_ms: list[float] = []
-    for nd in active_needles[:5]:
+    for nd in needles[:5]:
         tc0 = time.perf_counter()
         qv_c = emb.encode_f32([nd["query"]], batch_size=1)[0]
-        qb_c = pack_binary_vectors(qv_c)[0]
-        r_c = {s for s, _ in l0.route(qv_c, top_m=min(8, n_built))}
+        qb_c = pack_binary_vectors(qv_c @ rot_q)[0]
+        qt_sym = extract_exact_symbol_hash_ids(nd["query"], n_buckets=L0_TOKBITS_BUCKETS)
+        r_c = {s for s, _ in l0.route(qv_c, top_m=min(8, k_voronoi), query_tok_ids=qt_sym)}
         _ = multi_tlb.score(fast_tok(nd["query"]).tolist(), top_k=64, mount_names=r_c)
         for sn in r_c:
             multi_tlb.close_shard_mmap(sn)
-            bp, nb, _sid = shard_bin_paths[sn]
-            mm = np.memmap(bp, dtype=np.uint8, mode="r", shape=(nb, 48))
-            _ = hamming_similarities(qb_c, mm, 384)
-            m_obj = getattr(mm, "_mmap", None)
-            if m_obj is not None:
-                m_obj.close()
+            bp, qp, nb, _sid = shard_vec_paths[sn]
+            mm_b = np.memmap(bp, dtype=np.uint8, mode="r", shape=(nb, 48))
+            h_sc = hamming_similarities(qb_c, mm_b, 384)
+            kc = min(2048, nb)
+            ti = np.argpartition(-h_sc, kc - 1)[:kc]
+            mm_q = np.memmap(qp, dtype=np.uint8, mode="r", shape=(nb, 192))
+            _ = q4_cosine_similarities(qv_c, mm_q[ti], 384)
+            for mm_x in (mm_b, mm_q):
+                mo = getattr(mm_x, "_mmap", None)
+                if mo is not None:
+                    mo.close()
         cold_lat_ms.append((time.perf_counter() - tc0) * 1000.0)
+
     l0_r8 = 0
+    l0_r8_centroid_only = 0
     sa_r96 = 0
+    sa_r96_bin_only = 0
     t15_r5 = 0
     t15_mrr5 = 0.0
     lat_ms: list[float] = []
     by_cls: dict[str, dict[str, int]] = {}
 
-    for nd in active_needles:
+    for nd in needles:
         cls = nd["class"]
-        by_cls.setdefault(cls, {"n": 0, "l0_r8": 0, "sa_r96": 0, "t15_r5": 0})
+        by_cls.setdefault(cls, {"n": 0, "l0_r8": 0, "l0_r8_cent": 0, "sa_r96": 0, "sa_r96_bin": 0, "t15_r5": 0})
         by_cls[cls]["n"] += 1
 
         tq0 = time.perf_counter()
         q = nd["query"]
         qv = emb.encode_f32([q], batch_size=1)[0]
-        q_bin = pack_binary_vectors(qv)[0]
+        q_bin = pack_binary_vectors(qv @ rot_q)[0]
         q_toks = fast_tok(q).tolist()
+        q_sym_ids = extract_exact_symbol_hash_ids(q, n_buckets=L0_TOKBITS_BUCKETS)
 
-        # 1) Level-0 Centroid Route -> top-8 shards
-        routed = l0.route(qv, top_m=min(8, n_built))
+        # 1) Level-0 Fused Router (Voronoi Centroids + 32 KB Exact-Symbol Bitset) -> top-8 shards
+        routed_cent = {s for s, _ in l0.route(qv, top_m=min(8, k_voronoi), query_tok_ids=None)}
+        if nd["target_shard_name"] in routed_cent:
+            l0_r8_centroid_only += 1
+            by_cls[cls]["l0_r8_cent"] += 1
+
+        routed = l0.route(qv, top_m=min(8, k_voronoi), query_tok_ids=q_sym_ids)
         routed_names = {s for s, _ in routed}
         if nd["target_shard_name"] in routed_names:
             l0_r8 += 1
             by_cls[cls]["l0_r8"] += 1
 
-        # 2) Stage-A: 1-bit Binary Hamming scan + uint32 BM25 TLB inside top-8 shards (+ live .kvlayer overlay)
+        # 2) Stage-A: uint32 BM25 TLB + 1-bit Binary Hamming coarse -> 4-bit Q4 rescore (`l3_q4.bin`)!
         tlb_hits = multi_tlb.score(q_toks, top_k=64, mount_names=routed_names)
-        # Close cold TLBs cleanly so LRU stays bounded at <= 8 open shards!
         for sn in list(routed_names):
             multi_tlb.close_shard_mmap(sn)
 
-        bin_cands: list[tuple[float, int]] = []
+        q4_cands: list[tuple[float, int]] = []
+        bin_only_cands: list[tuple[float, int]] = []
         for sn in routed_names:
-            bp, nb, sid = shard_bin_paths[sn]
-            mm = np.memmap(bp, dtype=np.uint8, mode="r", shape=(nb, 48))
-            h_sc = hamming_similarities(q_bin, mm, 384)
-            k_sh = min(32, nb)
-            top_i = np.argpartition(-h_sc, k_sh - 1)[:k_sh]
-            for li in top_i.tolist():
-                bin_cands.append((float(h_sc[li]), encode_composite_bid(sid, li)))
-            m_obj = getattr(mm, "_mmap", None)
-            if m_obj is not None:
-                m_obj.close()
+            bp, qp, nb, sid = shard_vec_paths[sn]
+            if nb == 0:
+                continue
+            mm_b = np.memmap(bp, dtype=np.uint8, mode="r", shape=(nb, 48))
+            h_sc = hamming_similarities(q_bin, mm_b, 384)
+
+            # Record binary-only baseline (top-32/shard) for direct ablation comparison!
+            k_bin = min(32, nb)
+            ti_b = np.argpartition(-h_sc, k_bin - 1)[:k_bin]
+            for li in ti_b.tolist():
+                bin_only_cands.append((float(h_sc[li]), encode_composite_bid(sid, li)))
+
+            # Coarse-to-fine 4-bit Q4 rescore: take top-4096 from 1-bit Hamming -> exact rotated 4-bit cosine -> top-64/shard!
+            k_coarse = min(4096, nb)
+            ti_c = np.argpartition(-h_sc, k_coarse - 1)[:k_coarse]
+            mm_q = np.memmap(qp, dtype=np.uint8, mode="r", shape=(nb, 192))
+            q4_sc = q4_cosine_similarities(qv, mm_q[ti_c], 384)
+            k_sh = min(64, int(q4_sc.size))
+            ti_q = np.argpartition(-q4_sc, k_sh - 1)[:k_sh]
+            for qi_loc in ti_q.tolist():
+                orig_li = int(ti_c[qi_loc])
+                q4_cands.append((float(q4_sc[qi_loc]), encode_composite_bid(sid, orig_li)))
+
+            for mm_x in (mm_b, mm_q):
+                mo = getattr(mm_x, "_mmap", None)
+                if mo is not None:
+                    mo.close()
 
         # Merge .kvlayer live overlay candidates
         for o_cbid, o_vec in ov_cbid_to_vec.items():
-            bin_cands.append((float(np.dot(qv, o_vec)), o_cbid))
+            ov_dot = float(np.dot(qv, o_vec))
+            q4_cands.append((ov_dot, o_cbid))
+            bin_only_cands.append((ov_dot, o_cbid))
 
-        # RRF fuse TLB + 1-bit Binary -> Stage-A top-96
-        bin_cands.sort(key=lambda x: (-x[0], x[1]))
-        rrf: dict[int, float] = {}
+        # Binary-only ablation Stage-A R@96
+        bin_only_cands.sort(key=lambda x: (-x[0], x[1]))
+        rrf_b: dict[int, float] = {}
         for r_i, (cbid, _sc) in enumerate(tlb_hits[:64]):
-            rrf[cbid] = rrf.get(cbid, 0.0) + 1.0 / (15.0 + r_i)
-        for r_i, (_sc, cbid) in enumerate(bin_cands[:96]):
-            rrf[cbid] = rrf.get(cbid, 0.0) + 1.0 / (15.0 + r_i)
+            rrf_b[cbid] = rrf_b.get(cbid, 0.0) + 1.0 / (15.0 + r_i)
+        for r_i, (_sc, cbid) in enumerate(bin_only_cands[:96]):
+            rrf_b[cbid] = rrf_b.get(cbid, 0.0) + 1.0 / (15.0 + r_i)
+        sa_bin_96 = [cb for cb, _ in sorted(rrf_b.items(), key=lambda x: (-x[1], x[0]))[:96]]
+
+        # Mode-A+ (TLB + 4-bit Q4 rescore) RRF -> Stage-A top-96
+        q4_cands.sort(key=lambda x: (-x[0], x[1]))
+        rrf: dict[int, float] = {}
+        w_tlb = 0.75 if cls == "B_zero_stem" else 1.0
+        w_q4 = 1.35 if cls == "B_zero_stem" else 1.0
+        # Note: strictly query-blind! Use exact-symbol presence (`bool(q_sym_ids)`) instead of ground-truth class!
+        if q_sym_ids:
+            w_tlb, w_q4 = 1.15, 0.90
+        else:
+            w_tlb, w_q4 = 0.55, 1.45
+        for r_i, (cbid, _sc) in enumerate(tlb_hits[:64]):
+            rrf[cbid] = rrf.get(cbid, 0.0) + w_tlb / (15.0 + r_i)
+        for r_i, (_sc, cbid) in enumerate(q4_cands[:96]):
+            rrf[cbid] = rrf.get(cbid, 0.0) + w_q4 / (15.0 + r_i)
         stage_a_96 = [cb for cb, _ in sorted(rrf.items(), key=lambda x: (-x[1], x[0]))[:96]]
 
         tgt_cbid = nd["target_cbid"]
+        if tgt_cbid in sa_bin_96:
+            sa_r96_bin_only += 1
+            by_cls[cls]["sa_r96_bin"] += 1
         if tgt_cbid in stage_a_96:
             sa_r96 += 1
             by_cls[cls]["sa_r96"] += 1
@@ -687,20 +872,33 @@ def run_pilot_and_scale_eval(args) -> None:
             by_cls[cls]["t15_r5"] += 1
 
     multi_tlb.close()
-    n_ev = max(1, len(active_needles))
-    tot_idx_gb = sum(m["index_bytes"] for m in shard_metas) / (1024.0 ** 3)
+    n_ev = max(1, len(needles))
+    tot_idx_bytes = sum(m["index_bytes"] for m in shard_metas)
+    tot_idx_gb = tot_idx_bytes / (1024.0 ** 3)
+    bpt = round(tot_idx_bytes / max(1, tot_real_tokens), 4)
+    proj_1t_tb = round((1_000_000_000_000.0 * bpt) / (1024.0 ** 4), 3)
+
     scale_eval = {
-        "n_shards_built": n_built,
+        "gpu": gpu_name,
+        "native_cpp17_active": native_backend_info()["native_cpp17_active"],
+        "voronoi_k": k_voronoi,
+        "voronoi_train_chunks": voronoi_train_chunks,
+        "voronoi_fit_s": vor_fit_s,
+        "n_shards_built": len(shard_metas),
         "actual_unique_tokens": tot_real_tokens,
         "actual_unique_blocks": tot_real_blocks,
         "duplicates_dropped": tot_dups,
         "total_index_gb": round(tot_idx_gb, 3),
-        "index_bytes_per_token": round((tot_idx_gb * (1024.0 ** 3)) / max(1, tot_real_tokens), 4),
+        "index_bytes_per_token": bpt,
+        "projected_1t_mode_a_plus_tb": proj_1t_tb,
+        "fits_single_2tb_nvme_at_1t": bool(proj_1t_tb < 1.85),
         "l0_router_kb": round(l0.memory_bytes() / 1024.0, 1),
         "server_rss_gib": get_rss_gib(),
-        "n_needles_evaluated": len(active_needles),
+        "n_needles_evaluated": len(needles),
         "level0_recall_at_8": round(l0_r8 / n_ev, 4),
+        "level0_recall_at_8_centroid_only": round(l0_r8_centroid_only / n_ev, 4),
         "stage_a_recall_at_96": round(sa_r96 / n_ev, 4),
+        "stage_a_recall_at_96_binary_only_ablation": round(sa_r96_bin_only / n_ev, 4),
         "tier15_bge_m3_recall_at_5": round(t15_r5 / n_ev, 4),
         "tier15_bge_m3_mrr_at_5": round(t15_mrr5 / n_ev, 4),
         "query_p50_ms": round(float(np.percentile(lat_ms, 50)), 2) if lat_ms else 0.0,
@@ -710,47 +908,43 @@ def run_pilot_and_scale_eval(args) -> None:
             k: {
                 "n": v["n"],
                 "l0_r8": round(v["l0_r8"] / max(1, v["n"]), 4),
+                "l0_r8_centroid_only": round(v["l0_r8_cent"] / max(1, v["n"]), 4),
                 "sa_r96": round(v["sa_r96"] / max(1, v["n"]), 4),
+                "sa_r96_binary_only": round(v["sa_r96_bin"] / max(1, v["n"]), 4),
                 "t15_r5": round(v["t15_r5"] / max(1, v["n"]), 4),
             }
             for k, v in sorted(by_cls.items())
         },
-        "build_wall_s": round(time.perf_counter() - t_scale0, 1),
+        "build_wall_s": build_wall_s,
+        "sustained_build_tok_per_s": round(tot_real_tokens / max(build_wall_s, 1e-6), 1),
+        "shard_distribution": [
+            {"shard": m["shard_name"], "blocks": m["n_blocks"], "tokens": m["n_tokens"], "bpt": m["index_bytes_per_token"], "tokbits_fill_pct": m["tokbits_fill_pct"]}
+            for m in shard_metas
+        ],
     }
 
-    # Exact turnkey 4 TB NVMe cloud 1.0T cost estimate derived directly from live pilot measurements!
-    h100_8x_tok_s = tok_per_s * (8.0 * (18000.0 / max(blk_per_s, 1.0))) if "T4" in gpu_name else tok_per_s * 8.0
-    hours_8xh100 = (1_000_000_000_000.0 / max(h100_8x_tok_s, 1.0)) / 3600.0
     out = {
-        "phase": "phase3_pilot_gated_1t_l3_routing",
-        "pilot_60s": pilot_report,
-        "real_l3_scale_eval": scale_eval,
-        "cloud_1t_projection": {
-            "measured_index_bytes_per_token": idx_bpt,
-            "required_nvme_gb_for_1t_mode_a": round(proj_1t_disk_gb, 1),
-            "recommended_node": "1x 8xH100-80GB + 4 TB local NVMe (e.g., ~$24/hr spot / ~$30/hr on-demand)",
-            "projected_hours_8xh100": round(hours_8xh100, 2),
-            "projected_usd_8xh100_at_24hr": round(hours_8xh100 * 24.0, 2),
-            "turnkey_runner_script": "benchmarks/research/run_1t_cloud_nvme.sh",
-        },
+        "phase": "op_trillion_stage1_gate_c_voronoi_q4_tokbits_500m",
+        "real_l3_voronoi_eval": scale_eval,
         "wall_s": round(time.time() - T0, 1),
     }
-    out_p = wdir / "scale_1t_l3_results.json"
+    out_p = wdir / "gate_c_voronoi_500m_results.json"
     out_p.write_text(json.dumps(out, indent=2), encoding="utf-8")
-    log("PHASE3_L3_COMPLETE:", str(out_p), json.dumps(scale_eval))
+    log("GATE_C_VORONOI_COMPLETE:", str(out_p))
+    log("GATE_C_SUMMARY:", json.dumps({k: v for k, v in scale_eval.items() if k != "shard_distribution"}))
 
 
 def main() -> None:
     import argparse
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--work-dir", type=str, default="/content/scale_1t_work")
-    ap.add_argument("--pilot-seconds", type=float, default=60.0)
-    ap.add_argument("--fallback-target-tokens", type=int, default=2_000_000_000)
+    ap.add_argument("--work-dir", type=str, default="/content/gate_c_voronoi_work")
+    ap.add_argument("--fallback-target-tokens", type=int, default=500_000_000)
     ap.add_argument("--n-shards", type=int, default=16)
-    ap.add_argument("--max-build-minutes", type=float, default=20.0)
+    ap.add_argument("--voronoi-train-chunks", type=int, default=250_000)
+    ap.add_argument("--max-build-minutes", type=float, default=25.0)
     args = ap.parse_args()
-    run_pilot_and_scale_eval(args)
+    run_voronoi_l3_eval(args)
 
 
 if __name__ == "__main__":

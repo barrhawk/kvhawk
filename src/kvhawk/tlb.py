@@ -198,13 +198,52 @@ class NumpyTokenTLB:
             if len(local_list) < self.n_blocks:
                 local_allow_arr = np.asarray(local_list, dtype=np.int64)
 
-        scores = np.zeros(self.n_blocks, dtype=np.float32)
+        slices: list[tuple[int, int, float]] = []
+        tot_p = 0
         for tid in {int(x) for x in query_toks}:
             if 0 <= tid < self.vocab_size:
                 s = int(self.offsets[tid])
                 e = int(self.offsets[tid + 1])
                 if e > s:
-                    scores[self.postings[s:e]] += self.idf[tid]
+                    slices.append((s, e, float(self.idf[tid])))
+                    tot_p += (e - s)
+        if not slices:
+            return []
+
+        # Sparse fast path for exact-symbol / selective queries (avoids allocating + scanning O(N_blocks) dense buffer!)
+        if tot_p <= 4096 and self.n_blocks > 8192:
+            allow_set: set[int] | None = set(local_allow_arr.tolist()) if local_allow_arr is not None else None
+            tomb_local: set[int] = set()
+            if tombstones:
+                if use_composite:
+                    for b in tombstones:
+                        b_sid, b_loc = decode_composite_bid(b)
+                        if b_sid == sid and 0 <= b_loc < self.n_blocks:
+                            tomb_local.add(b_loc)
+                else:
+                    for b in tombstones:
+                        if off <= b < end_off:
+                            tomb_local.add(b - off)
+            acc: dict[int, float] = {}
+            for s, e, w in slices:
+                for lb in self.postings[s:e].tolist():
+                    if tomb_local and lb in tomb_local:
+                        continue
+                    if allow_set is not None and lb not in allow_set:
+                        continue
+                    acc[lb] = acc.get(lb, 0.0) + w
+            if not acc:
+                return []
+            if use_composite:
+                hits = [(encode_composite_bid(sid, int(lb)), float(sc)) for lb, sc in acc.items() if sc > 0.0]
+            else:
+                hits = [(int(lb) + off, float(sc)) for lb, sc in acc.items() if sc > 0.0]
+            hits.sort(key=lambda x: (-x[1], x[0]))
+            return hits[:k]
+
+        scores = np.zeros(self.n_blocks, dtype=np.float32)
+        for s, e, w in slices:
+            scores[self.postings[s:e]] += w
 
         if local_allow_arr is not None:
             sub_sc = scores[local_allow_arr]
@@ -238,6 +277,23 @@ class NumpyTokenTLB:
             hits = [(int(b) + off, float(scores[b])) for b in nz.tolist()]
         hits.sort(key=lambda x: (-x[1], x[0]))
         return hits[:k]
+
+    def extract_l0_tokbits(
+        self,
+        n_buckets: int = 262144,
+        max_rare_df: int | None = None,
+        max_fill_ratio: float = 0.25,
+    ) -> np.ndarray:
+        """Build a 32 KB per-shard rare-token bitset from this TLB's posting offsets."""
+        from .ann_index import build_l0_tokbits_from_tlb
+
+        return build_l0_tokbits_from_tlb(
+            self.offsets,
+            self.n_blocks,
+            n_buckets=n_buckets,
+            max_rare_df=max_rare_df,
+            max_fill_ratio=max_fill_ratio,
+        )
 
     def close(self):
         """Release any open memmap file descriptors cleanly."""

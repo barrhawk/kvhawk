@@ -1833,7 +1833,7 @@ class SymbolGraphIndex:
             return True
         return False
 
-    def _ensure_loaded(self):
+    def _ensure_loaded(self, mount_names: set[str] | None = None):
         with self._load_lock:
             bp = self._lazy_bin_path
             if bp is not None:
@@ -1854,8 +1854,15 @@ class SymbolGraphIndex:
                             pass
 
             if self._pending_mounts:
-                pending = list(self._pending_mounts.items())
-                self._pending_mounts.clear()
+                if mount_names is None:
+                    pending = list(self._pending_mounts.items())
+                    self._pending_mounts.clear()
+                else:
+                    pending = [
+                        (m_name, self._pending_mounts.pop(m_name))
+                        for m_name in list(self._pending_mounts.keys())
+                        if m_name in mount_names
+                    ]
                 for m_name, (mdir, bid_off, ns, _est_syms, est_edges) in pending:
                     self.n_edges = max(0, self.n_edges - int(est_edges))
                     bin_p = mdir / "symbol_graph.bin"
@@ -1978,6 +1985,7 @@ class SymbolGraphIndex:
         top_k: int = 16,
         namespaces: set[str] | None = None,
         line_start_fn: Any = None,
+        mount_names: set[str] | None = None,
     ) -> list[tuple[int, float, str]]:
         """Find block IDs defining exact or matching symbols for query tokens.
 
@@ -1985,7 +1993,7 @@ class SymbolGraphIndex:
         block (`min line_start`, then `min bid`) so split continuation chunks never
         hijack exact-symbol lookup or `kvhawk_read` verbatim signature coverage.
         """
-        self._ensure_loaded()
+        self._ensure_loaded(mount_names=mount_names)
         q = str(query).strip()
         if not q or (not self.symbol_to_bids and not self._csr_shards):
             return []
@@ -1993,8 +2001,9 @@ class SymbolGraphIndex:
         candidates: list[tuple[float, int, int, int, str]] = []
         seen_bids: set[int] = set()
         active_shards = [
-            sh for sh in self._csr_shards.values()
-            if namespaces is None or not sh.namespace or sh.namespace in namespaces
+            sh for m_name, sh in self._csr_shards.items()
+            if (mount_names is None or m_name in mount_names)
+            and (namespaces is None or not sh.namespace or sh.namespace in namespaces)
         ]
         is_single_sym = (" " not in q and "\t" not in q and "\n" not in q and len(q) <= 80)
 
@@ -2174,9 +2183,10 @@ class SymbolGraphIndex:
         direction: str = "both",
         depth: int = 1,
         max_nodes: int = 24,
+        mount_names: set[str] | None = None,
     ) -> tuple[list[int], list[tuple[int, int]]]:
         """Traverse directed symbol/import graph up to depth hops respecting tombstones & namespaces."""
-        self._ensure_loaded()
+        self._ensure_loaded(mount_names=mount_names)
         dir_norm = (direction or "both").lower()
         if dir_norm not in ("out", "in", "both"):
             raise ValueError(f"Unsupported direction={direction!r}; expected out, in, or both.")

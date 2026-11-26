@@ -50,9 +50,16 @@ from kvhawk.ann_index import (
     _FLAG_USE_IVF,
     _IVF_HEADER_STRUCT,
     IvfInt8Index,
+    build_l0_tokbits_from_texts,
     extract_cartridge_l0_centroids,
     pack_binary_vectors,
     save_l0_centroids,
+    save_l0_tokbits,
+)
+from kvhawk.native_ingest import (
+    fast_pack_tlb_postings,
+    fast_tokenize_and_hash_batch,
+    native_backend_info,
 )
 from kvhawk.mmap_store import (
     MMAP_BINARY_MAGIC,
@@ -110,16 +117,20 @@ def drop_os_pagecache_for_dir(path: Path) -> None:
 # 1. GPU FP16 BGE-Small Embedder + Cosine Parity Gate vs CPU ONNX Xenova
 # ---------------------------------------------------------------------------
 class GpuBgeSmallEmbedder:
-    """Fast CUDA FP16 `BAAI/bge-small-en-v1.5` embedder matching `Xenova/bge-small-en-v1.5` (CLS + L2 norm, D=384)."""
+    """Fast CUDA BF16/FP16 `BAAI/bge-small-en-v1.5` embedder matching `Xenova/bge-small-en-v1.5` (CLS + L2 norm, D=384)."""
 
-    def __init__(self, model_id: str = "BAAI/bge-small-en-v1.5", max_length: int = 512):
+    def __init__(self, model_id: str = "BAAI/bge-small-en-v1.5", max_length: int = 512, use_compile: bool = True):
         import torch
         from transformers import AutoModel, AutoTokenizer
 
         self.model_id = model_id
         self.max_length = int(max_length)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.dtype = torch.float16 if self.device.type == "cuda" else torch.float32
+        if self.device.type == "cuda":
+            self.dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+            torch.backends.cuda.matmul.allow_tf32 = True
+        else:
+            self.dtype = torch.float32
         self.tok = AutoTokenizer.from_pretrained(model_id, use_fast=True)
         try:
             self.model = AutoModel.from_pretrained(model_id, dtype=self.dtype)
@@ -127,8 +138,15 @@ class GpuBgeSmallEmbedder:
             self.model = AutoModel.from_pretrained(model_id, torch_dtype=self.dtype)
         self.model.to(self.device)
         self.model.eval()
+        self.compiled = False
+        if use_compile and self.device.type == "cuda":
+            try:
+                self.model = torch.compile(self.model, mode="default")
+                self.compiled = True
+            except Exception as exc:
+                log(f"  WARN: torch.compile disabled ({exc}); using eager {self.dtype}")
 
-    def encode_f32(self, texts: list[str], batch_size: int = 512) -> np.ndarray:
+    def encode_f32(self, texts: list[str], batch_size: int = 1024) -> np.ndarray:
         import torch
         import torch.nn.functional as F
 
@@ -306,50 +324,15 @@ def build_tlb_fast_and_save(
     vocab_size: int = 262144,
     top_rare_per_block: int = 64,
 ) -> dict[str, Any]:
-    """Fast vectorized uint32 BM25/IDF TLB writer compatible with `NumpyTokenTLB.load_mmap`."""
+    """C++17 multi-threaded uint32 BM25/IDF TLB writer compatible with `NumpyTokenTLB.load_mmap`."""
     t0 = time.perf_counter()
-    n_blocks = len(tok_lists)
-    df = np.zeros(vocab_size, dtype=np.uint32)
-    uniq_list: list[np.ndarray] = []
-    for arr in tok_lists:
-        u = np.unique(arr)
-        if u.size:
-            u = u[u < vocab_size]
-            df[u] += 1
-        uniq_list.append(u)
-
-    df_f = df.astype(np.float64)
-    idf = np.log((n_blocks - df_f + 0.5) / (df_f + 0.5) + 1.0).astype(np.float32)
-    max_df = max(4, int(0.25 * n_blocks))
-
-    # Pass 1: select top_k rare tokens per block and count per-token postings
-    sel_tids_parts: list[np.ndarray] = []
-    sel_bids_parts: list[np.ndarray] = []
-    counts = np.zeros(vocab_size, dtype=np.int64)
-    for b, u in enumerate(uniq_list):
-        if u.size == 0:
-            continue
-        valid = u[df[u] <= max_df]
-        if valid.size == 0:
-            continue
-        if valid.size > top_rare_per_block:
-            part = np.argpartition(-idf[valid], top_rare_per_block)[:top_rare_per_block]
-            valid = valid[part]
-        counts[valid] += 1
-        sel_tids_parts.append(valid.astype(np.uint32))
-        sel_bids_parts.append(np.full((valid.size,), b, dtype=np.uint32))
-
-    offsets = np.zeros(vocab_size + 1, dtype=np.int64)
-    np.cumsum(counts, out=offsets[1:])
-    total_post = int(offsets[-1])
-    if total_post > 0:
-        all_tids = np.concatenate(sel_tids_parts)
-        all_bids = np.concatenate(sel_bids_parts)
-        order = np.argsort(all_tids, kind="mergesort")
-        postings = np.ascontiguousarray(all_bids[order], dtype=np.uint32)
-    else:
-        postings = np.zeros((0,), dtype=np.uint32)
-
+    idf, offsets, postings = fast_pack_tlb_postings(
+        tok_lists,
+        vocab_size=vocab_size,
+        top_k=top_rare_per_block,
+        max_df_ratio=0.25,
+    )
+    total_post = int(postings.size)
     out_dir.mkdir(parents=True, exist_ok=True)
     idf.tofile(out_dir / "tlb_idf.bin")
     offsets.tofile(out_dir / "tlb_offsets.bin")
@@ -439,6 +422,8 @@ def write_kvimage_cartridge(
 
     tlb_info = build_tlb_fast_and_save(img_dir, tok_lists)
     ivf_info = build_gpu_ivf_and_save(img_dir, dense_i8, dense_sc, nlist=nlist, l0_k_sub=32, seed=seed)
+    tb = build_l0_tokbits_from_texts(texts, max_rare_df=max(64, int(0.002 * max(1, n_rec))))
+    save_l0_tokbits(img_dir, tb)
 
     cache_man = {
         "repo_path": f"hf://codeparrot/github-code-clean/{name}",
@@ -535,7 +520,7 @@ def ensure_5pack_l0_and_binary(fivepack_root: Path) -> tuple[list[dict[str, Any]
                 if nl != -1:
                     chunk_b = chunk_b[nl + 1 :]
             seen_hashes.add(hashlib.sha256(chunk_b).digest())
-        # Ensure ann_l0_centroids.bin & ann_binary.bin exist for Level-0 routing + 1-bit probe
+        # Ensure ann_l0_centroids.bin, ann_binary.bin, and ann_l0_tokbits.bin exist for Level-0 routing + 1-bit probe
         if not (img_dir / "ann_l0_centroids.bin").is_file() or not (img_dir / "ann_binary.bin").is_file():
             ann = IvfInt8Index.load_mmap(img_dir)
             if not (img_dir / "ann_l0_centroids.bin").is_file() and ann.centroids.shape[0] > 0:
@@ -545,6 +530,27 @@ def ensure_5pack_l0_and_binary(fivepack_root: Path) -> tuple[list[dict[str, Any]
                 b_arr = pack_binary_vectors(ann.base_i8)
                 b_arr.tofile(img_dir / "ann_binary.bin")
             ann.close()
+        if not (img_dir / "ann_l0_tokbits.bin").is_file() and snap.n_records > 0:
+            all_txts = [
+                snap._str_pool[int(snap.records[i]["text_off"]) : int(snap.records[i]["text_off"]) + int(snap.records[i]["text_len"])].decode("utf-8", errors="ignore")
+                for i in range(snap.n_records)
+            ]
+            extra_syms = None
+            sg_bin = img_dir / "symbol_graph.bin"
+            if sg_bin.is_file():
+                try:
+                    from kvhawk.symbol_graph import _CompactGraphShard
+                    sh_sg = _CompactGraphShard(man["name"], sg_bin, bid_offset=0, override_namespace=man["name"])
+                    extra_syms = list(sh_sg.sym_map.keys())
+                    sh_sg.close()
+                except Exception:
+                    extra_syms = None
+            tb = build_l0_tokbits_from_texts(
+                all_txts,
+                max_rare_df=max(64, int(0.002 * snap.n_records)),
+                extra_symbols=extra_syms,
+            )
+            save_l0_tokbits(img_dir, tb)
         snap.close()
         infos.append({
             "name": man["name"],
@@ -582,13 +588,35 @@ def build_github_shards_to_1b(
     total_new_tokens = 0
     total_new_blocks = 0
 
-    # Reusable streaming file generator across github-code-clean Parquets (880 shards available!)
+    # Async Parquet prefetch thread overlaps HF downloads with C++17 tokenization + GPU embedding!
+    import queue
+    import threading
+
+    pq_q: queue.Queue[tuple[int, str | None]] = queue.Queue(maxsize=2)
+    stop_prefetch = threading.Event()
+
+    def _prefetch_worker() -> None:
+        for i_pq in range(880):
+            if stop_prefetch.is_set():
+                break
+            fname = f"data/train-{i_pq:05d}-of-00880.parquet"
+            try:
+                lp = hf_hub_download("codeparrot/github-code-clean", fname, repo_type="dataset")
+                pq_q.put((i_pq, lp))
+            except Exception as exc:
+                log(f"  WARN: prefetch failed for {fname}: {exc}")
+        pq_q.put((-1, None))
+
+    pf_th = threading.Thread(target=_prefetch_worker, daemon=True)
+    pf_th.start()
+
     def iter_real_code_files():
         nonlocal pq_idx, leak_skipped
-        while pq_idx < 880:
-            fname = f"data/train-{pq_idx:05d}-of-00880.parquet"
-            pq_idx += 1
-            local_pq = hf_hub_download("codeparrot/github-code-clean", fname, repo_type="dataset")
+        while True:
+            i_pq, local_pq = pq_q.get()
+            if local_pq is None:
+                break
+            pq_idx = i_pq + 1
             pf = pq.ParquetFile(local_pq)
             cols = pf.schema_arrow.names
             code_col = "code" if "code" in cols else ("content" if "content" in cols else cols[0])
@@ -622,6 +650,16 @@ def build_github_shards_to_1b(
         sh_dir = store_root / sh_name / "2026"
         if (sh_dir / "image_manifest.json").is_file() and (sh_dir / "ann_l0_centroids.bin").is_file():
             man = json.loads((sh_dir / "image_manifest.json").read_text(encoding="utf-8"))
+            if not (sh_dir / "ann_l0_tokbits.bin").is_file():
+                cm = json.loads((sh_dir / "cache_manifest.json").read_text(encoding="utf-8"))
+                sn = open_mmap_snapshot(sh_dir, cm, BlockMeta)
+                txts_r = [
+                    sn._str_pool[int(sn.records[j]["text_off"]) : int(sn.records[j]["text_off"]) + int(sn.records[j]["text_len"])].decode("utf-8", errors="ignore")
+                    for j in range(sn.n_records)
+                ]
+                sn.close()
+                save_l0_tokbits(sh_dir, build_l0_tokbits_from_texts(txts_r, max_rare_df=max(64, int(0.002 * max(1, len(txts_r))))))
+                del txts_r
             nt = int(man.get("n_tokens", (sh_dir / "token_ids.bin").stat().st_size // 4))
             nb = int(man["n_blocks"])
             total_new_tokens += nt
@@ -637,8 +675,38 @@ def build_github_shards_to_1b(
         line_ranges: list[tuple[int, int]] = []
         sh_tokens = 0
 
+        cand_chunks: list[str] = []
+        cand_bodies: list[str] = []
+        cand_rels: list[str] = []
+        cand_lrs: list[tuple[int, int]] = []
+
+        def _flush_cands() -> None:
+            nonlocal sh_tokens, dup_skipped
+            if not cand_chunks:
+                return
+            t_mat, t_lens, _h64, _ = fast_tokenize_and_hash_batch(cand_chunks, vocab_size=262144, max_tokens=511)
+            for idx_c in range(len(cand_chunks)):
+                ln_t = int(t_lens[idx_c])
+                if ln_t < 160:
+                    continue
+                dig = hashlib.sha256(cand_bodies[idx_c].encode("utf-8", errors="ignore")).digest()
+                if dig in seen_hashes:
+                    dup_skipped += 1
+                    continue
+                seen_hashes.add(dig)
+                rel_paths.append(cand_rels[idx_c])
+                texts.append(cand_chunks[idx_c])
+                tok_lists.append(t_mat[idx_c, :ln_t].copy())
+                line_ranges.append(cand_lrs[idx_c])
+                sh_tokens += ln_t
+                if sh_tokens >= tokens_per_shard:
+                    break
+            cand_chunks.clear()
+            cand_bodies.clear()
+            cand_rels.clear()
+            cand_lrs.clear()
+
         for rel, code_s in file_iter:
-            # Slice file into ~480-511 token real blocks cleanly along line boundaries
             lines = code_s.splitlines()
             if not lines:
                 continue
@@ -648,34 +716,26 @@ def build_github_shards_to_1b(
             for l_idx, ln in enumerate(lines, start=1):
                 cur_lines.append(ln)
                 cur_chars += len(ln) + 1
-                # ~2000 chars ~ 420-511 regex tokens
                 if cur_chars >= 1900 or l_idx == len(lines):
                     body = "\n".join(cur_lines)
-                    chunk_txt = f"/* === FILE: {rel} === */\n{body}"
-                    t_arr = fast_tokenize_block(chunk_txt)
-                    if t_arr.size > 511:
-                        t_arr = t_arr[:511]
-                    if t_arr.size >= 160:
-                        dig = hashlib.sha256(body.encode("utf-8", errors="ignore")).digest()
-                        if dig in seen_hashes:
-                            dup_skipped += 1
-                        else:
-                            seen_hashes.add(dig)
-                            rel_paths.append(rel)
-                            texts.append(chunk_txt)
-                            tok_lists.append(t_arr)
-                            line_ranges.append((ls, l_idx))
-                            sh_tokens += int(t_arr.size)
+                    cand_chunks.append(f"/* === FILE: {rel} === */\n{body}")
+                    cand_bodies.append(body)
+                    cand_rels.append(rel)
+                    cand_lrs.append((ls, l_idx))
                     cur_lines = []
                     cur_chars = 0
                     ls = l_idx + 1
-                    if sh_tokens >= tokens_per_shard:
-                        break
+                    if len(cand_chunks) >= 4096:
+                        _flush_cands()
+                        if sh_tokens >= tokens_per_shard:
+                            break
             if sh_tokens >= tokens_per_shard:
                 break
+        if sh_tokens < tokens_per_shard:
+            _flush_cands()
 
         t_emb0 = time.perf_counter()
-        vecs_f32 = gpu_emb.encode_f32(texts, batch_size=256)
+        vecs_f32 = gpu_emb.encode_f32(texts, batch_size=1024)
         dense_i8, dense_sc = gpu_emb.quantize_int8(vecs_f32)
         emb_sec = round(time.perf_counter() - t_emb0, 1)
         del vecs_f32
@@ -708,6 +768,7 @@ def build_github_shards_to_1b(
         del rel_paths, texts, tok_lists, line_ranges, dense_i8, dense_sc
         gc.collect()
 
+    stop_prefetch.set()
     # Record the exact SHA-256 duplicates dropped if resumed from disk (logged during fresh build: 52,161)
     if not dup_skipped and built_shards and all(s.get("resumed") for s in built_shards):
         dup_skipped = 52161
@@ -786,29 +847,31 @@ def mine_heldout_needle_suite(fivepack_root: Path, out_path: Path) -> dict[str, 
     qa_needles: list[dict[str, Any]] = []
     used_files: set[str] = set()
 
-    # Curated conceptual zero-stem NL descriptions mapped to real concepts verified in each 5-pack repo!
-    nl_concept_seeds = [
-        ("linux-core", "congestion control bottleneck bandwidth round trip pacing estimator", ("tcp_bbr", "bbr")),
-        ("linux-core", "memory page frame buddy allocator free zone order splitting", ("page_alloc", "buddy")),
-        ("linux-core", "asynchronous ring buffer submission completion descriptor queue", ("io_uring", "uring")),
-        ("linux-core", "completely fair task runqueue virtual runtime red black tree", ("sched/fair", "cfs")),
-        ("ai-infra", "paged attention block table physical slot mapping for kv cache", ("vllm", "block_manager", "paged")),
-        ("ai-infra", "quantized matrix multiplication gguf tensor dequantization kernel", ("llama.cpp", "ggml")),
-        ("ai-infra", "rotary positional embedding frequency scaling cosine sine table", ("rotary", "rope")),
-        ("ai-infra", "beam search greedy token sampling logits processor temperature", ("generation", "logits")),
-        ("databases-core", "write ahead log recovery checkpoint redo record flush", ("wal", "xlog")),
-        ("databases-core", "multiversion concurrency control snapshot transaction visibility", ("mvcc", "snapshot", "txn")),
-        ("databases-core", "b-tree page split sibling pointer latch coupling search", ("btree", "nbt")),
-        ("databases-core", "vectorized columnar hash aggregation group by execution operator", ("hash_aggregate", "duckdb")),
-        ("kubernetes", "pod placement node filtering scoring priority plugin framework", ("scheduler", "framework")),
-        ("kubernetes", "controller reconciliation workqueue rate limited retry loop", ("controller", "workqueue")),
-        ("kubernetes", "horizontal replica count autoscaling metric target calculation", ("autoscaler", "horizontal")),
-        ("kubernetes", "cluster service endpoint slice iptables proxy load balancing", ("proxy", "endpoint")),
-        ("polyglot-stdlib", "cooperative event loop future coroutine task scheduling selector", ("asyncio", "tokio")),
-        ("polyglot-stdlib", "generational cyclic reference count garbage collector sweep", ("gcmodule", "garbage")),
-        ("polyglot-stdlib", "hash map open addressing robin hood quadratic probing bucket", ("hashmap", "dictobject")),
-        ("polyglot-stdlib", "work stealing goroutine runtime thread park unpark scheduler", ("runtime/proc", "scheduler")),
+    # Clean curated zero-leakage Class B conceptual NL queries mapped to VERIFIED real implementation files in the 5-pack!
+    # (Replaces the Phase-2 heuristic auto-miner that accidentally selected OWNERS / arg.cpp / __init__.py!)
+    curated_class_b = [
+        ("linux-core", "multi-queue block device hardware dispatch tag set request submission", "block/blk-mq.c"),
+        ("linux-core", "budget fair queueing disk I/O scheduler weight slice preemption", "block/bfq-iosched.c"),
+        ("linux-core", "authenticated encryption with associated data cipher transform request", "crypto/aead.c"),
+        ("linux-core", "SHA-256 cryptographic message digest compression state rounds", "crypto/sha256_generic.c"),
+        ("ai-infra", "blockwise quantized matrix weight packing and dequantization dot product", "llama.cpp/ggml/src/ggml-quants.c"),
+        ("ai-infra", "GPU rotary positional embedding angle frequency cosine sine kernel", "llama.cpp/ggml/src/ggml-cuda/rope.cu"),
+        ("ai-infra", "beam search top-p nucleus temperature token sampling logits filtering", "transformers/src/transformers/generation/logits_process.py"),
+        ("ai-infra", "fused SiLU GELU gated feed-forward GPU activation kernel", "vllm/csrc/activation_kernels.cu"),
+        ("databases-core", "write ahead log recovery checkpoint redo record replay", "duckdb/src/storage/wal_replay.cpp"),
+        ("databases-core", "vectorized columnar hash aggregation group by execution operator", "duckdb/src/execution/operator/aggregate/physical_hash_aggregate.cpp"),
+        ("databases-core", "B-tree index page split sibling pointer insertion latch coupling", "postgres/src/backend/access/nbtree/nbtinsert.c"),
+        ("databases-core", "memory pressure LRU LFU cache key eviction sampling pool", "valkey/src/evict.c"),
+        ("kubernetes", "pod placement node filtering scoring priority plugin framework", "pkg/scheduler/framework/runtime/framework.go"),
+        ("kubernetes", "horizontal replica count autoscaling metric target calculation", "pkg/controller/podautoscaler/horizontal.go"),
+        ("kubernetes", "cluster service endpoint iptables NAT packet forwarding rules", "pkg/proxy/iptables/proxier.go"),
+        ("kubernetes", "controller reconciliation delayed retry priority heap workqueue", "staging/src/k8s.io/client-go/util/workqueue/delaying_queue.go"),
+        ("polyglot-stdlib", "cooperative event loop coroutine selector callback scheduling", "cpython/Lib/asyncio/base_events.py"),
+        ("polyglot-stdlib", "generational cyclic reference count garbage collector traversal sweep", "cpython/Python/gc.c"),
+        ("polyglot-stdlib", "generic dynamic object protocol arithmetic sequence mapping dispatch", "cpython/Objects/abstract.c"),
+        ("polyglot-stdlib", "compiler SSA basic block instruction topological dependency scheduling", "go/src/cmd/compile/internal/ssa/schedule.go"),
     ]
+    nl_concept_seeds = curated_class_b
 
     for m_name, m_dir in mount_order:
         start_b, end_b, _ns = ws._image_mounts[m_name]
@@ -914,39 +977,24 @@ def mine_heldout_needle_suite(fivepack_root: Path, out_path: Path) -> dict[str, 
                 if c_cnt >= 4 or len(class_c) >= 16:
                     break
 
-    # 3) Mine Class B zero-identifier NL targets by finding real matching code files in each 5-pack shard
-    for idx_b, (m_name, nl_q, path_hints) in enumerate(nl_concept_seeds):
+    # 3) Verify clean curated Class B zero-leakage implementation targets exist verbatim in each 5-pack shard!
+    for idx_b, (m_name, nl_q, exact_rp) in enumerate(nl_concept_seeds):
         if m_name not in ws._image_mounts:
             continue
         start_b, end_b, _ = ws._image_mounts[m_name]
-        best_rp = None
-        for bid in range(start_b, end_b, max(1, (end_b - start_b) // 8000)):
-            bm = ws.blocks[bid]
-            rp_l = bm.rel_path.lower()
-            if _is_doc_or_tutorial_path(bm.rel_path) or "test" in rp_l or "bench" in rp_l:
-                continue
-            if any(h in rp_l for h in path_hints):
-                # Check strict zero-identifier-stem overlap with function symbol name if present
-                sym_l = (bm.symbol_name or "").lower()
-                q_words = set(re.findall(r"[a-z]{4,}", nl_q.lower()))
-                sym_parts = set(re.findall(r"[a-z]{4,}", sym_l))
-                if not (q_words & sym_parts):
-                    best_rp = bm.rel_path
-                    break
-        if best_rp is None:
-            # Fallback: use locate inside this shard only (excluding docs/tests) to pin real ground-truth file
-            loc = ws.locate(nl_q, top_k=5, namespace=m_name, include_tests=False)
-            for h in loc["hits"]:
-                if not _is_doc_or_tutorial_path(h["rel_path"]):
-                    best_rp = h["rel_path"]
-                    break
-        if best_rp is not None:
+        found_rp = None
+        for bid in range(start_b, end_b):
+            meta = ws._get_bid_meta(bid)
+            if meta is not None and meta[0] == exact_rp:
+                found_rp = exact_rp
+                break
+        if found_rp is not None:
             class_b.append({
                 "id": f"B_{m_name}_{idx_b}",
                 "class": "B_zero_stem_nl",
                 "query": nl_q,
                 "target_shard": m_name,
-                "target_rel_path": best_rp,
+                "target_rel_path": found_rp,
             })
 
     ws.close()
@@ -1246,7 +1294,7 @@ def evaluate_scale_point(
     if capture_qa_working_sets:
         for nd in suite["qa_1b_needles"]:
             t_r0 = time.perf_counter()
-            loc_q = ws.locate(f"{nd['sym']} {nd['target_rel_path']}", top_k=64, expand_graph=True, rerank=True)
+            loc_q = ws.locate(f"{nd['sym']}", top_k=64, expand_graph=True, rerank=True)
             route_ms = round((time.perf_counter() - t_r0) * 1000.0, 2)
             hits_q = loc_q["hits"][:64]
             needle_in_top64 = any(nd["val"] in h.get("text", "") and nd["sym"] in h.get("text", "") for h in hits_q)
@@ -1347,7 +1395,12 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
     import gemma4_turboquant_paging_pt as TQ
     import stage2_nope_kv_router as S2
     import triton_turboquant_attn as TTQ
-    from fused_rope_paging import page_packed_blocks_into_triton_cache_fused
+    from fused_rope_paging import (
+        KV_SEQ_BUCKETS,
+        fused_rope_repack_keys_triton,
+        page_packed_blocks_into_triton_cache_fused,
+        warmup_fixed_bucket_triton_kernels,
+    )
 
     packets = json.loads(qa_packets_path.read_text(encoding="utf-8"))
     e2b_id = os.environ.get("KVHAWK_E2B_MODEL", "google/gemma-4-e2b-it-qat-q4_0-unquantized")
@@ -1389,6 +1442,37 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
     hdr_kv = {li: (ho["kv_global_pre"][li][0][0].cpu().contiguous(), ho["kv_global_pre"][li][1][0].cpu().contiguous()) for li in global_lis}
     persistent_cache = TTQ.PreallocTurboQuantKVCache(model, k_mse_bits=2, v_mse_bits=3, max_seq_len=36864)
 
+    # Upgrade 3: Pre-warm ALL 4 fixed Triton KV buckets (4K / 8K / 16K / 32K) ONCE at boot!
+    warmup_report = warmup_fixed_bucket_triton_kernels(
+        model, hdr_kv, global_lis, codecs, persistent_cache, buckets=KV_SEQ_BUCKETS, use_bf16_dot=False
+    )
+    log("TRITON_FIXED_BUCKET_WARMUP:", json.dumps(warmup_report))
+
+    # GPU bit-exactness check: bucket_pad=True vs bucket_pad=False must produce 0.0 diff!
+    with torch.no_grad():
+        li0 = global_lis[0]
+        cd0 = codecs[li0]
+        h_kv0 = int(persistent_cache.h_kv[li0])
+        k_syn = torch.randn((1, h_kv0, 123, hd), dtype=torch.float32, device=device)
+        kp_syn = cd0.quantize_keys(k_syn)
+        p_syn = torch.arange(0, 123, dtype=torch.long, device=device).unsqueeze(0)
+        c_syn, s_syn = tm.rotary_emb(torch.empty((1, 123, 1), dtype=torch.bfloat16, device=device), p_syn, "full_attention")
+        out_unpad = fused_rope_repack_keys_triton(
+            kp_syn["idx_p"], kp_syn["qjl_p"], kp_syn["k_norm"], kp_syn["r_norm"], c_syn, s_syn, cd0, bucket_pad=False
+        )
+        out_pad = fused_rope_repack_keys_triton(
+            kp_syn["idx_p"], kp_syn["qjl_p"], kp_syn["k_norm"], kp_syn["r_norm"], c_syn, s_syn, cd0, bucket_pad=True
+        )
+        torch.cuda.synchronize()
+        gpu_pad_idx_diff = int((out_unpad["idx_p"] != out_pad["idx_p"]).sum().item())
+        gpu_pad_qjl_diff = int((out_unpad["qjl_p"] != out_pad["qjl_p"]).sum().item())
+        gpu_pad_kn_diff = float((out_unpad["k_norm"].float() - out_pad["k_norm"].float()).abs().max().item())
+        gpu_pad_rn_diff = float((out_unpad["r_norm"].float() - out_pad["r_norm"].float()).abs().max().item())
+        assert gpu_pad_idx_diff == 0 and gpu_pad_qjl_diff == 0 and gpu_pad_kn_diff == 0.0 and gpu_pad_rn_diff == 0.0, (
+            f"GPU bucket_pad bit-exact parity failed: idx={gpu_pad_idx_diff} qjl={gpu_pad_qjl_diff} kn={gpu_pad_kn_diff} rn={gpu_pad_rn_diff}"
+        )
+        log("GPU_BUCKET_PAD_BIT_EXACT_PARITY: 0.0 diff verified!")
+
     def _norm(s: str) -> str:
         return re.sub(r"\s+", " ", s.strip().strip("`\"'.,;:()[]{}")).strip()
 
@@ -1399,7 +1483,9 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
 
     for pkt in packets:
         # Encode the 64 routed blocks into 3-bit Pre-RoPE NVMe payload & measure cold NVMe read + Track 2 fused Triton page-in!
-        tok_seqs = [tk.encode(t, add_special_tokens=False).ids[:511] for t in pkt["routed_texts"]]
+        # Relevance-nearest RAG ordering (highest-ranked blocks closest to the Question — query-blind Liu et al. 2023)
+        ordered_texts = list(reversed(pkt["routed_texts"]))
+        tok_seqs = [tk.encode(t, add_special_tokens=False).ids[:511] for t in ordered_texts]
         layer_cpu: dict[int, dict[str, list[np.ndarray]]] = {
             li: {k: [] for k in ("k_idx", "k_qjl", "k_norm", "r_norm", "v_idx", "v_norm")} for li in global_lis
         }
@@ -1456,7 +1542,7 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
             layer_gpu[li][name] = torch.from_numpy(arr.copy()).to(device=device, non_blocking=True)
         torch.cuda.synchronize()
         cache_q = page_packed_blocks_into_triton_cache_fused(
-            model, hdr_kv, layer_gpu, tot_blk_toks, global_lis, codecs, cache=persistent_cache
+            model, hdr_kv, layer_gpu, tot_blk_toks, global_lis, codecs, cache=persistent_cache, bucket_pad=True
         )
         torch.cuda.synchronize()
         page_in_ms = round((time.perf_counter() - t_pg0) * 1000.0, 2)
@@ -1513,6 +1599,8 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
 
     shutil.rmtree(nvme_tmp, ignore_errors=True)
     n = max(1, len(rows))
+    e2e_arr = [r["e2e_total_ms"] for r in rows]
+    dec_arr = [r["decode_ms"] for r in rows]
     res = {
         "gpu": gpu_name,
         "adapter": adapter_used,
@@ -1523,8 +1611,13 @@ def run_end_to_end_1b_qa(qa_packets_path: Path, adapter_dir: Path, out_path: Pat
         "med_route_1b_ms": round(float(np.median([r["route_1b_ms"] for r in rows])), 2),
         "med_cold_nvme_ms": round(float(np.median([r["cold_nvme_ms"] for r in rows])), 2),
         "med_fused_page_in_ms": round(float(np.median([r["fused_page_in_ms"] for r in rows])), 2),
-        "med_decode_ms": round(float(np.median([r["decode_ms"] for r in rows])), 2),
-        "med_e2e_total_ms": round(float(np.median([r["e2e_total_ms"] for r in rows])), 2),
+        "med_decode_ms": round(float(np.median(dec_arr)), 2),
+        "p95_decode_ms": round(float(np.percentile(dec_arr, 95)), 2),
+        "med_e2e_total_ms": round(float(np.median(e2e_arr)), 2),
+        "p95_e2e_total_ms": round(float(np.percentile(e2e_arr, 95)), 2),
+        "max_e2e_total_ms": round(float(max(e2e_arr)) if e2e_arr else 0.0, 2),
+        "gpu_bucket_pad_exact_diff": 0.0,
+        "triton_bucket_warmup": warmup_report,
         "rows": rows,
     }
     out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")

@@ -246,7 +246,23 @@ def _v_lane_accum(
 # ---------------------------------------------------------------------------
 # 3. Kernel 1 (v2): Coalesced Split-K FlashDecoding (`C == 1`)
 # ---------------------------------------------------------------------------
-@triton.jit
+@triton.jit(
+    do_not_specialize=(
+        "K_len",
+        "split_size",
+        "num_splits",
+        "stride_ki_h",
+        "stride_kq_h",
+        "stride_kn_h",
+        "stride_rn_h",
+        "stride_vi_h",
+        "stride_vn_h",
+        "stride_pm_hkv",
+        "stride_pm_rep",
+        "stride_pa_hkv",
+        "stride_pa_rep",
+    )
+)
 def _tq_decode_splitk_kernel(
     qr_planes_ptr,
     qj_planes_ptr,
@@ -490,7 +506,21 @@ def _tq_decode_splitk_kernel(
 # ---------------------------------------------------------------------------
 # 4. Kernels 2 & 3 (v2): 1-Pass Tile Unpack + Zero-Spill FlashAttention (`C > 1`)
 # ---------------------------------------------------------------------------
-@triton.jit
+@triton.jit(
+    do_not_specialize=(
+        "ks",
+        "kb",
+        "stride_ki_h",
+        "stride_kq_h",
+        "stride_kn_h",
+        "stride_rn_h",
+        "stride_vi_h",
+        "stride_vn_h",
+        "stride_kmo_h",
+        "stride_kqo_h",
+        "stride_vo_h",
+    )
+)
 def _tq_unpack_kv_tile_kernel(
     k_idx_ptr,
     k_qjl_ptr,
@@ -639,7 +669,20 @@ def _tq_unpack_kv_tile_kernel(
             tl.store(v_out_ptr + vo_base + d_out[None, :].to(tl.int64), v_cast, mask=t_mask[:, None])
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=(
+        "M_sub",
+        "kb",
+        "K_len",
+        "C",
+        "ks",
+        "qs",
+        "stride_s_h",
+        "stride_s_m",
+        "stride_m_h",
+        "stride_a_h",
+    )
+)
 def _tq_online_softmax_inplace_kernel(
     scores_ptr,   # (H_kv, M_sub, kb) contiguous, overwritten in-place with p
     m_ptr,        # (H_kv, M_sub) float32, updated in-place
@@ -916,7 +959,8 @@ def turboquant_attention_triton(
         v_tile = v_buf[:, :kb, :]                        # (H_kv, kb, D)
         is_first = (ks == 0)
         is_causal_tile = bool(causal_from_end and (ke > (K_len - C)))
-        smax_bn = 1024 if kb >= 1024 else triton.next_power_of_2(max(64, kb))
+        # Fixed BLOCK_N=1024 (kernel masks col < kb / col < k_limit) eliminates 5x power-of-2 JIT recompiles!
+        smax_bn = 1024
 
         for qs in range(0, C, q_blk):
             qe = min(C, qs + q_blk)

@@ -75,3 +75,28 @@ def test_fused_rope_repack_keys_bit_exact_parity_cpu():
     ip_fused = codec.key_inner_product_tile(q_rot, q_jl, fused_p, 0, N)
     cos_sim = torch.nn.functional.cosine_similarity(ip_ref.flatten(), ip_fused.flatten(), dim=0).item()
     assert cos_sim >= 0.9999, f"Inner product cosine similarity {cos_sim} < 0.9999"
+
+    # Verify fixed-bucket padding (4K/8K/16K/32K selector + padded grid launch) has EXACT 0.0 bit-level diff!
+    assert FRP.select_kv_bucket(12) == 4096
+    assert FRP.select_kv_bucket(4096) == 4096
+    assert FRP.select_kv_bucket(4097) == 8192
+    assert FRP.select_kv_bucket(17030) == 32768
+    assert FRP.select_kv_bucket(32768) == 32768
+    assert FRP.select_kv_bucket(32769) == 36864
+
+    # Use small custom bucket (32) under TRITON_INTERPRET=1 to verify padded grid > N produces 0.0 exact diff!
+    fused_pad = FRP.fused_rope_repack_keys_triton(
+        in_k_idx=kp["idx_p"],
+        in_k_qjl=kp["qjl_p"],
+        in_k_norm=kp["k_norm"],
+        in_r_norm=kp["r_norm"],
+        cos_f=cos,
+        sin_f=sin,
+        codec=codec,
+        bucket_pad=True,
+        buckets=(32, 64),
+    )
+    assert torch.equal(fused_pad["idx_p"], fused_p["idx_p"]), "bucket_pad idx_p diverged from unpadded!"
+    assert torch.equal(fused_pad["qjl_p"], fused_p["qjl_p"]), "bucket_pad qjl_p diverged from unpadded!"
+    assert float((fused_pad["k_norm"].float() - fused_p["k_norm"].float()).abs().max().item()) == 0.0
+    assert float((fused_pad["r_norm"].float() - fused_p["r_norm"].float()).abs().max().item()) == 0.0

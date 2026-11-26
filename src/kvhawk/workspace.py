@@ -22,9 +22,13 @@ import numpy as np
 from .ann_index import (
     IvfInt8Index,
     Level0CentroidRouter,
+    build_l0_tokbits_from_texts,
     extract_cartridge_l0_centroids,
     load_l0_centroids,
+    load_l0_tokbits,
+    save_l0_tokbits,
 )
+from .native_ingest import extract_exact_symbol_hash_ids
 from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast, format_chunk_header
 from .firewall import IgnoreFirewall, InlineSecretScanner
 from .git_layers import GitLayerManager, git_diff_since, git_head_sha, git_worktree_status, is_git_repo
@@ -987,10 +991,14 @@ class _CpuDenseIndex:
         m_max_t = int(max_tokens) if max_tokens is not None else int(self.embedder.max_tokens)
         ns_str = str(namespace or "default")
 
-        # Register lightweight Level-0 routing centroids (K_sub <= 32, <48 KB/cartridge!)
+        # Register lightweight Level-0 routing centroids (K_sub <= 32, <48 KB/cartridge!) + optional 32 KB token bitset
         l0_c: np.ndarray | None = None
+        l0_tb: np.ndarray | None = None
         if img_dir is not None:
             l0_c = load_l0_centroids(img_dir)
+            tb_loaded = load_l0_tokbits(img_dir)
+            if tb_loaded is not None:
+                l0_tb = tb_loaded[0]
         if l0_c is None and ann is not None and ann.centroids.shape[0] > 0:
             l0_c = extract_cartridge_l0_centroids(ann.centroids, k_sub=32, seed=42)
         elif l0_c is None and n_rows > 0:
@@ -998,7 +1006,7 @@ class _CpuDenseIndex:
             samp = IvfInt8Index._dequant_normalize(dense_i8[:sample_n], dense_sc[:sample_n])
             l0_c = extract_cartridge_l0_centroids(samp, k_sub=min(16, sample_n), seed=42)
         if l0_c is not None and l0_c.shape[0] > 0:
-            self._l0_router.register_shard(name, l0_c, namespace=ns_str)
+            self._l0_router.register_shard(name, l0_c, namespace=ns_str, tokbits=l0_tb)
 
         self._mounts[name] = {
             "start_bid": int(start_bid),
@@ -1058,17 +1066,55 @@ class _CpuDenseIndex:
                 entry["sc"] = np.memmap(dsc_p, dtype=np.float16, mode="r", shape=(n_rows,))
         return entry
 
+    def route_shards_with_meta(
+        self,
+        query: str,
+        top_m: int = 8,
+        namespaces: set[str] | None = None,
+        *,
+        query_vec: np.ndarray | None = None,
+        query_tok_ids: Iterable[int] | None = None,
+    ) -> tuple[list[tuple[str, float]], list[str], np.ndarray | None]:
+        """Route `query` to top-M cartridges using fused Level-0 centroids + exact-symbol bitset (<0.2 ms)."""
+        if len(self._l0_router) == 0:
+            return [], [], query_vec
+        if query_vec is None:
+            q = np.asarray(self.embedder.encode_texts([query], is_query=True)[0], dtype=np.float32).reshape(-1)
+        else:
+            q = np.asarray(query_vec, dtype=np.float32).reshape(-1)
+        q_tids = query_tok_ids
+        if q_tids is None:
+            q_tids = extract_exact_symbol_hash_ids(
+                query,
+                n_buckets=self._l0_router.n_tok_buckets,
+                fallback_long_ident=False,
+            )
+        pairs, pinned = self._l0_router.route_with_meta(
+            q,
+            top_m=top_m,
+            namespaces=namespaces,
+            query_tok_ids=q_tids,
+        )
+        return pairs, pinned, q
+
     def route_shards(
         self,
         query: str,
         top_m: int = 8,
         namespaces: set[str] | None = None,
+        *,
+        query_vec: np.ndarray | None = None,
+        query_tok_ids: Iterable[int] | None = None,
     ) -> list[tuple[str, float]]:
-        """Route `query` to top-M mounted cartridges using Level-0 summary centroids (<0.2 ms)."""
-        if len(self._l0_router) == 0:
-            return []
-        q = np.asarray(self.embedder.encode_texts([query], is_query=True)[0], dtype=np.float32).reshape(-1)
-        return self._l0_router.route(q, top_m=top_m, namespaces=namespaces)
+        """Route `query` to top-M mounted cartridges using fused Level-0 centroids + exact-symbol bitset (<0.2 ms)."""
+        pairs, _pinned, _q = self.route_shards_with_meta(
+            query,
+            top_m=top_m,
+            namespaces=namespaces,
+            query_vec=query_vec,
+            query_tok_ids=query_tok_ids,
+        )
+        return pairs
 
     def _get_embedder_for_spec(self, model_id: str, max_tokens: int) -> OnnxInt8Embedder:
         if model_id == self.embedder.model_id and int(max_tokens) == int(self.embedder.max_tokens):
@@ -1148,6 +1194,7 @@ class _CpuDenseIndex:
         mount_names: set[str] | None = None,
         on_shard_access: Any = None,
         use_binary: bool = False,
+        query_vec: np.ndarray | None = None,
     ) -> list[tuple[float, int]]:
         if len(self._ivf) == 0 and not self._mounts:
             return []
@@ -1155,6 +1202,10 @@ class _CpuDenseIndex:
             return []
         k = max(1, int(top_k))
         qv_cache: dict[tuple[str, int], np.ndarray] = {}
+        if query_vec is not None:
+            qv_cache[(self.embedder.model_id, int(self.embedder.max_tokens))] = np.asarray(
+                query_vec, dtype=np.float32
+            ).reshape(-1)
 
         def _query_vec_for(model_id: str, max_tok: int) -> np.ndarray:
             key = (model_id, int(max_tok))
@@ -1951,6 +2002,13 @@ class KVHawkWorkspace:
             with CacheFileLock(target, exclusive=True):
                 save_mmap_snapshot(target, base_blocks, dense_i8, dense_sc, self._lex_tlb, self._file_stats, man_meta)
                 self._sym_graph.save(target)
+                if base_blocks:
+                    tb = build_l0_tokbits_from_texts(
+                        [b.text for b in base_blocks],
+                        max_rare_df=max(64, int(0.002 * len(base_blocks))),
+                        extra_symbols=self._sym_graph.symbol_to_bids.keys(),
+                    )
+                    save_l0_tokbits(target, tb)
                 if self._cpu_dense is not None:
                     self._cpu_dense.save_mmap(target)
                 else:
@@ -2356,11 +2414,20 @@ class KVHawkWorkspace:
         if N == 0:
             self._overlay.tombstone([0])
 
-    def _ensure_sym_graph_ready(self, need_in_edges: bool = False) -> None:
+    def _ensure_sym_graph_ready(
+        self,
+        need_in_edges: bool = False,
+        mount_names: set[str] | None = None,
+    ) -> None:
+        has_pending = (
+            any(m in self._sym_graph._pending_mounts for m in mount_names)
+            if mount_names is not None
+            else bool(self._sym_graph._pending_mounts)
+        )
         if (
             self._sym_graph._lazy_bin_path is not None
             or self._sym_graph._lazy_json_path is not None
-            or bool(self._sym_graph._pending_mounts)
+            or has_pending
             or (
                 need_in_edges
                 and not self._sym_graph._in_edges_hydrated_from_snap
@@ -2368,7 +2435,7 @@ class KVHawkWorkspace:
             )
         ):
             with self._sym_init_lock:
-                self._sym_graph._ensure_loaded()
+                self._sym_graph._ensure_loaded(mount_names=mount_names)
                 if need_in_edges:
                     self._sym_graph._ensure_in_edges()
 
@@ -2412,10 +2479,11 @@ class KVHawkWorkspace:
         *,
         score_map: dict[int, float] | None = None,
         is_nl_query: bool = False,
+        mount_names: set[str] | None = None,
     ) -> tuple[list[tuple[float, int]], list[str]]:
         if not expand_graph or not seed_scored:
             return seed_scored[:tk], []
-        self._ensure_sym_graph_ready(need_in_edges=True)
+        self._ensure_sym_graph_ready(need_in_edges=True, mount_names=mount_names)
         doc_exts = (".md", ".rst", ".txt")
         skip_graph_kinds = self._sym_graph._NON_CODE_AST_KINDS
 
@@ -2929,7 +2997,38 @@ class KVHawkWorkspace:
             )
             demote_tests = (include_tests is None) and (not _query_asks_for_tests(query))
             req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
-            self._ensure_sym_graph_ready(need_in_edges=expand_graph)
+
+            # Run Level-0 fused routing (Voronoi centroids + 32 KB exact-symbol bitsets) FIRST so
+            # cold LRU-evicted shards (`symbol_graph.bin`, `tlb_*`, `ann_*`) are NEVER thrashed!
+            routed_mounts: set[str] | None = None
+            l0_pinned_mounts: list[str] = []
+            q_vec_once: np.ndarray | None = None
+            if (
+                self._is_cpu_mode
+                and self._cpu_dense is not None
+                and len(self._image_mounts) > 0
+                and (
+                    self._level0_top_m is not None
+                    or len(self._image_mounts) > self._level0_shard_threshold
+                )
+                and len(self._cpu_dense._l0_router) > 0
+            ):
+                eff_m = int(self._level0_top_m) if self._level0_top_m is not None else min(16, max(4, self._level0_shard_threshold))
+                q_sym_ids = extract_exact_symbol_hash_ids(
+                    query,
+                    n_buckets=self._cpu_dense._l0_router.n_tok_buckets,
+                    fallback_long_ident=False,
+                )
+                l0_hits, l0_pinned_mounts, q_vec_once = self._cpu_dense.route_shards_with_meta(
+                    query,
+                    top_m=eff_m,
+                    namespaces=req_ns,
+                    query_tok_ids=q_sym_ids,
+                )
+                if l0_hits:
+                    routed_mounts = {s for s, _ in l0_hits}
+
+            self._ensure_sym_graph_ready(need_in_edges=expand_graph, mount_names=routed_mounts)
 
             # Pre-scoring candidate masking when filters are active so TLB & IVF ANN never starve on top-128!
             eff_allowed = allowed_bids
@@ -2945,6 +3044,7 @@ class KVHawkWorkspace:
                 top_k=min(16 if has_filters else 8, max(8, tk * 2)),
                 namespaces=req_ns,
                 line_start_fn=self.blocks.get_line_start,
+                mount_names=routed_mounts,
             )
             if has_filters and sym_raw:
                 sym_raw = [
@@ -2953,6 +3053,14 @@ class KVHawkWorkspace:
                 ]
             is_nl, wants_docs, lex_query, sym_matches = _classify_search_query(query, sym_raw)
             strong_sym_bids = {b for b, w in sym_matches if w >= 8.5}
+
+            # Always preserve the full L0 top-M shard set (avoid dropping centroid-routed shards when
+            # secondary path/filename tokens collide in a bitset); add any strong AST symbol owner shards.
+            if routed_mounts is not None and strong_sym_bids:
+                for b_s in strong_sym_bids:
+                    ent = self.blocks._find_mount_for_bid(int(b_s))
+                    if ent is not None:
+                        routed_mounts.add(ent.mount_name)
             nl_query_words = [
                 w for w in re.findall(r"[A-Za-z0-9_]+", query) if w.lower() not in _NL_STOPWORDS and len(w) >= 2
             ] if is_nl else []
@@ -2985,33 +3093,35 @@ class KVHawkWorkspace:
                     ):
                         candidates.append((float(b_sc), int(bi)))
 
-                routed_mounts: set[str] | None = None
-                if (
-                    self._cpu_dense is not None
-                    and len(self._image_mounts) > 0
-                    and (
-                        self._level0_top_m is not None
-                        or len(self._image_mounts) > self._level0_shard_threshold
-                    )
-                    and len(self._cpu_dense._l0_router) > 0
-                ):
-                    eff_m = int(self._level0_top_m) if self._level0_top_m is not None else min(16, max(4, self._level0_shard_threshold))
-                    l0_hits = self._cpu_dense.route_shards(query, top_m=eff_m, namespaces=req_ns)
-                    if l0_hits:
-                        routed_mounts = {s for s, _ in l0_hits}
-
                 if len(self._mount_tlbs) > 0:
                     mount_pool_k = stage_pool if (self.mode == "hybrid_cpu" or has_filters or demote_tests or is_nl) else tk
                     tlb_allowed = eff_allowed if (has_filters or req_ns is None) else None
-                    for m_bid, m_sc in self._mount_tlbs.score(
-                        q_ids,
-                        tombstones=self.tombstones,
-                        allowed_bids=tlb_allowed,
-                        namespaces=req_ns,
-                        top_k=mount_pool_k,
-                        mount_names=routed_mounts,
-                        on_shard_access=self._touch_mounted_shard,
-                    ):
+                    # For single exact identifier queries, probe the unsplit exact token ID first so
+                    # cross-shard IDF inflation on split sub-pieces (e.g. `cuda`, `cc`) never drowns exact hits!
+                    q_strip_tlb = query.strip()
+                    tlb_hits: list[tuple[int, float]] = []
+                    if not is_nl and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{5,63}", q_strip_tlb):
+                        exact_tid = (zlib.crc32(q_strip_tlb.encode("utf-8")) % 262130) + 10
+                        tlb_hits = self._mount_tlbs.score(
+                            [exact_tid],
+                            tombstones=self.tombstones,
+                            allowed_bids=tlb_allowed,
+                            namespaces=req_ns,
+                            top_k=mount_pool_k,
+                            mount_names=routed_mounts,
+                            on_shard_access=self._touch_mounted_shard,
+                        )
+                    if not tlb_hits:
+                        tlb_hits = self._mount_tlbs.score(
+                            q_ids,
+                            tombstones=self.tombstones,
+                            allowed_bids=tlb_allowed,
+                            namespaces=req_ns,
+                            top_k=mount_pool_k,
+                            mount_names=routed_mounts,
+                            on_shard_access=self._touch_mounted_shard,
+                        )
+                    for m_bid, m_sc in tlb_hits:
                         candidates.append((float(m_sc), int(m_bid)))
 
                 if self._lex_overlay:
@@ -3067,6 +3177,7 @@ class KVHawkWorkspace:
                             strict_allowed=has_filters,
                             mount_names=routed_mounts,
                             on_shard_access=self._touch_mounted_shard,
+                            query_vec=q_vec_once,
                         )
                     )
                     rrf_scores: dict[int, float] = {}
@@ -3130,6 +3241,22 @@ class KVHawkWorkspace:
                                     rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.038 + impl_bonus
                             else:
                                 rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.005
+                        # For literal identifier / macro queries not in AST symbol_graph (e.g. C #define constants),
+                        # rank concrete definition sites (`#define SYM`, `SYM =`) strictly above usages/sub-piece hits!
+                        q_strip = query.strip()
+                        if not strong_sym_bids and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{5,63}", q_strip):
+                            def_pat = re.compile(
+                                rf"(?:^|\n)[ \t]*(?:#[ \t]*define[ \t]+{re.escape(q_strip)}\b|{re.escape(q_strip)}[ \t]*=)"
+                            )
+                            top_lex_bids = [b_i for _, b_i in lex_pos[: min(512, len(lex_pos))]]
+                            for b_i in top_lex_bids:
+                                if b_i in self.tombstones:
+                                    continue
+                                txt_b = self.blocks[b_i].text if b_i in self.blocks else ""
+                                if q_strip in txt_b:
+                                    rrf_scores[b_i] = rrf_scores.get(b_i, 0.0) + (
+                                        0.085 if def_pat.search(txt_b) else 0.015
+                                    )
                     if demote_tests:
                         for bid in list(rrf_scores.keys()):
                             meta = _cached_meta(bid)
@@ -3264,6 +3391,7 @@ class KVHawkWorkspace:
                     top, dep_ptrs = self._merge_graph_expansion(
                         top_seeds, tk * 2, eff_allowed, expand_graph,
                         score_map=score_map_for_exp, is_nl_query=use_neural_nl,
+                        mount_names=routed_mounts,
                     )
                     top = [
                         (sc, bid) for sc, bid in top
@@ -3276,6 +3404,7 @@ class KVHawkWorkspace:
                     top, dep_ptrs = self._merge_graph_expansion(
                         top_seeds, tk, eff_allowed, expand_graph,
                         score_map=score_map_for_exp, is_nl_query=use_neural_nl,
+                        mount_names=routed_mounts,
                     )
                     if is_nl and self.mode == "hybrid_cpu":
                         top = self._apply_per_file_diversity_cap(top, is_nl=True, meta_cache=meta_cache)[:tk]
