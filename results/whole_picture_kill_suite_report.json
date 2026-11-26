@@ -317,7 +317,10 @@
     },
     "gate_c_real_fineweb_prose_transparent_columns": {
       "phase0_186m_matched_real_fineweb_prose_30": {
+        "hardware": "Colab TPU v5e-1 (CPU host query)",
         "actual_unique_tokens": 186096238,
+        "actual_unique_blocks": 471425,
+        "index_bytes_per_token": 1.3495,
         "n_probes": 30,
         "level0_recall_at_8": 1.0,
         "stage_a_q4_recall_at_96": 0.5,
@@ -326,23 +329,32 @@
         "q4_capture_of_fp32_oracle": "14/14",
         "q4_vs_fp32_target_mae": 0.00443,
         "tier15_recall_at_5": 0.1667,
+        "tier15_mrr_at_5": 0.0789,
         "query_p50_ms": 257.88,
         "kill_flags": [
           "STAGE_A_Q4_R96_BELOW_0.55 (0.5)"
         ]
       },
       "phase0_186m_cross_domain_c_stub_25": {
+        "hardware": "Colab TPU v5e-1 (CPU host query)",
         "n_probes": 25,
         "level0_recall_at_8": 1.0,
         "stage_a_q4_recall_at_96": 0.36,
         "stage_a_binary_only_recall_at_96": 0.12,
         "stage_a_fp32_exact_recall_at_96": 0.48,
         "q4_capture_of_fp32_oracle": "9/12",
-        "tier15_recall_at_5": 0.04
+        "q4_vs_fp32_target_mae": 0.00516,
+        "tier15_recall_at_5": 0.04,
+        "tier15_mrr_at_5": 0.04,
+        "query_p50_ms": 257.81,
+        "kill_flags": []
       },
       "stage1_502m_reference": {
+        "hardware": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
         "actual_unique_tokens": 502036272,
         "index_bytes_per_token": 1.1773,
+        "query_p50_ms_all_100_probes": 150.68,
+        "ann_q4_unit_mae_vs_fp32": 0.00384,
         "B_zero_stem_hand_authored_prose_25": {
           "n": 25,
           "l0_r8": 1.0,
@@ -359,7 +371,7 @@
           "sa_r96_binary_only": 0.04,
           "t15_r5": 0.12
         },
-        "honest_disclosure": "Stage 1 Gate C Class B (76.0% SA R@96 / 60.0% T1.5 R@5) used 25 hand-authored zero-stem prose needles and a random distractor_snippet_pool for T1.5 reranking. On 30 verbatim naturally occurring FineWeb-Edu textbook passages with real FineWeb-Edu distractors (186.1M real tokens, capped at 7.0 min to stay <= 15.0 CU), rotated Q4 captured 14/14 (100.0%) of exact FP32 brute-force oracle hits (50.0% Q4 vs 46.67% exact FP32, MAE=0.00443, +30.0 pts over 1-bit binary 20.0%), while T1.5 R@5 dropped to 16.67% because real FineWeb-Edu contains topical near-duplicates that share exact query words."
+        "honest_disclosure": "Stage 1 Gate C Class B (76.0% SA R@96 / 60.0% T1.5 R@5) used 25 hand-authored zero-stem prose needles and a random distractor_snippet_pool for T1.5 reranking (query_p50=150.68ms across all 100 probes on Blackwell G4; no 502M brute-force oracle was run). On 30 verbatim naturally occurring FineWeb-Edu textbook passages with real FineWeb-Edu distractors (186.1M real tokens, capped at 7.0 min to stay <= 15.0 CU), rotated Q4 captured 14/14 (100.0%) of harvested BF16-downcast brute-force oracle hits (50.0% Q4 vs 46.67% BF16-downcast oracle, MAE=0.00443, +30.0 pts over 1-bit binary 20.0%), while T1.5 R@5 dropped to 16.67% because real FineWeb-Edu contains topical near-duplicates that share exact query words."
       },
       "disclosures": {
         "oracle_precision_disclosure": "Harvested 186.1M TPU v5e-1 run downcast corpus vectors to np.float16 then jnp.bfloat16 (7-bit mantissa) before computing the brute-force global oracle; run_phase0_gate_c_real_prose.py has now been fixed to true exact FP32 (float32, Precision.HIGHEST), not re-run to stay <= 15.00 CU Phase 0 cap.",
@@ -1463,7 +1475,8 @@
     ],
     "honest_misses_disclosed": {
       "phase0_gate_a_kvhawk_class_d_stale_hits": 4,
-      "phase0_gate_c_real_prose_t15_r5_drop": "Stage 1 hand-authored prose 60.0% T1.5 R@5 vs 16.67% on verbatim FineWeb-Edu passages due to topical near-duplicate distractors sharing exact query words; rotated Q4 still captured 14/14 (100.0%) of exact FP32 oracle hits.",
+      "phase0_gate_a_kvhawk_abstention_fp": "KVHawk achieved 95.83% abstention recall (23/24, 1 false positive on NEG24) and 100.0% precision vs Incumbent RRF+BGE-M3 100.0% / 100.0% (static RRF 0.0% / 0.0%).",
+      "phase0_gate_c_real_prose_t15_r5_drop": "Stage 1 hand-authored prose 60.0% T1.5 R@5 vs 16.67% on verbatim FineWeb-Edu passages due to topical near-duplicate distractors sharing exact query words; rotated Q4 still captured 14/14 (100.0%) of harvested BF16-downcast brute-force oracle hits (fp16->bf16 on TPU v5e-1; patched to true FP32 Precision.HIGHEST in code).",
       "phase1_gate_b_global_only_misses": "2/8 misses on 32K global-only (GGML_CUDA_CC_BLACKWELL, MAKE_FUNCTION_DEFAULTS), 1/8 residual KV_3BIT_QUANT_NOISE miss on 4K global-only (MAKE_FUNCTION_DEFAULTS), resolved to 0/8 misses by restoring the 512-token causal sliding-window tail.",
       "phase1_multihop_32q_inspector_fallback": "30/32 Hop-1 refinement queries emitted directly by Gemma-4 E2B; 2/32 used deterministic code-inspector fallback.",
       "phase2_axis_c_phase1_4k_remaining_misses": "24/120 misses on unseen 64K-256K working sets (1/72 Axis A, 23/48 Axis B: B1 7/18, B2 7/15, B3 9/15), still beating Oracle Hybrid (40/120 misses) by +16 net wins (McNemar 18-2, p=0.000402).",
@@ -1480,7 +1493,7 @@
   ],
   "ship_sequencing_verdict": {
     "recommended_track": "TRACK_A",
-    "architecture_decision": "KILL Tier-2 Hypernetwork (H_theta) for KVHawk v1. Lock in the verified two-tier Neural Von Neumann stack: Tier 3 (1.1772 B/tok Voronoi + Q4 + L0 tokbits NVMe Archive) + Tier 1 (Active 2-3 Hop 4K Fused-RoPE KV Paging Loop + Deterministic Verifiers).",
+    "architecture_decision": "KILL Tier-2 Hypernetwork (H_theta) for KVHawk v1. Lock in the verified two-tier Neural Von Neumann stack: Tier 3 (1.1773 B/tok Voronoi + Q4 + L0 tokbits NVMe Archive) + Tier 1 (Active 2-3 Hop 4K Fused-RoPE KV Paging Loop + Deterministic Verifiers).",
     "phase2_machine_verdict": "NO_GO_KILL_HYPERNETWORK_LOCK_TIER3_TIER1",
     "axis_d_machine_verdict": "MUST_COMPILE_PER_WORKING_SET_NO_ADDITIVE_SPLIT",
     "track_a": {
