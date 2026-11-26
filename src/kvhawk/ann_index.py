@@ -17,6 +17,240 @@ from .mmap_store import safe_replace
 IVF_BINARY_MAGIC = b"KVHKIVF1"
 IVF_FORMAT_VERSION = 1
 
+L0_CENTROID_MAGIC = b"KVHKL0C1"
+L0_CENTROID_VERSION = 1
+_L0_HEADER_STRUCT = struct.Struct("<8sIIII8s")  # magic(8), ver(u32), k_sub(u32), dim(u32), flags(u32), reserved(8) = 32B
+assert _L0_HEADER_STRUCT.size == 32
+
+# Precomputed 256-entry byte popcount LUT for fast pure-NumPy 1-bit binary Hamming scanning (48 B/block @ D=384).
+_POPCOUNT_LUT = np.unpackbits(np.arange(256, dtype=np.uint8)[:, None], axis=1).sum(axis=1).astype(np.int16)
+
+
+def pack_binary_vectors(vecs: np.ndarray) -> np.ndarray:
+    """Pack `(N, D)` float32/int8 embedding signs (`>= 0`) into `(N, ceil(D/8))` uint8 binary codes (48 B/block @ D=384)."""
+    arr = np.asarray(vecs)
+    if arr.ndim == 1:
+        arr = arr.reshape(1, -1)
+    if arr.shape[0] == 0:
+        nbytes = (int(arr.shape[1]) + 7) // 8 if arr.ndim == 2 else 0
+        return np.zeros((0, nbytes), dtype=np.uint8)
+    bits = (arr >= 0)
+    return np.ascontiguousarray(np.packbits(bits, axis=1), dtype=np.uint8)
+
+
+def hamming_similarities(q_bin: np.ndarray, mat_bin: np.ndarray, dim: int) -> np.ndarray:
+    """Compute normalized 1-bit binary cosine-proxy similarity `1 - 2 * hamming / dim` in `[-1, +1]` via XOR + popcount LUT."""
+    if mat_bin.shape[0] == 0:
+        return np.zeros((0,), dtype=np.float32)
+    qb = np.asarray(q_bin, dtype=np.uint8).reshape(1, -1)
+    xor = np.bitwise_xor(mat_bin, qb)
+    hamm = _POPCOUNT_LUT[xor].sum(axis=1, dtype=np.int32)
+    return (1.0 - (2.0 / float(max(1, int(dim)))) * hamm.astype(np.float32)).astype(np.float32)
+
+
+def extract_cartridge_l0_centroids(
+    centroids_or_vecs: np.ndarray,
+    k_sub: int = 32,
+    seed: int = 42,
+    max_iters: int = 10,
+) -> np.ndarray:
+    """Condense a cartridge's IVF centroids (or raw unit vectors) into `K_sub` normalized FP32 Level-0 routing centroids."""
+    mat = np.asarray(centroids_or_vecs, dtype=np.float32)
+    if mat.ndim != 2 or mat.shape[0] == 0:
+        d = int(mat.shape[1]) if mat.ndim == 2 else 0
+        return np.zeros((0, d), dtype=np.float32)
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    valid = norms[:, 0] > 1e-12
+    if not np.any(valid):
+        return np.zeros((0, int(mat.shape[1])), dtype=np.float32)
+    mat_u = mat[valid] / norms[valid]
+    n, d = mat_u.shape
+    k = min(max(1, int(k_sub)), n)
+    if n <= k:
+        return np.ascontiguousarray(mat_u, dtype=np.float32)
+
+    rng = np.random.default_rng(int(seed))
+    chosen: list[int] = [int(rng.integers(0, n))]
+    chosen_set: set[int] = {chosen[0]}
+    d2 = np.full(n, np.inf, dtype=np.float64)
+    for _ in range(1, k):
+        sim = mat_u @ mat_u[chosen[-1]]
+        dist = np.maximum(0.0, 2.0 - 2.0 * sim.astype(np.float64))
+        np.minimum(d2, dist, out=d2)
+        tot = float(d2.sum())
+        if tot > 1e-12:
+            nxt = int(rng.choice(n, p=d2 / tot))
+            if nxt in chosen_set:
+                avail = np.flatnonzero(d2 > 0.0)
+                nxt = int(avail[int(rng.integers(0, avail.size))]) if avail.size > 0 else next(i for i in range(n) if i not in chosen_set)
+        else:
+            nxt = next(i for i in range(n) if i not in chosen_set)
+        chosen.append(nxt)
+        chosen_set.add(nxt)
+
+    cents = mat_u[chosen].astype(np.float32, copy=True)
+    for _ in range(max(1, int(max_iters))):
+        assign = np.argmax(mat_u @ cents.T, axis=1)
+        new_c = np.zeros_like(cents)
+        np.add.at(new_c, assign, mat_u)
+        cn = np.linalg.norm(new_c, axis=1, keepdims=True)
+        ne = cn[:, 0] > 1e-12
+        if np.any(ne):
+            new_c[ne] /= cn[ne]
+        if not np.all(ne):
+            for eid in np.flatnonzero(~ne).tolist():
+                new_c[eid] = cents[eid]
+        if np.allclose(new_c, cents, atol=1e-4):
+            cents = new_c
+            break
+        cents = new_c
+    return np.ascontiguousarray(cents, dtype=np.float32)
+
+
+def save_l0_centroids(cache_dir: str | Path, centroids: np.ndarray) -> Path:
+    """Atomically persist Level-0 cartridge summary centroids as FP16 (`ann_l0_centroids.bin`)."""
+    cdir = Path(cache_dir)
+    cdir.mkdir(parents=True, exist_ok=True)
+    arr = np.asarray(centroids, dtype=np.float16)
+    if arr.ndim != 2:
+        raise ValueError(f"Expected 2D centroids, got shape {arr.shape}")
+    k_sub, dim = int(arr.shape[0]), int(arr.shape[1])
+    hdr = _L0_HEADER_STRUCT.pack(L0_CENTROID_MAGIC, L0_CENTROID_VERSION, k_sub, dim, 0, b"\x00" * 8)
+    tmp = cdir / f".ann_l0_centroids_{os.getpid()}_{time.time_ns()}.tmp"
+    with tmp.open("wb") as fh:
+        fh.write(hdr)
+        if arr.size:
+            fh.write(np.ascontiguousarray(arr, dtype=np.float16).tobytes())
+    out = cdir / "ann_l0_centroids.bin"
+    safe_replace(tmp, out)
+    return out
+
+
+def load_l0_centroids(cache_dir: str | Path) -> np.ndarray | None:
+    """Load persisted Level-0 summary centroids (`(K_sub, D)` float32) from `ann_l0_centroids.bin`, or None if absent."""
+    p = Path(cache_dir) / "ann_l0_centroids.bin"
+    if not p.is_file():
+        return None
+    raw = p.read_bytes()
+    if len(raw) < _L0_HEADER_STRUCT.size:
+        return None
+    magic, ver, k_sub, dim, _flags, _res = _L0_HEADER_STRUCT.unpack_from(raw, 0)
+    if magic != L0_CENTROID_MAGIC or ver != L0_CENTROID_VERSION:
+        return None
+    need = _L0_HEADER_STRUCT.size + int(k_sub) * int(dim) * 2
+    if len(raw) < need or k_sub == 0 or dim == 0:
+        return np.zeros((0, int(dim)), dtype=np.float32)
+    arr = np.frombuffer(raw, dtype=np.float16, count=int(k_sub) * int(dim), offset=_L0_HEADER_STRUCT.size)
+    return np.ascontiguousarray(arr.reshape(int(k_sub), int(dim)).astype(np.float32))
+
+
+class Level0CentroidRouter:
+    """Sub-millisecond Level-0 cartridge router: routes queries to top-M shards using K_sub summary centroids per cartridge."""
+
+    def __init__(self, dim: int | None = None):
+        self.dim: int | None = int(dim) if dim is not None else None
+        self._entries: dict[str, tuple[np.ndarray, str]] = {}
+        self._dirty = True
+        self._mat = np.zeros((0, 0), dtype=np.float32)
+        self._shard_names: list[str] = []
+        self._shard_ns: list[str] = []
+        self._row_to_shard_idx = np.zeros((0,), dtype=np.int32)
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def register_shard(self, shard_name: str, centroids: np.ndarray, namespace: str = "default") -> None:
+        arr = np.asarray(centroids, dtype=np.float32)
+        if arr.ndim != 2 or arr.shape[0] == 0:
+            return
+        if self.dim is None:
+            self.dim = int(arr.shape[1])
+        elif int(arr.shape[1]) != self.dim:
+            return
+        norms = np.linalg.norm(arr, axis=1, keepdims=True)
+        arr = np.ascontiguousarray(arr / np.maximum(norms, 1e-12), dtype=np.float32)
+        self._entries[str(shard_name)] = (arr, str(namespace or "default"))
+        self._dirty = True
+
+    def unregister_shard(self, shard_name: str) -> bool:
+        existed = self._entries.pop(str(shard_name), None) is not None
+        if existed:
+            self._dirty = True
+        return existed
+
+    def clear(self) -> None:
+        self._entries.clear()
+        self._dirty = True
+        self._mat = np.zeros((0, 0), dtype=np.float32)
+        self._shard_names = []
+        self._shard_ns = []
+        self._row_to_shard_idx = np.zeros((0,), dtype=np.int32)
+
+    def _rebuild(self) -> None:
+        if not self._dirty:
+            return
+        self._dirty = False
+        if not self._entries:
+            self._mat = np.zeros((0, 0), dtype=np.float32)
+            self._shard_names = []
+            self._shard_ns = []
+            self._row_to_shard_idx = np.zeros((0,), dtype=np.int32)
+            return
+        mats: list[np.ndarray] = []
+        names: list[str] = []
+        nss: list[str] = []
+        r2s: list[np.ndarray] = []
+        for idx, (name, (c_arr, ns)) in enumerate(self._entries.items()):
+            names.append(name)
+            nss.append(ns)
+            mats.append(c_arr)
+            r2s.append(np.full((c_arr.shape[0],), idx, dtype=np.int32))
+        self._shard_names = names
+        self._shard_ns = nss
+        self._mat = np.ascontiguousarray(np.vstack(mats), dtype=np.float32)
+        self._row_to_shard_idx = np.concatenate(r2s)
+
+    def memory_bytes(self) -> int:
+        self._rebuild()
+        return int(self._mat.nbytes + self._row_to_shard_idx.nbytes)
+
+    def route(
+        self,
+        query_vec: np.ndarray,
+        top_m: int = 8,
+        namespaces: set[str] | None = None,
+        allowed_shards: set[str] | None = None,
+    ) -> list[tuple[str, float]]:
+        """Score all cartridge summary centroids in one BLAS GEMV and return top-M `(shard_name, max_cosine)` pairs."""
+        self._rebuild()
+        m = max(1, int(top_m))
+        if self._mat.size == 0 or not self._shard_names:
+            return []
+        q = np.asarray(query_vec, dtype=np.float32).reshape(-1)
+        if q.shape[0] != self._mat.shape[1]:
+            return []
+        qn = float(np.linalg.norm(q))
+        if qn <= 1e-12:
+            return []
+        q = q / qn
+
+        sims = self._mat @ q
+        n_sh = len(self._shard_names)
+        best = np.full((n_sh,), -1e9, dtype=np.float32)
+        np.maximum.at(best, self._row_to_shard_idx, sims)
+
+        out: list[tuple[str, float]] = []
+        for i, name in enumerate(self._shard_names):
+            if namespaces is not None and self._shard_ns[i] not in namespaces:
+                continue
+            if allowed_shards is not None and name not in allowed_shards:
+                continue
+            sc = float(best[i])
+            if sc > -1e8:
+                out.append((name, sc))
+        out.sort(key=lambda x: (-x[1], x[0]))
+        return out[:m]
+
 # 64-byte header at offset 0 of ann_centroids.bin:
 # magic(8), version(u32), dim(u32), n_total(u64), nlist(u32), ivf_threshold(u32), nprobe(u32), flags(u32), reserved(24)
 _IVF_HEADER_STRUCT = struct.Struct("<8sIIQIIII24s")
@@ -68,6 +302,8 @@ class IvfInt8Index:
         self.base_bids = np.zeros((0,), dtype=np.int64)
         self.base_i8 = np.zeros((0, self.dim), dtype=np.int8)
         self.base_sc = np.zeros((0,), dtype=np.float16)
+        self.base_bin: np.ndarray | None = None
+        self.l0_centroids: np.ndarray | None = None
 
         # Tombstones for removed base bids + mutable overlay for incremental adds
         self._deleted_bids: set[int] = set()
@@ -97,6 +333,8 @@ class IvfInt8Index:
         self.base_bids = np.zeros((0,), dtype=np.int64)
         self.base_i8 = np.zeros((0, self.dim), dtype=np.int8)
         self.base_sc = np.zeros((0,), dtype=np.float16)
+        self.base_bin: np.ndarray | None = None
+        self.l0_centroids: np.ndarray | None = None
         self._deleted_bids.clear()
         self._base_bid_set = None
         self._ov_bids.clear()
@@ -582,8 +820,8 @@ class IvfInt8Index:
         cands.sort(key=lambda x: (-x[1], x[0]))
         return cands[:k]
 
-    def save_mmap(self, cache_dir: str | Path) -> Path:
-        """Atomically persist `KVHKIVF1` binary header + centroids/offsets/ids/vectors/scales to `cache_dir`."""
+    def save_mmap(self, cache_dir: str | Path, *, include_binary: bool = False, l0_k_sub: int = 32) -> Path:
+        """Atomically persist `KVHKIVF1` binary header + centroids/offsets/ids/vectors/scales (+ optional 1-bit binary & L0 centroids)."""
         target = Path(cache_dir)
         target.mkdir(parents=True, exist_ok=True)
 
@@ -619,11 +857,100 @@ class IvfInt8Index:
             np.ascontiguousarray(self.base_i8, dtype=np.int8).tofile(stage / "ann_vecs.bin")
             np.ascontiguousarray(self.base_sc, dtype=np.float16).tofile(stage / "ann_scales.bin")
 
+            if include_binary and self._n_base > 0:
+                bin_arr = self.base_bin if (self.base_bin is not None and self.base_bin.shape[0] == self._n_base) else pack_binary_vectors(self.base_i8)
+                np.ascontiguousarray(bin_arr, dtype=np.uint8).tofile(stage / "ann_binary.bin")
+
+            if l0_k_sub > 0 and self._n_base > 0:
+                src_mat = self.centroids if (self._use_ivf and self.centroids.shape[0] > 0) else self._dequant_normalize(
+                    self.base_i8[: min(self._n_base, 8192)], self.base_sc[: min(self._n_base, 8192)]
+                )
+                l0_c = extract_cartridge_l0_centroids(src_mat, k_sub=int(l0_k_sub), seed=self.seed)
+                if l0_c.shape[0] > 0:
+                    save_l0_centroids(stage, l0_c)
+
             for fp in stage.iterdir():
                 safe_replace(fp, target / fp.name)
         finally:
             shutil.rmtree(stage, ignore_errors=True)
         return target
+
+    def search_binary(
+        self,
+        query_vec: np.ndarray,
+        top_k: int = 64,
+        tombstones: set[int] | None = None,
+        allowed_bids: set[int] | None = None,
+        rescore_factor: int = 4,
+    ) -> list[tuple[int, float]]:
+        """Ultra-low-RAM 1-bit binary Hamming probe (48 B/block @ D=384) with optional INT8 top-k exact rescore."""
+        if self.base_bin is None or self._n_base == 0:
+            return self.search(query_vec, top_k=top_k, tombstones=tombstones, allowed_bids=allowed_bids)
+        q = np.asarray(query_vec, dtype=np.float32).reshape(-1)
+        if q.shape[0] != self.dim:
+            return []
+        qn = float(np.linalg.norm(q))
+        if qn <= 1e-12:
+            return []
+        q = q / qn
+        q_bin = pack_binary_vectors(q)[0]
+        k = max(1, int(top_k))
+        k_coarse = min(self._n_base, max(k, k * max(1, int(rescore_factor))))
+
+        sims_parts: list[np.ndarray] = []
+        rows_parts: list[np.ndarray] = []
+        if self._use_ivf and self.nlist > 0:
+            c_scores = self.centroids @ q
+            eff_nprobe = max(self.nprobe, min(20, max(14, self.nlist // 15))) if self.nlist >= 64 else self.nprobe
+            kp = min(eff_nprobe, self.nlist)
+            probe_cids = np.argpartition(-c_scores, kp - 1)[:kp] if kp < self.nlist else np.arange(self.nlist, dtype=np.int32)
+            for cid in probe_cids.tolist():
+                s = int(self.offsets[cid])
+                e = int(self.offsets[cid + 1])
+                if e > s:
+                    sims_parts.append(hamming_similarities(q_bin, self.base_bin[s:e], self.dim))
+                    rows_parts.append(np.arange(s, e, dtype=np.int64))
+        else:
+            for s0 in range(0, self._n_base, 16384):
+                e0 = min(self._n_base, s0 + 16384)
+                sims_parts.append(hamming_similarities(q_bin, self.base_bin[s0:e0], self.dim))
+                rows_parts.append(np.arange(s0, e0, dtype=np.int64))
+
+        if not sims_parts:
+            return []
+        all_h = sims_parts[0] if len(sims_parts) == 1 else np.concatenate(sims_parts)
+        all_r = rows_parts[0] if len(rows_parts) == 1 else np.concatenate(rows_parts)
+        tot = int(all_h.size)
+        if tot > k_coarse:
+            top_i = np.argpartition(-all_h, k_coarse - 1)[:k_coarse]
+            cand_rows = all_r[top_i]
+            cand_h = all_h[top_i]
+        else:
+            cand_rows = all_r
+            cand_h = all_h
+
+        # Exact INT8 rescore on the tiny coarse candidate slice if base_i8 is available
+        has_i8 = self.base_i8 is not None and self.base_i8.shape[0] == self._n_base
+        if has_i8:
+            sub_i8 = self.base_i8[cand_rows].astype(np.float32)
+            sub_sc = self.base_sc[cand_rows].astype(np.float32)
+            final_scores = (sub_i8 @ q) * sub_sc
+        else:
+            final_scores = cand_h
+
+        cand_bids = self.base_bids[cand_rows]
+        out: list[tuple[int, float]] = []
+        for b_raw, sc_raw in zip(cand_bids.tolist(), final_scores.tolist()):
+            bi = int(b_raw)
+            if bi in self._deleted_bids:
+                continue
+            if tombstones and bi in tombstones:
+                continue
+            if allowed_bids is not None and bi not in allowed_bids:
+                continue
+            out.append((bi, float(sc_raw)))
+        out.sort(key=lambda x: (-x[1], x[0]))
+        return out[:k]
 
     @classmethod
     def _load_mmap_impl(cls, instance: "IvfInt8Index | None", cache_dir: str | Path) -> "IvfInt8Index":
@@ -688,11 +1015,21 @@ class IvfInt8Index:
             obj.base_bids = ids_mm
             obj.base_i8 = vecs_mm
             obj.base_sc = sc_mm
+            bin_p = cdir / "ann_binary.bin"
+            bin_cols = (obj.dim + 7) // 8
+            if bin_p.is_file() and bin_p.stat().st_size == obj._n_base * bin_cols:
+                bin_mm = np.memmap(bin_p, dtype=np.uint8, mode="r", shape=(obj._n_base, bin_cols))
+                obj._mmaps.append(bin_mm)
+                obj.base_bin = bin_mm
+            else:
+                obj.base_bin = None
         else:
             obj.base_bids = np.zeros((0,), dtype=np.int64)
             obj.base_i8 = np.zeros((0, obj.dim), dtype=np.int8)
             obj.base_sc = np.zeros((0,), dtype=np.float16)
+            obj.base_bin = None
 
+        obj.l0_centroids = load_l0_centroids(cdir)
         return obj
 
     load_mmap = _ClassOrInstanceMethod(_load_mmap_impl.__func__)  # type: ignore[assignment]

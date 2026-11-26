@@ -670,13 +670,35 @@ def open_mmap_snapshot(
 @dataclass
 class _MountEntry:
     mount_name: str
-    snap: MmapSnapshot
+    snap: MmapSnapshot | None
     start_bid: int
     end_bid: int
     namespace: str
     source: str
+    cache_dir: Path | None = None
+    manifest: dict[str, Any] | None = None
+    block_cls_factory: Callable[..., Any] | None = None
+    on_open: Callable[[str], None] | None = None
     deleted: set[int] = field(default_factory=set)
     hydrated: dict[int, Any] = field(default_factory=dict)
+
+    def ensure_open(self) -> MmapSnapshot:
+        if self.snap is not None:
+            return self.snap
+        if self.cache_dir is None or self.manifest is None or self.block_cls_factory is None:
+            raise RuntimeError(f"Cannot reopen closed mount {self.mount_name!r}: missing cache_dir/manifest.")
+        self.snap = MmapSnapshot(self.cache_dir, self.manifest, self.block_cls_factory)
+        if self.on_open is not None:
+            self.on_open(self.mount_name)
+        return self.snap
+
+    def close_mmap_only(self) -> bool:
+        if self.snap is None or self.cache_dir is None:
+            return False
+        self.hydrated.clear()
+        self.snap.close()
+        self.snap = None
+        return True
 
 
 class LazyBlockRegistry(MutableMapping):
@@ -701,6 +723,7 @@ class LazyBlockRegistry(MutableMapping):
         start_bid: int,
         namespace: str = "default",
         source: str = "mount",
+        on_open: Callable[[str], None] | None = None,
     ) -> tuple[int, int]:
         """Attach a read-only mounted MmapSnapshot over `[start_bid, end_bid_exclusive)` with zero hydration."""
         name = str(mount_name)
@@ -726,8 +749,28 @@ class LazyBlockRegistry(MutableMapping):
             end_bid=end,
             namespace=str(namespace or "default"),
             source=str(source or "mount"),
+            cache_dir=getattr(snap, "cache_dir", None),
+            manifest=getattr(snap, "manifest", None),
+            block_cls_factory=getattr(snap, "_block_cls", None),
+            on_open=on_open,
         )
         return (start, end)
+
+    def close_mount_mmap(self, mount_name: str) -> bool:
+        """Close a mounted snapshot's OS mmaps cleanly while retaining metadata for lazy LRU re-opening."""
+        entry = self._mounts.get(str(mount_name))
+        if entry is None:
+            return False
+        return entry.close_mmap_only()
+
+    def ensure_mount_open(self, mount_name: str) -> MmapSnapshot | None:
+        entry = self._mounts.get(str(mount_name))
+        if entry is None:
+            return None
+        return entry.ensure_open()
+
+    def open_mount_count(self) -> int:
+        return sum(1 for e in self._mounts.values() if e.snap is not None)
 
     def detach_mount_mmap(self, mount_name: str) -> tuple[int, int] | None:
         """Close a mounted MmapSnapshot cleanly and clear its block ID range."""
@@ -737,7 +780,8 @@ class LazyBlockRegistry(MutableMapping):
         rng = (entry.start_bid, entry.end_bid)
         entry.hydrated.clear()
         entry.deleted.clear()
-        entry.snap.close()
+        if entry.snap is not None:
+            entry.snap.close()
         return rng
 
     def get_mount_range(self, mount_name: str) -> tuple[int, int] | None:
@@ -753,7 +797,8 @@ class LazyBlockRegistry(MutableMapping):
         for entry in list(self._mounts.values()):
             entry.hydrated.clear()
             entry.deleted.clear()
-            entry.snap.close()
+            if entry.snap is not None:
+                entry.snap.close()
         self._mounts.clear()
         self._base_deleted.clear()
         self._overlay.clear()
@@ -780,7 +825,7 @@ class LazyBlockRegistry(MutableMapping):
             return self._mmap.get_line_start(ib)
         entry = self._find_mount_for_bid(ib)
         if entry is not None:
-            return entry.snap.get_line_start(ib - entry.start_bid)
+            return entry.ensure_open().get_line_start(ib - entry.start_bid)
         return None
 
     @staticmethod
@@ -816,7 +861,7 @@ class LazyBlockRegistry(MutableMapping):
             if hit is not None:
                 return hit
             local_bid = key - entry.start_bid
-            orig = entry.snap.get_block(local_bid)
+            orig = entry.ensure_open().get_block(local_bid)
             bm = self._remap_mount_block(entry, key, orig)
             if len(entry.hydrated) >= 256:
                 entry.hydrated.pop(next(iter(entry.hydrated)))

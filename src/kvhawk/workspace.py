@@ -12,13 +12,19 @@ import tempfile
 import threading
 import time
 import zlib
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
 import numpy as np
 
-from .ann_index import IvfInt8Index
+from .ann_index import (
+    IvfInt8Index,
+    Level0CentroidRouter,
+    extract_cartridge_l0_centroids,
+    load_l0_centroids,
+)
 from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast, format_chunk_header
 from .firewall import IgnoreFirewall, InlineSecretScanner
 from .git_layers import GitLayerManager, git_diff_since, git_head_sha, git_worktree_status, is_git_repo
@@ -45,7 +51,7 @@ from .onnx_embedder import (
     resolve_reranker_model_spec,
 )
 from .symbol_graph import SymbolGraphIndex, _is_test_block
-from .tlb import MultiMmapTLB, NumpyTokenTLB
+from .tlb import MultiMmapTLB, NumpyTokenTLB, decode_composite_bid, encode_composite_bid
 from .watcher import WorkspaceWatcher
 
 BINARY_EXTS = {
@@ -894,6 +900,7 @@ class _CpuDenseIndex:
         self.base_sc: np.ndarray = np.zeros((0,), dtype=np.float16)
         self._ivf = IvfInt8Index(dim=self.dim)
         self._mounts: dict[str, dict[str, Any]] = {}
+        self._l0_router = Level0CentroidRouter(dim=self.dim)
         self._mount_embedders: dict[tuple[str, int], OnnxInt8Embedder] = {}
 
     def clear(self) -> None:
@@ -903,6 +910,7 @@ class _CpuDenseIndex:
             if ann is not None:
                 ann.close()
         self._mounts.clear()
+        self._l0_router.clear()
         self._ivf_namespaces = {self.default_namespace}
         self.base_bids = np.zeros((0,), dtype=np.int64)
         self.base_i8 = np.zeros((0, self.dim), dtype=np.int8)
@@ -955,6 +963,7 @@ class _CpuDenseIndex:
         img_dir: Path | None = None,
         model_id: str | None = None,
         max_tokens: int | None = None,
+        shard_id: int | None = None,
     ) -> None:
         name = str(mount_name)
         self.detach_mount(name)
@@ -976,10 +985,28 @@ class _CpuDenseIndex:
             ann.build(dense_i8, dense_sc, np.arange(n_rows, dtype=np.int64))
         m_model = str(model_id or self.embedder.model_id)
         m_max_t = int(max_tokens) if max_tokens is not None else int(self.embedder.max_tokens)
+        ns_str = str(namespace or "default")
+
+        # Register lightweight Level-0 routing centroids (K_sub <= 32, <48 KB/cartridge!)
+        l0_c: np.ndarray | None = None
+        if img_dir is not None:
+            l0_c = load_l0_centroids(img_dir)
+        if l0_c is None and ann is not None and ann.centroids.shape[0] > 0:
+            l0_c = extract_cartridge_l0_centroids(ann.centroids, k_sub=32, seed=42)
+        elif l0_c is None and n_rows > 0:
+            sample_n = min(n_rows, 2048)
+            samp = IvfInt8Index._dequant_normalize(dense_i8[:sample_n], dense_sc[:sample_n])
+            l0_c = extract_cartridge_l0_centroids(samp, k_sub=min(16, sample_n), seed=42)
+        if l0_c is not None and l0_c.shape[0] > 0:
+            self._l0_router.register_shard(name, l0_c, namespace=ns_str)
+
         self._mounts[name] = {
             "start_bid": int(start_bid),
             "end_bid": int(start_bid) + n_rows,
-            "namespace": str(namespace or "default"),
+            "n_rows": n_rows,
+            "namespace": ns_str,
+            "shard_id": int(shard_id) if shard_id is not None else None,
+            "img_dir": Path(img_dir) if img_dir is not None else None,
             "i8": dense_i8,
             "sc": dense_sc,
             "dim": m_dim,
@@ -987,6 +1014,61 @@ class _CpuDenseIndex:
             "max_tokens": m_max_t,
             "ann": ann,
         }
+
+    def close_mount_mmap(self, mount_name: str) -> bool:
+        """Close open dense/IVF mmaps for `mount_name` while keeping its tiny Level-0 centroids resident."""
+        entry = self._mounts.get(str(mount_name))
+        if entry is None or entry.get("img_dir") is None:
+            return False
+        closed = False
+        ann = entry.get("ann")
+        if ann is not None:
+            ann.close()
+            entry["ann"] = None
+            closed = True
+        if entry.get("i8") is not None:
+            entry["i8"] = None
+            entry["sc"] = None
+            closed = True
+        return closed
+
+    def ensure_mount_open(self, mount_name: str) -> dict[str, Any] | None:
+        entry = self._mounts.get(str(mount_name))
+        if entry is None:
+            return None
+        if entry.get("ann") is not None or entry.get("i8") is not None:
+            return entry
+        img_dir = entry.get("img_dir")
+        n_rows = int(entry.get("n_rows", 0))
+        m_dim = int(entry.get("dim", self.dim))
+        if img_dir is not None and n_rows > 0:
+            if all((img_dir / fn).is_file() for fn in _ANN_FILES):
+                try:
+                    cand = IvfInt8Index.load_mmap(img_dir)
+                    if cand.dim == m_dim and cand._n_base == n_rows:
+                        entry["ann"] = cand
+                        return entry
+                    cand.close()
+                except Exception:
+                    pass
+            di8_p = img_dir / "dense_i8.bin"
+            dsc_p = img_dir / "dense_sc.bin"
+            if di8_p.is_file() and dsc_p.is_file():
+                entry["i8"] = np.memmap(di8_p, dtype=np.int8, mode="r", shape=(n_rows, m_dim))
+                entry["sc"] = np.memmap(dsc_p, dtype=np.float16, mode="r", shape=(n_rows,))
+        return entry
+
+    def route_shards(
+        self,
+        query: str,
+        top_m: int = 8,
+        namespaces: set[str] | None = None,
+    ) -> list[tuple[str, float]]:
+        """Route `query` to top-M mounted cartridges using Level-0 summary centroids (<0.2 ms)."""
+        if len(self._l0_router) == 0:
+            return []
+        q = np.asarray(self.embedder.encode_texts([query], is_query=True)[0], dtype=np.float32).reshape(-1)
+        return self._l0_router.route(q, top_m=top_m, namespaces=namespaces)
 
     def _get_embedder_for_spec(self, model_id: str, max_tokens: int) -> OnnxInt8Embedder:
         if model_id == self.embedder.model_id and int(max_tokens) == int(self.embedder.max_tokens):
@@ -1006,6 +1088,7 @@ class _CpuDenseIndex:
 
     def detach_mount(self, mount_name: str) -> bool:
         entry = self._mounts.pop(str(mount_name), None)
+        self._l0_router.unregister_shard(str(mount_name))
         if entry is None:
             return False
         ann = entry.get("ann")
@@ -1062,6 +1145,9 @@ class _CpuDenseIndex:
         allowed_bids: set[int] | None = None,
         namespaces: set[str] | None = None,
         strict_allowed: bool = False,
+        mount_names: set[str] | None = None,
+        on_shard_access: Any = None,
+        use_binary: bool = False,
     ) -> list[tuple[float, int]]:
         if len(self._ivf) == 0 and not self._mounts:
             return []
@@ -1087,7 +1173,9 @@ class _CpuDenseIndex:
                 candidates.append((float(sc), int(bid)))
 
         if self._mounts:
-            for m in self._mounts.values():
+            for m_name, m in self._mounts.items():
+                if mount_names is not None and m_name not in mount_names:
+                    continue
                 if namespaces is not None and m["namespace"] not in namespaces:
                     continue
                 start_b = int(m["start_bid"])
@@ -1095,37 +1183,58 @@ class _CpuDenseIndex:
                 n_m = end_b - start_b
                 if n_m <= 0:
                     continue
-                local_tomb = {b - start_b for b in tombstones if start_b <= b < end_b} if tombstones else None
+                if on_shard_access is not None:
+                    on_shard_access(m_name)
+                m_open = self.ensure_mount_open(m_name)
+                if m_open is None:
+                    continue
+                sid = m_open.get("shard_id")
+                if sid is not None:
+                    local_tomb = {
+                        decode_composite_bid(b)[1]
+                        for b in tombstones
+                        if decode_composite_bid(b)[0] == int(sid)
+                    } if tombstones else None
+                else:
+                    local_tomb = {b - start_b for b in tombstones if start_b <= b < end_b} if tombstones else None
                 if allowed_bids is not None and (namespaces is None or strict_allowed):
-                    local_allowed = {b - start_b for b in allowed_bids if start_b <= b < end_b}
+                    if sid is not None:
+                        local_allowed = {
+                            decode_composite_bid(b)[1]
+                            for b in allowed_bids
+                            if decode_composite_bid(b)[0] == int(sid)
+                        }
+                    else:
+                        local_allowed = {b - start_b for b in allowed_bids if start_b <= b < end_b}
                     if not local_allowed:
                         continue
                     if len(local_allowed) == n_m:
                         local_allowed = None
                 else:
-                    # When `namespaces` matched `m["namespace"]` and no strict filter is active, all mount bids are authorized in O(1).
                     local_allowed = None
 
-                m_model = str(m.get("model_id", self.embedder.model_id))
-                m_max_t = int(m.get("max_tokens", self.embedder.max_tokens))
+                m_model = str(m_open.get("model_id", self.embedder.model_id))
+                m_max_t = int(m_open.get("max_tokens", self.embedder.max_tokens))
                 q = np.asarray(_query_vec_for(m_model, m_max_t), dtype=np.float32).reshape(-1)
-                if q.shape[0] != int(m.get("dim", self.dim)):
+                if q.shape[0] != int(m_open.get("dim", self.dim)):
                     continue
                 q_norm = float(np.linalg.norm(q))
                 qn = (q / q_norm) if q_norm > 1e-12 else None
 
-                ann = m.get("ann")
+                ann = m_open.get("ann")
                 if ann is not None:
-                    for lb, sc in ann.search(
+                    search_fn = ann.search_binary if (use_binary and ann.base_bin is not None) else ann.search
+                    for lb, sc in search_fn(
                         q,
                         top_k=k,
                         tombstones=local_tomb or None,
                         allowed_bids=local_allowed,
                     ):
-                        candidates.append((float(sc), start_b + int(lb)))
-                elif qn is not None:
-                    i8_mat = m["i8"]
-                    sc_arr = m["sc"]
+                        gbid = encode_composite_bid(int(sid), int(lb)) if sid is not None else (start_b + int(lb))
+                        candidates.append((float(sc), gbid))
+                elif qn is not None and m_open.get("i8") is not None and m_open.get("sc") is not None:
+                    i8_mat = m_open["i8"]
+                    sc_arr = m_open["sc"]
                     sims = np.empty((n_m,), dtype=np.float32)
                     for s0 in range(0, n_m, 4096):
                         e0 = min(n_m, s0 + 4096)
@@ -1142,7 +1251,8 @@ class _CpuDenseIndex:
                     idx = np.argpartition(sims, -km)[-km:]
                     for li in idx.tolist():
                         if sims[li] > -1e8:
-                            candidates.append((float(sims[li]), start_b + int(li)))
+                            gbid = encode_composite_bid(int(sid), int(li)) if sid is not None else (start_b + int(li))
+                            candidates.append((float(sims[li]), gbid))
 
         candidates.sort(key=lambda x: (-x[0], x[1]))
         return candidates[:k]
@@ -1180,6 +1290,9 @@ class KVHawkWorkspace:
         reranker_top_n: int = 24,
         reranker_max_tokens: int | None = None,
         selector_adapter: str | Path | None = None,
+        max_open_shards: int | None = None,
+        level0_top_m: int | None = None,
+        level0_shard_threshold: int = 8,
     ):
         self._rwlock = _ReentrantRWLock()
         self._rlock = self._rwlock.rlock()
@@ -1283,6 +1396,13 @@ class KVHawkWorkspace:
         self._lex_mounts: dict[str, list[int]] = {}
         self._image_mounts: dict[str, tuple[int, int, str]] = {}
         self._mount_namespaces: dict[str, str] = {}
+        self._open_shard_lru: OrderedDict[str, None] = OrderedDict()
+        self._max_open_shards = max(
+            1,
+            int(max_open_shards if max_open_shards is not None else os.environ.get("KVHAWK_MAX_OPEN_SHARDS", "64")),
+        )
+        self._level0_top_m: int | None = int(level0_top_m) if level0_top_m is not None else None
+        self._level0_shard_threshold = max(1, int(level0_shard_threshold))
         self._layer_stack: list[LayerRecord] = []
         self._max_idf_fallback = 12.0
 
@@ -2258,7 +2378,8 @@ class KVHawkWorkspace:
             return meta
         entry = self.blocks._find_mount_for_bid(int(bid))
         if entry is not None:
-            raw = entry.snap.get_block_meta_tuple(int(bid) - entry.start_bid)
+            snap = entry.ensure_open()
+            raw = snap.get_block_meta_tuple(int(bid) - entry.start_bid) if snap is not None else None
             if raw is not None:
                 return (raw[0], entry.namespace or raw[1], raw[2], raw[3], raw[4])
         return None
@@ -2448,17 +2569,22 @@ class KVHawkWorkspace:
             if m_name in self._sym_graph._csr_shards:
                 # Non-AST files in a shard mount (e.g. .md/.txt) might not appear in meta_bids if ast_kinds is None
                 if ast_kinds is None:
-                    for rel_p, fmeta in entry.snap.file_stats.items():
-                        if not _path_ok(rel_p):
-                            continue
-                        if excl_tests and _is_test_block(rel_p, ""):
-                            continue
-                        for lb in fmeta.get("bids", ()):
-                            gb = entry.start_bid + int(lb)
-                            if gb not in self.tombstones and gb not in out:
-                                out.add(gb)
+                    snap = entry.ensure_open()
+                    if snap is not None:
+                        for rel_p, fmeta in snap.file_stats.items():
+                            if not _path_ok(rel_p):
+                                continue
+                            if excl_tests and _is_test_block(rel_p, ""):
+                                continue
+                            for lb in fmeta.get("bids", ()):
+                                gb = entry.start_bid + int(lb)
+                                if gb not in self.tombstones and gb not in out:
+                                    out.add(gb)
                 continue
-            for rel_p, fmeta in entry.snap.file_stats.items():
+            snap = entry.ensure_open()
+            if snap is None:
+                continue
+            for rel_p, fmeta in snap.file_stats.items():
                 if not _path_ok(rel_p):
                     continue
                 if excl_tests and _is_test_block(rel_p, ""):
@@ -2859,6 +2985,21 @@ class KVHawkWorkspace:
                     ):
                         candidates.append((float(b_sc), int(bi)))
 
+                routed_mounts: set[str] | None = None
+                if (
+                    self._cpu_dense is not None
+                    and len(self._image_mounts) > 0
+                    and (
+                        self._level0_top_m is not None
+                        or len(self._image_mounts) > self._level0_shard_threshold
+                    )
+                    and len(self._cpu_dense._l0_router) > 0
+                ):
+                    eff_m = int(self._level0_top_m) if self._level0_top_m is not None else min(16, max(4, self._level0_shard_threshold))
+                    l0_hits = self._cpu_dense.route_shards(query, top_m=eff_m, namespaces=req_ns)
+                    if l0_hits:
+                        routed_mounts = {s for s, _ in l0_hits}
+
                 if len(self._mount_tlbs) > 0:
                     mount_pool_k = stage_pool if (self.mode == "hybrid_cpu" or has_filters or demote_tests or is_nl) else tk
                     tlb_allowed = eff_allowed if (has_filters or req_ns is None) else None
@@ -2868,6 +3009,8 @@ class KVHawkWorkspace:
                         allowed_bids=tlb_allowed,
                         namespaces=req_ns,
                         top_k=mount_pool_k,
+                        mount_names=routed_mounts,
+                        on_shard_access=self._touch_mounted_shard,
                     ):
                         candidates.append((float(m_sc), int(m_bid)))
 
@@ -2922,6 +3065,8 @@ class KVHawkWorkspace:
                             allowed_bids=eff_allowed,
                             namespaces=req_ns,
                             strict_allowed=has_filters,
+                            mount_names=routed_mounts,
+                            on_shard_access=self._touch_mounted_shard,
                         )
                     )
                     rrf_scores: dict[int, float] = {}
@@ -3967,7 +4112,8 @@ class KVHawkWorkspace:
                 for m_name, entry in self.blocks._mounts.items():
                     if req_ns is not None and entry.namespace not in req_ns:
                         continue
-                    fmeta = entry.snap.file_stats.get(norm_rel)
+                    snap = entry.ensure_open()
+                    fmeta = snap.file_stats.get(norm_rel) if snap is not None else None
                     if fmeta and fmeta.get("bids"):
                         for lb in fmeta["bids"]:
                             gb = entry.start_bid + int(lb)
@@ -4514,6 +4660,26 @@ class KVHawkWorkspace:
         with self._rlock:
             return sorted(ns for ns, bids in self._ns_to_bids.items() if bids)
 
+    def _touch_mounted_shard(self, mount_name: str) -> None:
+        """Mark `mount_name` as most-recently-used and close cold shard mmaps if open count > `max_open_shards`."""
+        name = str(mount_name)
+        if name not in self._image_mounts:
+            return
+        if name in self._open_shard_lru:
+            self._open_shard_lru.move_to_end(name)
+        else:
+            self._open_shard_lru[name] = None
+        while len(self._open_shard_lru) > self._max_open_shards:
+            cold_name, _ = self._open_shard_lru.popitem(last=False)
+            if cold_name == name:
+                self._open_shard_lru[cold_name] = None
+                break
+            self.blocks.close_mount_mmap(cold_name)
+            self._mount_tlbs.close_shard_mmap(cold_name)
+            if self._cpu_dense is not None:
+                self._cpu_dense.close_mount_mmap(cold_name)
+            self._sym_graph.evict_mounted_graph_mmap(cold_name)
+
     def mount_image(
         self,
         name: str,
@@ -4560,6 +4726,7 @@ class KVHawkWorkspace:
                     start_bid,
                     namespace=ns,
                     source=f"kvimage:{img_man.get('ref', name)}",
+                    on_open=self._touch_mounted_shard,
                 )
                 attached_blocks = True
                 n_mounted = end_b - start_b
@@ -4572,7 +4739,17 @@ class KVHawkWorkspace:
                         vocab_size=int(cache_man.get("vocab_size", 262144)),
                         top_rare_per_block=int(cache_man.get("top_rare_per_block", 64)),
                     )
-                    self._mount_tlbs.attach(name, tlb, bid_offset=start_b, namespace=ns)
+                    self._mount_tlbs.attach(
+                        name,
+                        tlb,
+                        bid_offset=start_b,
+                        namespace=ns,
+                        cache_dir=img_dir,
+                        n_blocks=snap.n_records,
+                        block_size=int(cache_man.get("_block_size", cache_man.get("block_size", self.block_size))),
+                        vocab_size=int(cache_man.get("vocab_size", 262144)),
+                        top_rare_per_block=int(cache_man.get("top_rare_per_block", 64)),
+                    )
                     attached_tlb = True
 
                 if self._cpu_dense is not None and n_mounted > 0:
@@ -4614,6 +4791,7 @@ class KVHawkWorkspace:
 
                 self._image_mounts[name] = (start_b, end_b, ns)
                 self._mount_namespaces[name] = ns
+                self._touch_mounted_shard(name)
                 return {
                     "name": name,
                     "ref": img_man.get("ref", str(image_path_or_ref)),
@@ -4712,6 +4890,7 @@ class KVHawkWorkspace:
     def unmount_cartridge(self, name: str) -> dict:
         with self._wlock:
             self._mount_namespaces.pop(name, None)
+            self._open_shard_lru.pop(name, None)
             if name in self._image_mounts:
                 t0 = time.perf_counter()
                 start_b, end_b, _ns = self._image_mounts.pop(name)
