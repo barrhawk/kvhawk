@@ -307,6 +307,38 @@
           "kvhawk_peak_vram_gib": 48.869,
           "ttft_speedup_x": 39.66
         }
+      },
+      "per_layer_dispatch": {
+        "L0": "sdpa_efficient_sliding_d256",
+        "L1": "sdpa_efficient_sliding_d256",
+        "L2": "sdpa_efficient_sliding_d256",
+        "L3": "sdpa_efficient_sliding_d256",
+        "L4": "sdpa_efficient_sliding_d256",
+        "L5": "triton_flash_d512",
+        "L6": "sdpa_efficient_sliding_d256",
+        "L7": "sdpa_efficient_sliding_d256",
+        "L8": "sdpa_efficient_sliding_d256",
+        "L9": "sdpa_efficient_sliding_d256",
+        "L10": "sdpa_efficient_sliding_d256",
+        "L11": "triton_flash_d512",
+        "L12": "sdpa_efficient_sliding_d256",
+        "L13": "sdpa_efficient_sliding_d256",
+        "L14": "sdpa_efficient_sliding_d256",
+        "L15": "sdpa_efficient_sliding_d256",
+        "L16": "sdpa_efficient_sliding_d256",
+        "L17": "triton_flash_d512",
+        "L18": "sdpa_efficient_sliding_d256",
+        "L19": "sdpa_efficient_sliding_d256",
+        "L20": "sdpa_efficient_sliding_d256",
+        "L21": "sdpa_efficient_sliding_d256",
+        "L22": "sdpa_efficient_sliding_d256",
+        "L23": "triton_flash_d512",
+        "L24": "sdpa_efficient_sliding_d256",
+        "L25": "sdpa_efficient_sliding_d256",
+        "L26": "sdpa_efficient_sliding_d256",
+        "L27": "sdpa_efficient_sliding_d256",
+        "L28": "sdpa_efficient_sliding_d256",
+        "L29": "triton_flash_d512"
       }
     },
     "hybrid_fast_crossover_a100_80gb": {
@@ -576,15 +608,20 @@
           "n_modules": 19,
           "forbid_unsafe_compile_passed": 8,
           "forbid_unsafe_compile_rate": 0.4211,
+          "any_attempt_compile_passed": 13,
+          "any_attempt_compile_rate": 0.6842,
           "clippy_passed": 5,
           "clippy_rate": 0.2632,
+          "any_attempt_clippy_passed": 8,
+          "any_attempt_clippy_rate": 0.4211,
+          "any_attempt_100pct_diff": 5,
           "pass_at_1": 1,
           "pass_at_1_rate": 0.0526,
           "pass_at_3": 3,
           "pass_at_3_rate": 0.1579,
           "vectors_passed": 531,
-          "vectors_total": 642,
-          "vector_pass_rate": 0.8271,
+          "vectors_total": 2652,
+          "vector_pass_rate": 0.2002,
           "mean_e2e_s": 124.87,
           "median_paged_tokens": 11777.0,
           "max_peak_vram_gib": 53.409,
@@ -598,14 +635,19 @@
           "n_modules": 1,
           "forbid_unsafe_compile_passed": 0,
           "forbid_unsafe_compile_rate": 0.0,
+          "any_attempt_compile_passed": 0,
+          "any_attempt_compile_rate": 0.0,
           "clippy_passed": 0,
           "clippy_rate": 0.0,
+          "any_attempt_clippy_passed": 0,
+          "any_attempt_clippy_rate": 0.0,
+          "any_attempt_100pct_diff": 0,
           "pass_at_1": 0,
           "pass_at_1_rate": 0.0,
           "pass_at_3": 0,
           "pass_at_3_rate": 0.0,
           "vectors_passed": 0,
-          "vectors_total": 0,
+          "vectors_total": 1206,
           "vector_pass_rate": 0.0,
           "mean_e2e_s": 265.61,
           "median_paged_tokens": 12426.0,
@@ -620,15 +662,20 @@
           "n_modules": 18,
           "forbid_unsafe_compile_passed": 8,
           "forbid_unsafe_compile_rate": 0.4444,
+          "any_attempt_compile_passed": 13,
+          "any_attempt_compile_rate": 0.7222,
           "clippy_passed": 5,
           "clippy_rate": 0.2778,
+          "any_attempt_clippy_passed": 8,
+          "any_attempt_clippy_rate": 0.4444,
+          "any_attempt_100pct_diff": 5,
           "pass_at_1": 1,
           "pass_at_1_rate": 0.0556,
           "pass_at_3": 3,
           "pass_at_3_rate": 0.1667,
           "vectors_passed": 531,
-          "vectors_total": 642,
-          "vector_pass_rate": 0.8271,
+          "vectors_total": 1446,
+          "vector_pass_rate": 0.3672,
           "mean_e2e_s": 117.05,
           "median_paged_tokens": 11773.0,
           "max_peak_vram_gib": 53.403,
@@ -643,15 +690,20 @@
             "n_modules": 6,
             "forbid_unsafe_compile_passed": 2,
             "forbid_unsafe_compile_rate": 0.3333,
+            "any_attempt_compile_passed": 4,
+            "any_attempt_compile_rate": 0.6667,
             "clippy_passed": 1,
             "clippy_rate": 0.1667,
+            "any_attempt_clippy_passed": 2,
+            "any_attempt_clippy_rate": 0.3333,
+            "any_attempt_100pct_diff": 1,
             "pass_at_1": 0,
             "pass_at_1_rate": 0.0,
             "pass_at_3": 1,
             "pass_at_3_rate": 0.1667,
             "vectors_passed": 142,
-            "vectors_total": 160,
-            "vector_pass_rate": 0.8875,
+            "vectors_total": 484,
+            "vector_pass_rate": 0.2934,
             "mean_e2e_s": 119.98,
             "median_paged_tokens": 11773.0,
             "max_peak_vram_gib": 53.273,
@@ -665,15 +717,20 @@
             "n_modules": 6,
             "forbid_unsafe_compile_passed": 4,
             "forbid_unsafe_compile_rate": 0.6667,
+            "any_attempt_compile_passed": 6,
+            "any_attempt_compile_rate": 1.0,
             "clippy_passed": 3,
             "clippy_rate": 0.5,
+            "any_attempt_clippy_passed": 4,
+            "any_attempt_clippy_rate": 0.6667,
+            "any_attempt_100pct_diff": 3,
             "pass_at_1": 0,
             "pass_at_1_rate": 0.0,
             "pass_at_3": 1,
             "pass_at_3_rate": 0.1667,
             "vectors_passed": 290,
-            "vectors_total": 320,
-            "vector_pass_rate": 0.9062,
+            "vectors_total": 480,
+            "vector_pass_rate": 0.6042,
             "mean_e2e_s": 112.79,
             "median_paged_tokens": 11987.0,
             "max_peak_vram_gib": 53.403,
@@ -687,15 +744,20 @@
             "n_modules": 6,
             "forbid_unsafe_compile_passed": 2,
             "forbid_unsafe_compile_rate": 0.3333,
+            "any_attempt_compile_passed": 3,
+            "any_attempt_compile_rate": 0.5,
             "clippy_passed": 1,
             "clippy_rate": 0.1667,
+            "any_attempt_clippy_passed": 2,
+            "any_attempt_clippy_rate": 0.3333,
+            "any_attempt_100pct_diff": 1,
             "pass_at_1": 1,
             "pass_at_1_rate": 0.1667,
             "pass_at_3": 1,
             "pass_at_3_rate": 0.1667,
             "vectors_passed": 99,
-            "vectors_total": 162,
-            "vector_pass_rate": 0.6111,
+            "vectors_total": 482,
+            "vector_pass_rate": 0.2054,
             "mean_e2e_s": 118.38,
             "median_paged_tokens": 11635.5,
             "max_peak_vram_gib": 53.329,
@@ -733,7 +795,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 1206,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 265.61,
           "peak_vram_gib": 53.409,
@@ -777,7 +839,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -809,7 +872,8 @@
               "diff_pass_rate": 1.0,
               "failure_category": "passed"
             }
-          ]
+          ],
+          "diff_pass_rate": 1.0
         },
         {
           "track": "track_b2_modules",
@@ -867,7 +931,8 @@
               "diff_pass_rate": 0.2125,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.2125
         },
         {
           "track": "track_b2_modules",
@@ -881,7 +946,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 144.05,
           "peak_vram_gib": 53.035,
@@ -925,7 +990,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -939,7 +1005,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 127.38,
           "peak_vram_gib": 53.206,
@@ -983,7 +1049,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -997,7 +1064,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 136.88,
           "peak_vram_gib": 53.12,
@@ -1041,7 +1108,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -1055,7 +1123,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 143.42,
           "peak_vram_gib": 52.99,
@@ -1099,7 +1167,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -1144,7 +1213,8 @@
               "diff_pass_rate": 1.0,
               "failure_category": "passed"
             }
-          ]
+          ],
+          "diff_pass_rate": 1.0
         },
         {
           "track": "track_b2_modules",
@@ -1202,7 +1272,8 @@
               "diff_pass_rate": 0.775,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.775
         },
         {
           "track": "track_b2_modules",
@@ -1216,7 +1287,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 151.63,
           "peak_vram_gib": 53.14,
@@ -1260,7 +1331,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -1274,7 +1346,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 144.07,
           "peak_vram_gib": 53.071,
@@ -1318,7 +1390,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -1332,7 +1405,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 83,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 119.93,
           "peak_vram_gib": 53.273,
@@ -1376,7 +1449,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -1390,7 +1464,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 81,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 144.19,
           "peak_vram_gib": 53.065,
@@ -1434,7 +1508,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -1479,7 +1554,8 @@
               "diff_pass_rate": 1.0,
               "failure_category": "passed"
             }
-          ]
+          ],
+          "diff_pass_rate": 1.0
         },
         {
           "track": "track_b2_modules",
@@ -1537,7 +1613,8 @@
               "diff_pass_rate": 0.9625,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.9625
         },
         {
           "track": "track_b2_modules",
@@ -1551,7 +1628,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 135.73,
           "peak_vram_gib": 53.386,
@@ -1595,7 +1672,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -1609,7 +1687,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 130.7,
           "peak_vram_gib": 53.403,
@@ -1653,7 +1731,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -1711,7 +1790,8 @@
               "diff_pass_rate": 1.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 1.0
         },
         {
           "track": "track_b2_modules",
@@ -1769,7 +1849,8 @@
               "diff_pass_rate": 0.6625,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.6625
         }
       ]
     },
@@ -1779,15 +1860,20 @@
           "n_modules": 19,
           "forbid_unsafe_compile_passed": 15,
           "forbid_unsafe_compile_rate": 0.7895,
+          "any_attempt_compile_passed": 16,
+          "any_attempt_compile_rate": 0.8421,
           "clippy_passed": 6,
           "clippy_rate": 0.3158,
+          "any_attempt_clippy_passed": 9,
+          "any_attempt_clippy_rate": 0.4737,
+          "any_attempt_100pct_diff": 4,
           "pass_at_1": 1,
           "pass_at_1_rate": 0.0526,
           "pass_at_3": 2,
           "pass_at_3_rate": 0.1053,
           "vectors_passed": 567,
-          "vectors_total": 1043,
-          "vector_pass_rate": 0.5436,
+          "vectors_total": 2652,
+          "vector_pass_rate": 0.2138,
           "mean_e2e_s": 149.39,
           "median_paged_tokens": 5178.0,
           "max_peak_vram_gib": 48.359,
@@ -1801,14 +1887,19 @@
           "n_modules": 1,
           "forbid_unsafe_compile_passed": 0,
           "forbid_unsafe_compile_rate": 0.0,
+          "any_attempt_compile_passed": 0,
+          "any_attempt_compile_rate": 0.0,
           "clippy_passed": 0,
           "clippy_rate": 0.0,
+          "any_attempt_clippy_passed": 0,
+          "any_attempt_clippy_rate": 0.0,
+          "any_attempt_100pct_diff": 0,
           "pass_at_1": 0,
           "pass_at_1_rate": 0.0,
           "pass_at_3": 0,
           "pass_at_3_rate": 0.0,
           "vectors_passed": 0,
-          "vectors_total": 0,
+          "vectors_total": 1206,
           "vector_pass_rate": 0.0,
           "mean_e2e_s": 351.1,
           "median_paged_tokens": 4731.0,
@@ -1823,15 +1914,20 @@
           "n_modules": 18,
           "forbid_unsafe_compile_passed": 15,
           "forbid_unsafe_compile_rate": 0.8333,
+          "any_attempt_compile_passed": 16,
+          "any_attempt_compile_rate": 0.8889,
           "clippy_passed": 6,
           "clippy_rate": 0.3333,
+          "any_attempt_clippy_passed": 9,
+          "any_attempt_clippy_rate": 0.5,
+          "any_attempt_100pct_diff": 4,
           "pass_at_1": 1,
           "pass_at_1_rate": 0.0556,
           "pass_at_3": 2,
           "pass_at_3_rate": 0.1111,
           "vectors_passed": 567,
-          "vectors_total": 1043,
-          "vector_pass_rate": 0.5436,
+          "vectors_total": 1446,
+          "vector_pass_rate": 0.3921,
           "mean_e2e_s": 138.18,
           "median_paged_tokens": 5207.0,
           "max_peak_vram_gib": 48.359,
@@ -1846,15 +1942,20 @@
             "n_modules": 6,
             "forbid_unsafe_compile_passed": 5,
             "forbid_unsafe_compile_rate": 0.8333,
+            "any_attempt_compile_passed": 5,
+            "any_attempt_compile_rate": 0.8333,
             "clippy_passed": 2,
             "clippy_rate": 0.3333,
+            "any_attempt_clippy_passed": 4,
+            "any_attempt_clippy_rate": 0.6667,
+            "any_attempt_100pct_diff": 1,
             "pass_at_1": 0,
             "pass_at_1_rate": 0.0,
             "pass_at_3": 0,
             "pass_at_3_rate": 0.0,
             "vectors_passed": 147,
-            "vectors_total": 321,
-            "vector_pass_rate": 0.4579,
+            "vectors_total": 484,
+            "vector_pass_rate": 0.3037,
             "mean_e2e_s": 157.84,
             "median_paged_tokens": 5166.0,
             "max_peak_vram_gib": 48.339,
@@ -1868,15 +1969,20 @@
             "n_modules": 6,
             "forbid_unsafe_compile_passed": 6,
             "forbid_unsafe_compile_rate": 1.0,
+            "any_attempt_compile_passed": 6,
+            "any_attempt_compile_rate": 1.0,
             "clippy_passed": 3,
             "clippy_rate": 0.5,
+            "any_attempt_clippy_passed": 4,
+            "any_attempt_clippy_rate": 0.6667,
+            "any_attempt_100pct_diff": 2,
             "pass_at_1": 0,
             "pass_at_1_rate": 0.0,
             "pass_at_3": 1,
             "pass_at_3_rate": 0.1667,
             "vectors_passed": 299,
-            "vectors_total": 400,
-            "vector_pass_rate": 0.7475,
+            "vectors_total": 480,
+            "vector_pass_rate": 0.6229,
             "mean_e2e_s": 109.94,
             "median_paged_tokens": 5042.5,
             "max_peak_vram_gib": 48.334,
@@ -1890,15 +1996,20 @@
             "n_modules": 6,
             "forbid_unsafe_compile_passed": 4,
             "forbid_unsafe_compile_rate": 0.6667,
+            "any_attempt_compile_passed": 5,
+            "any_attempt_compile_rate": 0.8333,
             "clippy_passed": 1,
             "clippy_rate": 0.1667,
+            "any_attempt_clippy_passed": 1,
+            "any_attempt_clippy_rate": 0.1667,
+            "any_attempt_100pct_diff": 1,
             "pass_at_1": 1,
             "pass_at_1_rate": 0.1667,
             "pass_at_3": 1,
             "pass_at_3_rate": 0.1667,
             "vectors_passed": 121,
-            "vectors_total": 322,
-            "vector_pass_rate": 0.3758,
+            "vectors_total": 482,
+            "vector_pass_rate": 0.251,
             "mean_e2e_s": 146.77,
             "median_paged_tokens": 5596.5,
             "max_peak_vram_gib": 48.359,
@@ -1986,7 +2097,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 1206,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 351.1,
           "peak_vram_gib": 48.313,
@@ -2042,7 +2153,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -2079,7 +2191,8 @@
               "diff_pass_rate": 1.0,
               "failure_category": "passed"
             }
-          ]
+          ],
+          "diff_pass_rate": 1.0
         },
         {
           "track": "track_b2_modules",
@@ -2150,7 +2263,8 @@
               "diff_pass_rate": 0.4875,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.4875
         },
         {
           "track": "track_b2_modules",
@@ -2165,7 +2279,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 150.25,
           "peak_vram_gib": 48.338,
@@ -2221,7 +2335,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -2292,7 +2407,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -2307,7 +2423,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 192.74,
           "peak_vram_gib": 48.343,
@@ -2363,7 +2479,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -2434,7 +2551,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -2505,7 +2623,8 @@
               "diff_pass_rate": 0.2,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.2
         },
         {
           "track": "track_b2_modules",
@@ -2576,7 +2695,8 @@
               "diff_pass_rate": 0.0625,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0625
         },
         {
           "track": "track_b2_modules",
@@ -2647,7 +2767,8 @@
               "diff_pass_rate": 0.75,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.75
         },
         {
           "track": "track_b2_modules",
@@ -2662,7 +2783,7 @@
           "forbid_unsafe_compile_ok": false,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "rust_borrow_idiom_errors",
           "e2e_s": 192.95,
           "peak_vram_gib": 48.314,
@@ -2718,7 +2839,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -2733,7 +2855,7 @@
           "forbid_unsafe_compile_ok": true,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 83,
           "final_failure_category": "c_context_semantic_errors",
           "e2e_s": 170.87,
           "peak_vram_gib": 48.339,
@@ -2789,7 +2911,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -2860,7 +2983,8 @@
               "diff_pass_rate": 0.8148,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.8148
         },
         {
           "track": "track_b2_modules",
@@ -2914,7 +3038,8 @@
               "diff_pass_rate": 1.0,
               "failure_category": "passed"
             }
-          ]
+          ],
+          "diff_pass_rate": 1.0
         },
         {
           "track": "track_b2_modules",
@@ -2985,7 +3110,8 @@
               "diff_pass_rate": 0.9625,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.9625
         },
         {
           "track": "track_b2_modules",
@@ -3000,7 +3126,7 @@
           "forbid_unsafe_compile_ok": true,
           "clippy_ok": false,
           "diff_passed": 0,
-          "diff_total": 0,
+          "diff_total": 80,
           "final_failure_category": "c_context_semantic_errors",
           "e2e_s": 112.66,
           "peak_vram_gib": 48.322,
@@ -3056,7 +3182,8 @@
               "diff_pass_rate": 0.0,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.0
         },
         {
           "track": "track_b2_modules",
@@ -3127,7 +3254,8 @@
               "diff_pass_rate": 0.3375,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.3375
         },
         {
           "track": "track_b2_modules",
@@ -3198,7 +3326,8 @@
               "diff_pass_rate": 1.0,
               "failure_category": "rust_borrow_idiom_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 1.0
         },
         {
           "track": "track_b2_modules",
@@ -3269,7 +3398,8 @@
               "diff_pass_rate": 0.4375,
               "failure_category": "c_context_semantic_errors"
             }
-          ]
+          ],
+          "diff_pass_rate": 0.4375
         }
       ]
     }

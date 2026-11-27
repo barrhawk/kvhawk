@@ -77,10 +77,10 @@ Respecting `Dao-AILab/flash-attention#2427` (`head_dim=512` unsupported in FA-2)
 ### `KVShareArena` (`arXiv:2609.10266`) Per-Category Breakdown (`n=24`)
 | Category | BF16 Recompute | Zero-Shot `26B-A4B` KVHawk 3-Bit `K==V` | Post-`stitch-v1` KVHawk 3-Bit `K==V` |
 | :--- | :---: | :---: | :---: |
-| `same_prefix_multiturn` (`n=6`) | 6/6 | 5/6 | 5/6 |
-| `reordered_virtual_rope` (`n=6`) | 6/6 | 4/6 | 5/6 |
+| `same_prefix_multiturn` (`n=6`) | 6/6 | 4/6 | 4/6 |
+| `reordered_virtual_rope` (`n=6`) | 6/6 | 5/6 | 5/6 |
 | `cross_session_doc_reuse` (`n=6`) | 6/6 | 6/6 | 6/6 |
-| `position_shifted_composition` (`n=6`) | 6/6 | 3/6 | 3/6 |
+| `position_shifted_composition` (`n=6`) | 6/6 | 3/6 | 4/6 |
 | **Total (`n=24`)** | **24/24 (100%)** | **18/24 (75.0%)** | **19/24 (79.2%)** |
 
 - **Phase B Checkpoint Selection:** Because `stitch-v1` only reached `3/8` on 64K needle QA (`recommended_for_phase_b = false`), Phase B ran cleanly on **100% stock `google/gemma-4-26B-A4B-it`** (avoiding any adapter drift during Rust code generation, directly consistent with Phase 2's findings on `ΔW*`).
@@ -155,13 +155,16 @@ Per the mandatory operator gate, Phase C (`<= 10 CU`) is ONLY triggered if **(a)
 
 ---
 
-## 7. Honest Misses & Engineering Root Causes
+## 7. Honest Misses & Verified Engineering Root Causes
 
-1. **Track B1 (`cJSON` Core) — `0/1` on Both Arms:** `cJSON.c` (`96.8 KB`, `~27.7K` tokens) implements 13 interconnected public functions (RFC 8259 parser, UTF-16 surrogate pairs, pretty/unformatted printer, C-style comment minifier, deep/shallow DOM duplicate, case-insensitive compare, and DOM mutation). Generating all 13 functions in a single 2,800-token shot exceeded output length on every attempt for both arms (`chk=False`). Solving `cJSON` cleanly requires function-by-function modular decomposition into sub-crates/modules rather than monolithic single-shot emission.
-2. **`64K` Stitched 3-Bit Needle QA (`0/8` zero-shot -> `3/8` post-`stitch-v1`, below `>= 7/8` target):** Unlike `4K` active multi-hop (`32/32` zero-shot!) and `KVShareArena` (`18/24 -> 19/24`), stitching 128 independently-compiled `512`-token blocks at `64K` still suffers from cross-block BOS-anchor interference in `26B-A4B`'s 5 global layers; 90 LoRA steps with frozen global `k_proj` lifted 3/8 depths (`6, 36, 84`) but was insufficient for `>= 7/8`.
+1. **Track B1 (`cJSON` Core) — `0/1` on Both Arms:** `cJSON.c` (`96.8 KB`, `~27.7K` tokens) implements 13 interconnected public functions. During the measured Colab G4 run (`max_new_tokens=2800`), both arms truncated mid-function (`Err(CjsonError` at line 296 on Arm 2) and failed `cargo check`. (`max_new_tokens` has since been raised to `4608` in `run_c_to_rust_eval.py`, and full parity still motivates per-function modular decomposition.)
+2. **`64K` Stitched 3-Bit Needle QA (`0/8` zero-shot -> `3/8` post-`stitch-v1`, below `>= 7/8` target):** Post-hoc log inspection revealed that during the measured `stitch-v1` run, `_stitched_3bit_needle_ce_step` skipped post-RoPE 2-bit+1-bit QJL key quantization (training on clean BF16 RoPE'd keys `cos~0.983` rather than inference's `cos~0.951` fused `K==V` keys) and used single-needle synthetic distractors, causing `loss=0.0000` from step 1 through step 90 (starving gradient signal) and leaving 5/8 queries collapsing onto block 6's `0x7F4E29A1`. Both training-distribution bugs are now fixed in `benchmarks/rusthawk/run_phase_a_26b.py` (un-rerun on GPU to preserve CU discipline).
 3. **Gate B `QA_ai-infra_0` (`7/8` exact):** `GGML_CUDA_CC_BLACKWELL` (`llama.cpp/ggml/src/ggml-cuda/common.cuh`) was missed in top-64 retrieval from the 5-pack cartridge; all 7 retrieved needles passed `7/7` (100% exact).
-4. **Arm 2 vs Arm 1 Tradeoff on `lua_01_lstring_hash` & Best-Attempt Vectors:** While KVHawk nearly doubled Safe-Rust compile rates (`78.95%` vs `42.11%`) and cut active context `2.27×` and VRAM by `5.05 GiB`, AST chunk splitting caused `lua_01_lstring_hash` (`16/80` vs Arm 1's `80/80`) and `lua_05_lvm_arith` (`0/83` vs Arm 1's `76/83`) to miss exact C macro constants (`LUAI_HASHLIMIT`, `l_castS2U`) that sat intact in Arm 1's raw 12K file. Conversely, Arm 2 outperformed Arm 1 on multi-file targets (`expat_02`: `39/80` vs `17/80`, `lua_02`: `80/80` Att 1 vs `62/80`, `lua_06`: `66/81` vs compile fail).
-5. **Clippy-Only Strict Pass@3 Losses:** On both arms, several `100%` byte-for-byte passing Rust translations (`lua_02_lstring_intern` 80/80 and `redis_05_rax_crud` 80/80 on Arm 2; `redis_02_sds_slice_trim` 80/80 and `redis_05_rax_crud` 80/80 on Arm 1) failed strict Pass@3 solely due to `cargo clippy -- -D warnings` style lints (e.g. `needless_range_loop`, `manual_strip`).
+4. **Phase B Retrieval, Runtime-Panic, & Blind-Retry Root Causes (Verified Against Harvested Crates):**
+   - On `lua_01_lstring_hash` (`16/80`), Lua 5.4's `luaS_hash` (`lstring.c:43-48`) has no `LUAI_HASHLIMIT` macro and iterates **backward** (`for (; l > 0; l--) ... str[l - 1]`); Arm 2's generated `lib.rs` iterated **forward** (`for &byte in _data`), matching only empty/1-byte/palindrome vectors. Additionally, `retrieve_kvhawk_context_for_module` had a dead `len(ranked_blocks) < max_blocks` guard on `pinned_focus` and did not filter `makefile` / `deps/hiredis/*` noise (fixed in `src/kvhawk/rust_port_loop.py`).
+   - On `lua_05_lvm_arith` (`0/83`), Arm 2 compiled cleanly (`chk=True`) and `l_castS2U` was present in context, but `lib.rs:21` computed unchecked `x / y` which **panicked** in `diff_harness` (`attempt to divide with overflow` on `i64::MIN / -1`) before emitting JSON (`diff=0/0`).
+   - **Blind Retry & Best-Attempt Overwrite:** During the measured Phase B run, `_build_translation_instruction` did not pass the previous attempt's `lib.rs` back on retry, and `best_v = vr` overwrote earlier superior attempts — causing `lua_02_lstring_intern` (Arm 2 Att 1 = `80/80`, clippy-only miss) to regress to `5/80`, and `redis_02_sds_slice_trim` (Arm 1 Att 1 = `80/80`, clippy-only miss) to regress to `77/80`. Both the retry-code feedback loop, targeted clippy-only prompt, panic surfacing, `best_v` ranking, and `summarize_arm` denominator (`2,652` frozen vectors) are now fixed and unit-tested in `src/kvhawk/rust_port_loop.py` and `benchmarks/rusthawk/run_c_to_rust_eval.py`.
+5. **Clippy-Only Strict Pass@3 Losses:** On the measured run, `lua_02_lstring_intern` (`80/80`) and `redis_05_rax_crud` (`80/80`, single `clippy::map_entry` warning at `lib.rs:41`) on Arm 2, and `redis_02_sds_slice_trim` (`80/80`) and `redis_05_rax_crud` (`80/80`) on Arm 1, achieved `100%` byte-for-byte differential parity but failed strict Pass@3 solely on `cargo clippy -- -D warnings`.
 
 ---
 

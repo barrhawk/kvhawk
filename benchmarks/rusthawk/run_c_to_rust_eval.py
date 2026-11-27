@@ -47,8 +47,10 @@ from kvhawk.rust_port_loop import (
     compute_topological_module_order,
     evaluate_phase_c_gate,
     extract_rust_code_from_response,
+    is_better_attempt as _is_better_attempt,
     mount_rusthawk_archive,
     retrieve_kvhawk_context_for_module,
+    summarize_rusthawk_arm as summarize_arm,
     verify_rust_workspace,
     write_verified_rust_kvlayer,
 )
@@ -96,7 +98,7 @@ def load_all_module_specs(prestage_dir: Path) -> list[dict[str, Any]]:
             "cJSON_ReplaceItemInObject",
         ],
         "vector_count": 1206,
-        "max_new_tokens": 2800,
+        "max_new_tokens": 4608,
     })
 
     # Track B2: 18 held-out modules
@@ -204,7 +206,13 @@ def _read_stub_and_harness_contract(ws_dir: Path) -> tuple[str, str]:
     return stub, harness[:3600]
 
 
-def _build_translation_instruction(spec: dict[str, Any], stub_rs: str, harness_excerpt: str, feedback: str | None = None) -> str:
+def _build_translation_instruction(
+    spec: dict[str, Any],
+    stub_rs: str,
+    harness_excerpt: str,
+    feedback: str | None = None,
+    previous_code: str | None = None,
+) -> str:
     syms = ", ".join(spec["target_symbols"])
     parts = [
         f"Task: Translate C module `{spec['module_id']}` (repo=`{spec['repo']}`, target symbols: {syms}) into 100% pure Safe Rust.",
@@ -221,6 +229,10 @@ def _build_translation_instruction(spec: dict[str, Any], stub_rs: str, harness_e
         "--- DIFFERENTIAL HARNESS USAGE EXCERPT (READ-ONLY SPECIFICATION) ---",
         harness_excerpt.strip(),
     ]
+    if previous_code:
+        # Include line-numbered previous `lib.rs` so rustc/clippy line references are actionable on retry!
+        numbered = "\n".join(f"{i + 1:4d}: {ln}" for i, ln in enumerate(previous_code.splitlines()[:260]))
+        parts.extend(["", "--- PREVIOUS ATTEMPT `translated_core/src/lib.rs` (EDIT & FIX THIS) ---", numbered])
     if feedback:
         parts.extend(["", "--- PREVIOUS ATTEMPT VERIFIER FEEDBACK ---", feedback.strip()])
     return "\n".join(parts)
@@ -261,15 +273,17 @@ def run_arm1_vanilla_flat(
 
         t_mod0 = time.perf_counter()
         feedback: str | None = None
+        prev_code: str | None = None
         attempts_log: list[dict[str, Any]] = []
         pass_at_1 = False
         pass_at_3 = False
         best_v: dict[str, Any] = {}
+        best_code: str = stub_rs
         peak_vram = 0.0
         prompt_toks = 0
 
         for attempt in range(1, max_retries + 1):
-            instr = _build_translation_instruction(spec, stub_rs, harness_ex, feedback=feedback)
+            instr = _build_translation_instruction(spec, stub_rs, harness_ex, feedback=feedback, previous_code=prev_code)
             full_prompt = f"{C_PRE}--- RAW C SOURCE FILES ---\n{raw_c_flat}\n\n{instr}{C_POST}"
             gen = engine.decode_raw_bf16(
                 full_prompt, max_new_tokens=int(spec["max_new_tokens"]), stop_on_rust_fence=True
@@ -281,7 +295,9 @@ def run_arm1_vanilla_flat(
             (ws_dir / "translated_core" / "src" / "lib.rs").write_text(rust_code, encoding="utf-8")
 
             vr = verify_rust_workspace(ws_dir, shared_target_dir=shared_target_dir)
-            best_v = vr
+            if _is_better_attempt(vr, best_v):
+                best_v = vr
+                best_code = rust_code
             attempts_log.append({
                 "attempt": attempt,
                 "gen_ms": gen["total_ms"],
@@ -291,8 +307,8 @@ def run_arm1_vanilla_flat(
                 "cargo_test_ok": vr["cargo_test_ok"],
                 "diff_harness_ok": vr["diff_harness_ok"],
                 "diff_passed": vr["diff_passed"],
-                "diff_total": vr["diff_total"],
-                "diff_pass_rate": round(vr["diff_pass_rate"], 4),
+                "diff_total": int(vr.get("diff_total") or spec["vector_count"]),
+                "diff_pass_rate": round(int(vr.get("diff_passed", 0)) / max(1, int(vr.get("diff_total") or spec["vector_count"])), 4),
                 "failure_category": vr["failure_category"],
             })
             log(
@@ -305,8 +321,14 @@ def run_arm1_vanilla_flat(
                     pass_at_1 = True
                 pass_at_3 = True
                 break
-            feedback = build_feedback_message(vr, attempt)
+            # Anchor next retry on the best attempt so far (prevents cascading regressions from broken retries!)
+            prev_code = best_code if best_v.get("cargo_check_ok") else rust_code
+            feedback = build_feedback_message(best_v if best_v.get("diff_harness_ok") else vr, attempt)
 
+        # Ensure harvested workspace retains the genuinely best attempt's `lib.rs`
+        (ws_dir / "translated_core" / "src" / "lib.rs").write_text(best_code, encoding="utf-8")
+        true_total = int(best_v.get("diff_total") or spec["vector_count"])
+        best_passed = int(best_v.get("diff_passed", 0))
         results.append({
             "arm": "arm1_vanilla_flat",
             "track": spec["track"],
@@ -320,9 +342,9 @@ def run_arm1_vanilla_flat(
             "pass_at_3": pass_at_3,
             "forbid_unsafe_compile_ok": bool(best_v.get("forbid_unsafe_ok") and best_v.get("cargo_check_ok")),
             "clippy_ok": bool(best_v.get("cargo_clippy_ok")),
-            "diff_passed": int(best_v.get("diff_passed", 0)),
-            "diff_total": int(best_v.get("diff_total", spec["vector_count"])),
-            "diff_pass_rate": round(float(best_v.get("diff_pass_rate", 0.0)), 4),
+            "diff_passed": best_passed,
+            "diff_total": true_total,
+            "diff_pass_rate": round(best_passed / max(1, true_total), 4),
             "final_failure_category": str(best_v.get("failure_category", "unknown")),
             "e2e_s": round(time.perf_counter() - t_mod0, 2),
             "peak_vram_gib": round(peak_vram, 3),
@@ -370,18 +392,20 @@ def run_arm2_kvhawk(
             max_blocks=10,
             max_tokens_budget=4096,
             include_rust_layers=True,
+            tenant_salt=getattr(engine, "tenant_salt", None),
         )
         blocks = list(ctx["blocks"])
 
         t_mod0 = time.perf_counter()
         feedback: str | None = None
+        prev_code: str | None = None
         attempts_log: list[dict[str, Any]] = []
         pass_at_1 = False
         pass_at_3 = False
         best_v: dict[str, Any] = {}
+        best_code: str = stub_rs
         peak_vram = 0.0
         paged_toks = 0
-        final_code = ""
 
         for attempt in range(1, max_retries + 1):
             # Multi-hop KV refinement on retry: query missing symbols/error tokens from mounted .kvimage!
@@ -395,7 +419,7 @@ def run_arm2_kvhawk(
                         if txt and all(txt[:120] not in b["text"] for b in cur_blocks):
                             cur_blocks.insert(0, {"text": f"// HOP-REFINED: {h.get('rel_path', '')}\n{txt}"})
 
-            instr = _build_translation_instruction(spec, stub_rs, harness_ex, feedback=feedback)
+            instr = _build_translation_instruction(spec, stub_rs, harness_ex, feedback=feedback, previous_code=prev_code)
             q_prompt = f"\n--- END ARCHIVE ---\n{instr}"
             dec = engine.page_and_decode(
                 cur_blocks,
@@ -410,11 +434,14 @@ def run_arm2_kvhawk(
             paged_toks = int(dec.paged_tokens)
 
             rust_code = extract_rust_code_from_response(dec.text)
-            final_code = rust_code
             (ws_dir / "translated_core" / "src" / "lib.rs").write_text(rust_code, encoding="utf-8")
 
             vr = verify_rust_workspace(ws_dir, shared_target_dir=shared_target_dir)
-            best_v = vr
+            if _is_better_attempt(vr, best_v):
+                best_v = vr
+                best_code = rust_code
+            att_total = int(vr.get("diff_total") or spec["vector_count"])
+            att_passed = int(vr.get("diff_passed", 0))
             attempts_log.append({
                 "attempt": attempt,
                 "paged_tokens": dec.paged_tokens,
@@ -427,9 +454,9 @@ def run_arm2_kvhawk(
                 "cargo_clippy_ok": vr["cargo_clippy_ok"],
                 "cargo_test_ok": vr["cargo_test_ok"],
                 "diff_harness_ok": vr["diff_harness_ok"],
-                "diff_passed": vr["diff_passed"],
-                "diff_total": vr["diff_total"],
-                "diff_pass_rate": round(vr["diff_pass_rate"], 4),
+                "diff_passed": att_passed,
+                "diff_total": att_total,
+                "diff_pass_rate": round(att_passed / max(1, att_total), 4),
                 "failure_category": vr["failure_category"],
             })
             log(
@@ -443,13 +470,17 @@ def run_arm2_kvhawk(
                 pass_at_3 = True
                 # Live .kvlayer Rust write-back so downstream callers page in verified structs/traits!
                 try:
-                    write_verified_rust_kvlayer(ws, mid, repo, final_code, layer_store_dir=out_layers_dir)
+                    write_verified_rust_kvlayer(ws, mid, repo, best_code, layer_store_dir=out_layers_dir)
                     layers_committed.append(mid)
                 except Exception as exc:
                     log(f"  Warning: .kvlayer write-back failed for {mid}: {exc}")
                 break
-            feedback = build_feedback_message(vr, attempt)
+            prev_code = best_code if best_v.get("cargo_check_ok") else rust_code
+            feedback = build_feedback_message(best_v if best_v.get("diff_harness_ok") else vr, attempt)
 
+        (ws_dir / "translated_core" / "src" / "lib.rs").write_text(best_code, encoding="utf-8")
+        true_total = int(best_v.get("diff_total") or spec["vector_count"])
+        best_passed = int(best_v.get("diff_passed", 0))
         results.append({
             "arm": "arm2_kvhawk_26b",
             "track": spec["track"],
@@ -463,9 +494,9 @@ def run_arm2_kvhawk(
             "pass_at_3": pass_at_3,
             "forbid_unsafe_compile_ok": bool(best_v.get("forbid_unsafe_ok") and best_v.get("cargo_check_ok")),
             "clippy_ok": bool(best_v.get("cargo_clippy_ok")),
-            "diff_passed": int(best_v.get("diff_passed", 0)),
-            "diff_total": int(best_v.get("diff_total", spec["vector_count"])),
-            "diff_pass_rate": round(float(best_v.get("diff_pass_rate", 0.0)), 4),
+            "diff_passed": best_passed,
+            "diff_total": true_total,
+            "diff_pass_rate": round(best_passed / max(1, true_total), 4),
             "final_failure_category": str(best_v.get("failure_category", "unknown")),
             "e2e_s": round(time.perf_counter() - t_mod0, 2),
             "peak_vram_gib": round(peak_vram, 3),
@@ -478,45 +509,6 @@ def run_arm2_kvhawk(
         "kvlayers_committed": layers_committed,
     }
     return results, meta
-
-
-def summarize_arm(results: list[dict[str, Any]]) -> dict[str, Any]:
-    def _agg(rows: list[dict[str, Any]]) -> dict[str, Any]:
-        n = max(1, len(rows))
-        tot_vec = sum(int(r["diff_total"]) for r in rows)
-        pas_vec = sum(int(r["diff_passed"]) for r in rows)
-        return {
-            "n_modules": len(rows),
-            "forbid_unsafe_compile_passed": sum(1 for r in rows if r["forbid_unsafe_compile_ok"]),
-            "forbid_unsafe_compile_rate": round(sum(1 for r in rows if r["forbid_unsafe_compile_ok"]) / n, 4),
-            "clippy_passed": sum(1 for r in rows if r["clippy_ok"]),
-            "clippy_rate": round(sum(1 for r in rows if r["clippy_ok"]) / n, 4),
-            "pass_at_1": sum(1 for r in rows if r["pass_at_1"]),
-            "pass_at_1_rate": round(sum(1 for r in rows if r["pass_at_1"]) / n, 4),
-            "pass_at_3": sum(1 for r in rows if r["pass_at_3"]),
-            "pass_at_3_rate": round(sum(1 for r in rows if r["pass_at_3"]) / n, 4),
-            "vectors_passed": pas_vec,
-            "vectors_total": tot_vec,
-            "vector_pass_rate": round(pas_vec / max(1, tot_vec), 4),
-            "mean_e2e_s": round(float(np.mean([r["e2e_s"] for r in rows])), 2) if rows else 0.0,
-            "median_paged_tokens": round(float(np.median([r["paged_tokens"] for r in rows])), 1) if rows else 0.0,
-            "max_peak_vram_gib": round(max((r["peak_vram_gib"] for r in rows), default=0.0), 3),
-            "failure_taxonomy": {
-                "passed": sum(1 for r in rows if r["pass_at_3"]),
-                "rust_borrow_idiom_errors": sum(1 for r in rows if (not r["pass_at_3"]) and r["final_failure_category"] == "rust_borrow_idiom_errors"),
-                "c_context_semantic_errors": sum(1 for r in rows if (not r["pass_at_3"]) and r["final_failure_category"] == "c_context_semantic_errors"),
-            },
-        }
-
-    b1 = [r for r in results if r["track"] == "track_b1_cjson"]
-    b2 = [r for r in results if r["track"] == "track_b2_modules"]
-    by_repo = {rp: _agg([r for r in b2 if r["repo"] == rp]) for rp in ("lua", "redis", "libexpat")}
-    return {
-        "overall": _agg(results),
-        "track_b1_cjson": _agg(b1),
-        "track_b2_modules": _agg(b2),
-        "track_b2_by_repo": by_repo,
-    }
 
 
 def main() -> None:

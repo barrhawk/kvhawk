@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import time
 from collections import defaultdict, deque
@@ -39,7 +40,14 @@ _RUST_BORROW_IDIOM_CODES = {
 }
 
 _UNSAFE_FORBID_RE = re.compile(r"^\s*#!\[forbid\(unsafe_code\)\]", re.MULTILINE)
-_UNSAFE_USE_RE = re.compile(r"\bunsafe\s*(\{|fn\b|impl\b|trait\b)|\bextern\s+\"C\"|#!?\[allow\(unsafe_code\)\]")
+_RUST_RAW_STR_RE = re.compile(r'b?r(#*)"[\s\S]*?"\1')
+_RUST_STR_RE = re.compile(r'b?"(?:\\.|[^"\\])*"')
+_UNSAFE_USE_RE = re.compile(
+    r"\bunsafe\s*(\{|fn\b|impl\b|trait\b)|\bextern\s+\"\"|#!?\[allow\(unsafe_code\)\]|#!?\[unsafe\s*\("
+)
+_NOISE_FILENAMES = {"makefile", "gnumakefile", "cmakelists.txt", "readme", "readme.md", "changes", "license"}
+_NOISE_SUFFIXES = {".md", ".txt", ".rst", ".yml", ".yaml", ".json", ".xml", ".html", ".mk", ".am", ".in", ".ac"}
+_C_MACRO_REF_RE = re.compile(r"\b(?:[A-Z][A-Z0-9_]{3,}|l_[A-Za-z0-9_]{2,}|cast_[A-Za-z0-9_]+)\b")
 _CODE_FENCE_RE = re.compile(r"```(?:rust|rs)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _RUSTC_ERR_CODE_RE = re.compile(r"error\[(E\d{4})\]")
 
@@ -223,6 +231,46 @@ def compute_topological_module_order(
     return ordered
 
 
+def _is_noise_rel_path(rel_path: str, src_file_set: set[str]) -> bool:
+    if not rel_path or rel_path in src_file_set:
+        return False
+    p = Path(rel_path)
+    if p.name.lower() in _NOISE_FILENAMES:
+        return True
+    if p.suffix.lower() in _NOISE_SUFFIXES:
+        return True
+    return False
+
+
+def _extract_macro_defs_for_refs(src_texts: dict[str, str], ref_names: set[str], max_chars: int = 2400) -> str:
+    """Extract `#define` (including multi-line continuations) for referenced C macros from pinned source/header files."""
+    if not ref_names:
+        return ""
+    found_lines: list[str] = []
+    seen_defs: set[str] = set()
+    total_chars = 0
+    for rel, txt in src_texts.items():
+        lines = txt.splitlines()
+        i = 0
+        while i < len(lines):
+            ln = lines[i]
+            m = re.match(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\b", ln)
+            if m and m.group(1) in ref_names and m.group(1) not in seen_defs:
+                seen_defs.add(m.group(1))
+                block = [f"// {rel}:{i + 1}", ln]
+                while ln.rstrip().endswith("\\") and (i + 1) < len(lines):
+                    i += 1
+                    ln = lines[i]
+                    block.append(ln)
+                chunk = "\n".join(block)
+                if total_chars + len(chunk) + 1 > max_chars:
+                    break
+                found_lines.append(chunk)
+                total_chars += len(chunk) + 1
+            i += 1
+    return "\n".join(found_lines)
+
+
 def retrieve_kvhawk_context_for_module(
     ws: KVHawkWorkspace,
     module_spec: dict[str, Any],
@@ -231,18 +279,21 @@ def retrieve_kvhawk_context_for_module(
     max_blocks: int = 12,
     max_tokens_budget: int = 3400,
     include_rust_layers: bool = True,
+    tenant_salt: str | None = None,
 ) -> dict[str, Any]:
     """Retrieve compact, dependency-aware blocks from mounted `.kvimage` + live `.kvlayer` via KVHawk.
 
     Combines:
       1. Tree-sitter `impact_analysis` on `source_files` (pulls headers/macros/callees in same namespace).
-      2. Hybrid KVHawk `search` targeting `target_symbols` + C file names.
+      2. Hybrid KVHawk `search` targeting `target_symbols` + C file names (filtering non-C build/doc noise).
       3. Live `.kvlayer` search for already-verified Safe-Rust modules in the same repo.
+      4. Pinned target-symbol function windows + referenced `#define` macro extraction from `source_files`.
     """
     t0 = time.perf_counter()
     repo = str(module_spec["repo"])
     mod_id = str(module_spec["module_id"])
     src_files = [str(f) for f in module_spec.get("source_files", [])]
+    src_file_set = set(src_files)
     target_syms = [str(s) for s in module_spec.get("target_symbols", [])]
 
     seen_keys: set[str] = set()
@@ -250,14 +301,17 @@ def retrieve_kvhawk_context_for_module(
 
     def _add_hit(hit: dict[str, Any], source_tag: str) -> None:
         txt = str(hit.get("text", "")).strip()
+        rel = str(hit.get("rel_path", ""))
         if not txt:
             return
-        key = f"{hit.get('rel_path', '')}:{hit.get('start_line', 0)}:{sha256_bytes(txt.encode('utf-8', 'ignore'))[:12]}"
+        if source_tag not in ("kvlayer_rust", "pinned_focus", "macro_defs") and _is_noise_rel_path(rel, src_file_set):
+            return
+        key = f"{rel}:{hit.get('start_line', 0)}:{sha256_bytes(txt.encode('utf-8', 'ignore'), tenant_salt=tenant_salt)[:12]}"
         if key in seen_keys:
             return
         seen_keys.add(key)
         ranked_blocks.append({
-            "rel_path": str(hit.get("rel_path", "")),
+            "rel_path": rel,
             "symbol": str(hit.get("symbol", "")),
             "start_line": int(hit.get("start_line", 0)),
             "end_line": int(hit.get("end_line", 0)),
@@ -311,31 +365,77 @@ def retrieve_kvhawk_context_for_module(
         except Exception:
             pass
 
-    # 5) Ensure exact target C definitions from pinned source files are NEVER missed if AST chunk split them
-    if repos_root is not None and len(ranked_blocks) < max_blocks:
+    # 5) ALWAYS ensure exact target C definitions + referenced `#define` macros from pinned source files are included!
+    if repos_root is not None:
         r_base = Path(repos_root) / repo
+        src_texts: dict[str, str] = {}
         for sf in src_files:
             fp = r_base / sf
-            if not fp.is_file():
-                continue
-            txt = fp.read_text(encoding="utf-8", errors="replace")
-            for sym in target_syms:
-                pos = txt.find(sym)
-                if pos >= 0:
-                    lo = max(0, pos - 600)
-                    hi = min(len(txt), pos + 3200)
-                    snippet = f"// File: {sf} (focused window around {sym})\n" + txt[lo:hi]
-                    _add_hit({"rel_path": sf, "symbol": sym, "start_line": 0, "end_line": 0, "score": 1.0, "text": snippet}, "pinned_focus")
+            if fp.is_file():
+                src_texts[sf] = fp.read_text(encoding="utf-8", errors="replace")
 
-    # Sort so exact source_files + live .kvlayer verified Rust blocks rank highest (nearest to prompt in 1024-tok sliding tail!)
-    src_file_set = set(src_files)
+        focused_snippets: list[str] = []
+        for sym in target_syms:
+            best_loc: tuple[int, str, int] | None = None
+            def_rx = re.compile(rf"\b{re.escape(sym)}\s*\(")
+            for sf, txt in src_texts.items():
+                is_c = sf.endswith(".c")
+                for m in def_rx.finditer(txt):
+                    # Prefer `.c` implementation with `{` shortly after `(` over `.h` prototype
+                    after = txt[m.end() : m.end() + 260]
+                    has_body = "{" in after and (";" not in after.split("{", 1)[0])
+                    score_loc = (4 if is_c else 1) + (4 if has_body else 0)
+                    if best_loc is None or score_loc > best_loc[0]:
+                        best_loc = (score_loc, sf, m.start())
+                if best_loc is None:
+                    pos = txt.find(sym)
+                    if pos >= 0:
+                        best_loc = (0, sf, pos)
+            if best_loc is not None:
+                _, sf, pos = best_loc
+                txt = src_texts[sf]
+                lo = max(0, pos - 400)
+                hi = min(len(txt), pos + 2400)
+                snippet = f"// File: {sf} (pinned definition window for {sym})\n" + txt[lo:hi]
+                focused_snippets.append(snippet)
+                _add_hit(
+                    {"rel_path": sf, "symbol": sym, "start_line": 0, "end_line": 0, "score": 2.0, "text": snippet},
+                    "pinned_focus",
+                )
+
+        # Pull referenced `#define` macros from pinned source/header files (fixes LUAI_HASHLIMIT, l_castS2U, etc.!)
+        ref_macros: set[str] = set()
+        for sn in focused_snippets:
+            ref_macros.update(_C_MACRO_REF_RE.findall(sn))
+        for b in ranked_blocks:
+            if b["rel_path"] in src_file_set:
+                ref_macros.update(_C_MACRO_REF_RE.findall(b["text"]))
+        macro_txt = _extract_macro_defs_for_refs(src_texts, ref_macros)
+        if macro_txt:
+            _add_hit(
+                {
+                    "rel_path": src_files[0] if src_files else "",
+                    "symbol": "macro_defs",
+                    "start_line": 0,
+                    "end_line": 0,
+                    "score": 2.5,
+                    "text": f"// Pinned C macro definitions referenced by {mod_id}\n{macro_txt}",
+                },
+                "macro_defs",
+            )
+
+    # Sort so live .kvlayer Rust + pinned macros/definitions + exact source_files rank highest; depenalize vendored deps/
     def _rank_key(b: dict[str, Any]) -> tuple[int, float]:
-        if b["source_tag"] == "kvlayer_rust":
+        rel = b["rel_path"]
+        tag = b["source_tag"]
+        if tag == "kvlayer_rust":
+            pri = 4
+        elif tag in ("macro_defs", "pinned_focus"):
             pri = 3
-        elif b["rel_path"] in src_file_set:
+        elif rel in src_file_set:
             pri = 2
-        elif b["source_tag"] == "pinned_focus":
-            pri = 2
+        elif rel.startswith(("deps/", "third_party/", "tests/", "examples/")):
+            pri = 0
         else:
             pri = 1
         return (pri, float(b.get("score", 0.0)))
@@ -420,9 +520,12 @@ def check_forbid_unsafe_static(rust_source: str) -> tuple[bool, list[str]]:
     reasons: list[str] = []
     if not _UNSAFE_FORBID_RE.search(rust_source):
         reasons.append("missing_forbid_unsafe_code_attribute")
-    # Strip line comments before checking for `unsafe` keyword usage
+    # Strip comments and replace string literal contents with `""` so `"unsafe fn"` in strings
+    # never false-positives while `extern "C"` / `extern "system"` becomes `extern ""` and is caught.
     stripped = re.sub(r"//.*", "", rust_source)
     stripped = re.sub(r"/\*.*?\*/", "", stripped, flags=re.DOTALL)
+    stripped = _RUST_RAW_STR_RE.sub('""', stripped)
+    stripped = _RUST_STR_RE.sub('""', stripped)
     if _UNSAFE_USE_RE.search(stripped):
         reasons.append("forbidden_unsafe_or_ffi_construct_detected")
     return (len(reasons) == 0), reasons
@@ -612,25 +715,123 @@ def classify_rusthawk_failure(verify_result: dict[str, Any]) -> str:
 
 def build_feedback_message(verify_result: dict[str, Any], attempt: int) -> str:
     """Build deterministic compiler/clippy/diff_harness feedback for retry attempt `attempt+1`."""
-    parts = [f"Attempt {attempt} verification FAILED (category={verify_result.get('failure_category')}). Fix ALL issues and output the complete `#![forbid(unsafe_code)]` `lib.rs`:"]
+    diff_ok = bool(verify_result.get("diff_harness_ok"))
+    clippy_ok = bool(verify_result.get("cargo_clippy_ok"))
+    chk_ok = bool(verify_result.get("cargo_check_ok"))
+    passed = int(verify_result.get("diff_passed", 0))
+    total = int(verify_result.get("diff_total", 0))
+
+    if chk_ok and diff_ok and not clippy_ok:
+        parts = [
+            f"Attempt {attempt} ALREADY PASSED 100% of differential tests ({passed}/{total} vectors byte-exact!) "
+            f"and ONLY failed `cargo clippy -- -D warnings`. "
+            f"Keep the EXACT working algorithm from your previous `lib.rs` and apply ONLY the minimal surgical edits "
+            f"needed to silence these clippy warnings (do NOT rewrite logic from scratch):",
+            "- CLIPPY (`-D warnings`) ERRORS:\n" + str(verify_result.get("clippy_stderr", ""))[-2000:],
+        ]
+        return "\n".join(parts)
+
+    parts = [f"Attempt {attempt} verification FAILED (category={verify_result.get('failure_category')}). Fix ALL issues in your previous `lib.rs` and output the complete `#![forbid(unsafe_code)]` `lib.rs`:"]
     if not verify_result.get("forbid_unsafe_ok"):
-        parts.append(f"- STATIC GUARD ERROR: {verify_result.get('forbid_unsafe_reasons')}. Must start with `#![forbid(unsafe_code)]` and use ZERO `unsafe` or `extern \"C\"`.")
-    if not verify_result.get("cargo_check_ok"):
+        parts.append(f"- STATIC GUARD ERROR: {verify_result.get('forbid_unsafe_reasons')}. Must start with `#![forbid(unsafe_code)]` and use ZERO `unsafe` or `extern` FFI.")
+    if not chk_ok:
         parts.append("- RUSTC COMPILE ERRORS:\n" + str(verify_result.get("compiler_stderr", ""))[-2200:])
     else:
-        if not verify_result.get("cargo_clippy_ok"):
+        if not clippy_ok:
             parts.append("- CLIPPY (`-D warnings`) ERRORS:\n" + str(verify_result.get("clippy_stderr", ""))[-1600:])
-        if not verify_result.get("diff_harness_ok"):
-            passed = verify_result.get("diff_passed", 0)
-            total = verify_result.get("diff_total", 0)
-            mismatches = json.dumps(verify_result.get("sample_mismatches", [])[:5], indent=2)
-            parts.append(
-                f"- DIFFERENTIAL PARITY FAILED vs `gcc` C reference ({passed}/{total} vectors passed). "
-                f"First mismatches (expected = C reference output, actual = your Rust output):\n{mismatches}"
-            )
-            if verify_result.get("diff_stderr"):
-                parts.append("- DIFF HARNESS STDERR:\n" + str(verify_result.get("diff_stderr", ""))[-600:])
+        if not diff_ok:
+            if total == 0:
+                parts.append(
+                    "- RUNTIME PANIC / CRASH IN `diff_harness` (exited before emitting vector summary; "
+                    "check integer overflow e.g. `i64::MIN / -1`, shift >= 64, or slice bounds!). STDERR:\n"
+                    + str(verify_result.get("diff_stderr", ""))[-1600:]
+                )
+            else:
+                mismatches = json.dumps(verify_result.get("sample_mismatches", [])[:5], indent=2)
+                parts.append(
+                    f"- DIFFERENTIAL PARITY FAILED vs `gcc` C reference ({passed}/{total} vectors passed). "
+                    f"First mismatches (expected = C reference output, actual = your Rust output):\n{mismatches}"
+                )
+                if verify_result.get("diff_stderr"):
+                    parts.append("- DIFF HARNESS STDERR:\n" + str(verify_result.get("diff_stderr", ""))[-600:])
     return "\n".join(parts)
+
+
+def attempt_rank_key(vr: dict[str, Any]) -> tuple[int, int, int, int, int, int]:
+    """Deterministic attempt quality ranking so retries never clobber a superior earlier attempt."""
+    return (
+        int(bool(vr.get("all_gates_passed"))),
+        int(bool(vr.get("diff_harness_ok"))),
+        int(bool(vr.get("forbid_unsafe_ok") and vr.get("cargo_check_ok"))),
+        int(vr.get("diff_passed", 0)),
+        int(bool(vr.get("cargo_clippy_ok"))),
+        int(bool(vr.get("forbid_unsafe_ok"))),
+    )
+
+
+def is_better_attempt(cand: dict[str, Any], best: dict[str, Any] | None) -> bool:
+    if not best:
+        return True
+    return attempt_rank_key(cand) > attempt_rank_key(best)
+
+
+def summarize_rusthawk_arm(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate Phase B metrics across tracks without dropping failed/crashing modules from vector denominators."""
+    def _agg(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        n = max(1, len(rows))
+        tot_vec = sum(int(r.get("diff_total") or r.get("vector_count") or 0) for r in rows)
+        pas_vec = sum(int(r.get("diff_passed", 0)) for r in rows)
+        any_compile = sum(
+            1 for r in rows
+            if any(a.get("forbid_unsafe_ok") and a.get("cargo_check_ok") for a in r.get("attempts", []))
+            or r.get("forbid_unsafe_compile_ok")
+        )
+        any_clippy = sum(
+            1 for r in rows
+            if any(a.get("cargo_clippy_ok") for a in r.get("attempts", [])) or r.get("clippy_ok")
+        )
+        any_100diff = sum(
+            1 for r in rows
+            if any(a.get("diff_harness_ok") for a in r.get("attempts", []))
+            or (int(r.get("diff_total", 0)) > 0 and int(r.get("diff_passed", 0)) == int(r.get("diff_total", 0)))
+        )
+        return {
+            "n_modules": len(rows),
+            "forbid_unsafe_compile_passed": sum(1 for r in rows if r["forbid_unsafe_compile_ok"]),
+            "forbid_unsafe_compile_rate": round(sum(1 for r in rows if r["forbid_unsafe_compile_ok"]) / n, 4),
+            "any_attempt_compile_passed": any_compile,
+            "any_attempt_compile_rate": round(any_compile / n, 4),
+            "clippy_passed": sum(1 for r in rows if r["clippy_ok"]),
+            "clippy_rate": round(sum(1 for r in rows if r["clippy_ok"]) / n, 4),
+            "any_attempt_clippy_passed": any_clippy,
+            "any_attempt_clippy_rate": round(any_clippy / n, 4),
+            "any_attempt_100pct_diff": any_100diff,
+            "pass_at_1": sum(1 for r in rows if r["pass_at_1"]),
+            "pass_at_1_rate": round(sum(1 for r in rows if r["pass_at_1"]) / n, 4),
+            "pass_at_3": sum(1 for r in rows if r["pass_at_3"]),
+            "pass_at_3_rate": round(sum(1 for r in rows if r["pass_at_3"]) / n, 4),
+            "vectors_passed": pas_vec,
+            "vectors_total": tot_vec,
+            "vector_pass_rate": round(pas_vec / max(1, tot_vec), 4),
+            "mean_e2e_s": round(float(statistics.fmean([r["e2e_s"] for r in rows])), 2) if rows else 0.0,
+            "median_paged_tokens": round(float(statistics.median([r.get("paged_tokens", r.get("prompt_tokens", 0)) for r in rows])), 1) if rows else 0.0,
+            "max_peak_vram_gib": round(max((r["peak_vram_gib"] for r in rows), default=0.0), 3),
+            "failure_taxonomy": {
+                "passed": sum(1 for r in rows if r["pass_at_3"]),
+                "rust_borrow_idiom_errors": sum(1 for r in rows if (not r["pass_at_3"]) and r["final_failure_category"] == "rust_borrow_idiom_errors"),
+                "c_context_semantic_errors": sum(1 for r in rows if (not r["pass_at_3"]) and r["final_failure_category"] == "c_context_semantic_errors"),
+            },
+        }
+
+    b1 = [r for r in results if r.get("track") == "track_b1_cjson"]
+    b2 = [r for r in results if r.get("track") == "track_b2_modules"]
+    by_repo = {rp: _agg([r for r in b2 if r.get("repo") == rp]) for rp in ("lua", "redis", "libexpat")}
+    return {
+        "overall": _agg(results),
+        "track_b1_cjson": _agg(b1),
+        "track_b2_modules": _agg(b2),
+        "track_b2_by_repo": by_repo,
+    }
 
 
 def evaluate_phase_c_gate(

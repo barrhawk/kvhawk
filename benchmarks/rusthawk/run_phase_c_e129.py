@@ -114,6 +114,10 @@ def main() -> None:
     tk = AutoTokenizer.from_pretrained(args.model_id)
     model, _geom = load_gemma4_26b_text_only(args.model_id, dtype=torch.bfloat16)
     if args.adapter_dir is not None and (args.adapter_dir / "adapter_config.json").is_file():
+        import peft.import_utils as _peft_iu
+        import peft.tuners.lora.torchao as _peft_tao
+        _peft_iu.is_torchao_available = lambda: False
+        _peft_tao.is_torchao_available = lambda: False
         from peft import PeftModel
         model = PeftModel.from_pretrained(model, str(args.adapter_dir)).merge_and_unload()
         model.eval()
@@ -125,7 +129,7 @@ def main() -> None:
         base_logits = model(input_ids=probe_ids, use_cache=False).logits.detach().clone()
 
     # Attach E_129 ONLY on the 5 global layers + top 5 sliding layers (10 layers = tiny VRAM & fast!)
-    e129_layers = [5, 11, 17, 23, 25, 26, 27, 28, 29]
+    e129_layers = [5, 11, 17, 23, 24, 25, 26, 27, 28, 29]
     plugins = attach_plugin_experts_e129(model, layer_indices=e129_layers, intermediate_size=704)
     hooks = _install_plugin_forward_hooks(model, plugins)
 
@@ -155,7 +159,9 @@ def main() -> None:
             p_ids = [int(tk.bos_token_id or 2)] + tk.encode(prompt, add_special_tokens=False)
             t_ids = tk.encode(target, add_special_tokens=False)
             full = (p_ids + t_ids)[:3072]
-            ans_s = max(1, len(full) - len(t_ids))
+            ans_s = min(len(full), len(p_ids))
+            if ans_s >= len(full):
+                continue
             inp_t = torch.tensor([full], dtype=torch.long, device=device)
             lbl_t = torch.full_like(inp_t, -100)
             lbl_t[0, ans_s:] = inp_t[0, ans_s:]

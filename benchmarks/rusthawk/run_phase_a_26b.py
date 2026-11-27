@@ -1262,10 +1262,22 @@ def _stitched_3bit_needle_ce_step(
     cos_ctx, sin_ctx = tm.rotary_emb(dummy_h, pos_ctx, "full_attention")
 
     ctx_k_rot: dict[int, torch.Tensor] = {}
-    for li in global_lis:
-        ctx_k_rot[li] = apply_rotary_pos_emb(
-            ctx_k_pre[li].transpose(1, 2), cos_ctx, sin_ctx, unsqueeze_dim=2
-        ).transpose(1, 2)
+    with torch.no_grad():
+        for li in global_lis:
+            cd = engine.codecs[li]
+            k_rot_f = apply_rotary_pos_emb(
+                ctx_k_pre[li].transpose(1, 2), cos_ctx, sin_ctx, unsqueeze_dim=2
+            ).transpose(1, 2)
+            # Match exact inference post-RoPE 2-bit + 1-bit QJL key quantization noise (cos~0.951) so
+            # stitch-v1 trains on the true inference distribution instead of clean BF16 keys!
+            kp_rot = cd.quantize_keys(k_rot_f)
+            idx_kr = TQ.unpack_2bit(kp_rot["idx_p"])
+            z_kr = TQ.unpack_1bit_signs(kp_rot["qjl_p"], dtype=torch.float32)
+            k_rot_q = cd.pi_k.inverse(
+                (cd.k_centroids[idx_kr] + cd.s_qjl.inverse(z_kr) * (cd.qjl_const * kp_rot["r_norm"].float()))
+                * kp_rot["k_norm"].float()
+            ).to(torch.bfloat16)
+            ctx_k_rot[li] = k_rot_q
     del ctx_k_pre
 
     # 3) Run short active QA prompt + target answer through all 30 layers with checkpointing!
@@ -1363,11 +1375,24 @@ def train_conditional_stitch_v1_26b(
     device = engine.device
 
     # Pre-encode a pool of 32 train-only detached 3-bit distractor blocks on CPU (~40 MiB RAM!)
+    # Include competing `#define` decoy headers in 25% of distractors so stitch-v1 learns to disambiguate
+    # multi-needle 64K archives rather than collapsing onto the first `#define` block!
     distractor_pool: list[dict[int, tuple[torch.Tensor, torch.Tensor]]] = []
     with torch.no_grad():
         for di in range(32):
+            decoy_hdr = ""
+            if di % 4 == 0:
+                decoy_sym = f"DECOY_RING_CONST_{di:02d}"
+                decoy_val = f"0x{(0x1000 + di * 0x137):08X}"
+                decoy_hdr = (
+                    f"// FILE: decoy/mod_{di:02d}.h\n"
+                    f"#ifndef _{decoy_sym}_H\n"
+                    f"#define {decoy_sym} {decoy_val}\n"
+                    f"#endif\n"
+                )
             d_txt = (
-                f"// TRAIN_DIST_BLOCK_{di:02d}\n"
+                decoy_hdr
+                + f"// TRAIN_DIST_BLOCK_{di:02d}\n"
                 + "\n".join(f"static const int DIST_{di}_{j} = {(di * 53 + j * 19) % 9973};" for j in range(34))
                 + "\n"
             )

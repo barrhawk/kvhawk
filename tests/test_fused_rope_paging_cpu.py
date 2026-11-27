@@ -243,13 +243,14 @@ def test_gemma4_26b_moe_ffn_and_plugin_e129_unlearning_cpu():
             super().__init__()
             self.gate_up_proj = torch.nn.Parameter(torch.randn(E, 2 * I_moe, H) * 0.05)
             self.down_proj = torch.nn.Parameter(torch.randn(E, H, I_moe) * 0.05)
+            self.act_fn = lambda t: torch.nn.functional.gelu(t, approximate="tanh")
         def forward(self, x, idx, w):
             out = torch.zeros_like(x)
             for ti in range(x.shape[0]):
                 for ki in range(idx.shape[1]):
                     ei = int(idx[ti, ki].item())
                     g, u = torch.nn.functional.linear(x[ti : ti + 1], self.gate_up_proj[ei]).chunk(2, dim=-1)
-                    y = torch.nn.functional.linear(torch.nn.functional.gelu(g, approximate="tanh") * u, self.down_proj[ei])
+                    y = torch.nn.functional.linear(self.act_fn(g) * u, self.down_proj[ei])
                     out[ti : ti + 1] += y * w[ti, ki]
             return out
 
@@ -287,3 +288,29 @@ def test_gemma4_26b_moe_ffn_and_plugin_e129_unlearning_cpu():
     layer._kvhawk_plugin_expert = None
     y_unlearned = _run_layer_ffn_and_moe(layer, x)
     assert float((y_unlearned - y_base).abs().max().item()) == 0.0, "O(1) unlearning must restore exact 0.0 diff"
+
+    # Verify C==1 single-token batched-gather fast path in BOTH _run_layer_ffn_and_moe & patch_gemma4_moe_fast_decode!
+    from kvhawk.gemma4_26b_engine import patch_gemma4_moe_fast_decode
+
+    x1 = torch.randn(1, 1, H, dtype=torch.float32)
+    # Reference path (grad enabled forces generic experts() loop)
+    y1_ref = _run_layer_ffn_and_moe(layer, x1).detach()
+    with torch.no_grad():
+        y1_fast = _run_layer_ffn_and_moe(layer, x1)
+    assert float((y1_fast - y1_ref).abs().max().item()) < 1e-6, "C==1 MoE fast path diverged from reference"
+
+    class _MockModel(torch.nn.Module):
+        def __init__(self, lyr):
+            super().__init__()
+            self.layers = torch.nn.ModuleList([lyr])
+
+    mm = _MockModel(layer)
+    assert patch_gemma4_moe_fast_decode(mm) == 1
+    with torch.no_grad():
+        h_flat = x1.reshape(-1, H)
+        _, tk_w, tk_i = layer.router(h_flat)
+        xe = layer.pre_feedforward_layernorm_2(h_flat)
+        e_fast = layer.experts(xe, tk_i, tk_w)
+    # Compare against reference unpatched loop (grad enabled falls back to orig_fn)
+    e_ref = layer.experts(xe, tk_i, tk_w).detach()
+    assert float((e_fast - e_ref).abs().max().item()) < 1e-6, "patch_gemma4_moe_fast_decode C==1 diverged"
