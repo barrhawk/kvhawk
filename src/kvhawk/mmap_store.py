@@ -119,8 +119,18 @@ assert _HEADER_STRUCT.size == 64
 assert _CHUNK_DTYPE.itemsize == 144
 
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+def sha256_bytes(data: bytes, tenant_salt: str | None = None) -> str:
+    """Compute SHA-256 hex digest of `data`, optionally scoped by `tenant_salt` (`SHA256(tenant_salt || data)`).
+
+    Tenant-scoped hashing defends against cross-tenant prefix/block deduplication side-channels
+    (HijackKV, arXiv:2607.19957) while preserving bit-exact single-tenant behavior when `tenant_salt is None`.
+    """
+    if tenant_salt is None:
+        return hashlib.sha256(data).hexdigest()
+    h = hashlib.sha256()
+    h.update(tenant_salt.encode("utf-8"))
+    h.update(data)
+    return h.hexdigest()
 
 
 def safe_replace(src: str | Path, dst: str | Path) -> Path:

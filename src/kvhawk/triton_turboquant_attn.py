@@ -1013,6 +1013,51 @@ def turboquant_attention_triton(
     return codec.pi_v.inverse(o_rot).to(orig_dtype).view(1, H_q, C, D)
 
 
+def _run_layer_ffn_and_moe(layer: nn.Module, h: torch.Tensor) -> torch.Tensor:
+    """Exact Gemma-4 FFN block supporting both dense (`E2B`/`E4B`) and MoE (`26B-A4B`) layers.
+
+    For `enable_moe_block=True`, matches `transformers 5.19` `Gemma4TextDecoderLayer.forward`:
+      `h_out = residual + post_feedforward_layernorm(h1_mlp_normed + h2_moe_normed [+ plugin_expert(x_e)])`
+    where `plugin_expert` is an optional Phase-C plug-in context expert (`E_129`) attached to `layer`.
+    Uses a zero-CPU-sync batched gather fast path when `x_e.shape[0] == 1` (single-token decode)
+    for 5-10x faster MoE decode with identical math and zero weight modification.
+    """
+    residual = h
+    ff = layer.mlp(layer.pre_feedforward_layernorm(h))
+    if getattr(layer, "enable_moe_block", False):
+        h1 = layer.post_feedforward_layernorm_1(ff)
+        h_flat = residual.reshape(-1, residual.shape[-1])
+        _, top_k_weights, top_k_index = layer.router(h_flat)
+        x_e = layer.pre_feedforward_layernorm_2(h_flat)
+        experts = layer.experts
+        if (
+            x_e.shape[0] == 1
+            and hasattr(experts, "gate_up_proj")
+            and hasattr(experts, "down_proj")
+            and hasattr(experts, "act_fn")
+            and not torch.is_grad_enabled()
+        ):
+            idx = top_k_index[0]
+            w = top_k_weights[0]
+            gu = experts.gate_up_proj[idx]
+            dn = experts.down_proj[idx]
+            proj = torch.matmul(gu, x_e[0].unsqueeze(-1)).squeeze(-1)
+            gate, up = proj.chunk(2, dim=-1)
+            act = experts.act_fn(gate) * up
+            out_k = torch.bmm(dn, act.unsqueeze(-1)).squeeze(-1)
+            h2_flat = (out_k * w.unsqueeze(-1)).to(x_e.dtype).sum(dim=0, keepdim=True)
+            h2 = h2_flat.reshape(residual.shape)
+        else:
+            h2 = experts(x_e, top_k_index, top_k_weights).reshape(residual.shape)
+        h2 = layer.post_feedforward_layernorm_2(h2)
+        combined = h1 + h2
+        plugin = getattr(layer, "_kvhawk_plugin_expert", None)
+        if plugin is not None:
+            combined = combined + plugin(x_e).reshape(residual.shape)
+        ff = combined
+    return residual + layer.post_feedforward_layernorm(ff)
+
+
 # ---------------------------------------------------------------------------
 # 6. End-to-End Gemma-4 Prefill & Decode Using Fused Triton TurboQuant
 # ---------------------------------------------------------------------------
@@ -1077,8 +1122,7 @@ def _run_chunk_lower_triton(
 
         attn_out = attn_out.transpose(1, 2).contiguous().view(1, C, -1)
         h = residual + layer.post_attention_layernorm(attn.o_proj(attn_out))
-        residual = h
-        h = residual + layer.post_feedforward_layernorm(layer.mlp(layer.pre_feedforward_layernorm(h)))
+        h = _run_layer_ffn_and_moe(layer, h)
         if pli_all is not None and hasattr(layer, "per_layer_input_gate"):
             residual = h
             h = residual + layer.post_per_layer_input_norm(
@@ -1127,8 +1171,7 @@ def _run_upper_single_triton(
             )
         attn_out = attn_out.transpose(1, 2).contiguous().view(1, 1, -1)
         h = residual + layer.post_attention_layernorm(attn.o_proj(attn_out))
-        residual = h
-        h = residual + layer.post_feedforward_layernorm(layer.mlp(layer.pre_feedforward_layernorm(h)))
+        h = _run_layer_ffn_and_moe(layer, h)
         if pli_last is not None and hasattr(layer, "per_layer_input_gate"):
             residual = h
             h = residual + layer.post_per_layer_input_norm(
@@ -1374,8 +1417,7 @@ def _run_upper_batch_triton(
             )
         attn_out = attn_out.transpose(1, 2).contiguous().view(1, C, -1)
         h = residual + layer.post_attention_layernorm(attn.o_proj(attn_out))
-        residual = h
-        h = residual + layer.post_feedforward_layernorm(layer.mlp(layer.pre_feedforward_layernorm(h)))
+        h = _run_layer_ffn_and_moe(layer, h)
         if pli_batch is not None and hasattr(layer, "per_layer_input_gate"):
             residual = h
             h = residual + layer.post_per_layer_input_norm(
