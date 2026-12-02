@@ -1,0 +1,160 @@
+{
+  "schema": "kvhawk.v084.vllm_sglang_connector_report/v1",
+  "ergo_1m_math": {
+    "total_tokens": 1048576,
+    "n_global_layers": 16,
+    "n_swa_layers": 48,
+    "swa_win": 512,
+    "bf16_bytes_per_layer_tok": 4096,
+    "q3_bytes_per_layer_tok": 800,
+    "global_3b_bytes_per_tok": 12800,
+    "global_3b_kib_per_tok": 12.5,
+    "swa_tail_bf16_bytes": 100663296,
+    "swa_tail_bf16_mib": 96.0,
+    "swa_tail_3b_bytes": 19660800,
+    "swa_tail_3b_mib": 18.75,
+    "total_bf16_64l_gib": 256.0,
+    "total_hybrid_bf16_swa_bytes": 13522436096,
+    "total_hybrid_bf16_swa_gib": 12.59375,
+    "total_hybrid_3b_swa_gib": 12.518310546875,
+    "compression_vs_64l_bf16": 20.327543424317618,
+    "compression_vs_64l_bf16_all_3b": 20.450043881033643,
+    "compression_vs_64l_bf16_rounded": 20.33
+  },
+  "glm53_math": {
+    "num_layers": 61,
+    "num_heads": 128,
+    "bytes_per_layer_mla_3b_full": 220,
+    "bytes_per_layer_mla_3b_fp16kpe": 324,
+    "bytes_per_layer_bf16_mla": 1152,
+    "bytes_per_tok_mla_3b_full": 13420,
+    "bytes_per_tok_mla_3b_fp16kpe": 19764,
+    "bytes_per_tok_bf16_mla": 70272,
+    "bytes_per_tok_bf16_mha": 4997120,
+    "dsa_sidecar_bytes_per_tok": 2688,
+    "compression_full_vs_bf16_mla": 5.236363636363636,
+    "compression_fp16kpe_vs_bf16_mla": 3.5555555555555554,
+    "compression_full_vs_bf16_mha": 372.3636363636364
+  },
+  "deepseek_v3_math": {
+    "num_layers": 61,
+    "num_heads": 128,
+    "bytes_per_layer_mla_3b_full": 220,
+    "bytes_per_layer_mla_3b_fp16kpe": 324,
+    "bytes_per_layer_bf16_mla": 1152,
+    "bytes_per_tok_mla_3b_full": 13420,
+    "bytes_per_tok_mla_3b_fp16kpe": 19764,
+    "bytes_per_tok_bf16_mla": 70272,
+    "bytes_per_tok_bf16_mha": 4997120,
+    "dsa_sidecar_bytes_per_tok": 0,
+    "compression_full_vs_bf16_mla": 5.236363636363636,
+    "compression_fp16kpe_vs_bf16_mla": 3.5555555555555554,
+    "compression_full_vs_bf16_mha": 372.3636363636364
+  },
+  "deepseek_v2_lite_math": {
+    "num_layers": 27,
+    "num_heads": 16,
+    "bytes_per_layer_mla_3b_full": 220,
+    "bytes_per_layer_mla_3b_fp16kpe": 324,
+    "bytes_per_layer_bf16_mla": 1152,
+    "bytes_per_tok_mla_3b_full": 5940,
+    "bytes_per_tok_mla_3b_fp16kpe": 8748,
+    "bytes_per_tok_bf16_mla": 31104,
+    "bytes_per_tok_bf16_mha": 276480,
+    "dsa_sidecar_bytes_per_tok": 0,
+    "compression_full_vs_bf16_mla": 5.236363636363636,
+    "compression_fp16kpe_vs_bf16_mla": 3.5555555555555554,
+    "compression_full_vs_bf16_mha": 46.54545454545455
+  },
+  "hma_131k_allocation": {
+    "req_id": "ergo-128k",
+    "total_tokens": 131072,
+    "saved_global_blocks": 2048,
+    "saved_swa_tail_blocks": 8,
+    "dropped_expired_swa_blocks": 2040,
+    "dropped_draft_blocks": 16,
+    "wasted_expired_swa_bytes": 0,
+    "swa_tail_tokens": 512
+  },
+  "blockjack_1024": {
+    "num_entries": 1024,
+    "fault_capture_count": 1024,
+    "fault_capture_pct": 100.0,
+    "false_positives": 0,
+    "p50_us": 548.55,
+    "p99_us": 570.78
+  },
+  "ravel_kv_gate": {
+    "p50_us": 35.73,
+    "p99_us": 48.49,
+    "normal_route": "3BIT_REDKNOT",
+    "normal_risk": 0.02,
+    "mid_mla_route": "MLA_FP16_KPE",
+    "mid_mla_risk": 0.36,
+    "hex_needle_route": "BF16_FALLBACK",
+    "hex_needle_risk": 1.0
+  },
+  "sglang_hicache_cpu": {
+    "expired_swa_blocks_dropped": 8,
+    "sets_stored": 8,
+    "batch_exists_v2_synthesized_match": 16
+  },
+  "gpu_name": "NVIDIA L4",
+  "ergo_mini_gpu": {
+    "seq_len": 16384,
+    "n_layers": 16,
+    "n_global_layers": 4,
+    "n_swa_layers": 12,
+    "swa_win": 512,
+    "prefill_ms": 474.54,
+    "save_kvimage_ms": 7919.83,
+    "reload_kvimage_ms": 5667.0,
+    "kvimage_file_bytes": 28680960,
+    "global_payload_bytes": 26214400,
+    "swa_tail_payload_bytes": 2457600,
+    "dropped_expired_swa_blocks": 248,
+    "staging_vram_mib": 32.0,
+    "staging_vram_under_64_mib": true,
+    "h2d_calibration_gbps": 11.93,
+    "fcd_kl_vs_bf16": 0.0,
+    "fcd_under_1_5": true,
+    "logit_cosine_vs_bf16": 0.999995,
+    "top1_agree": true,
+    "injected_fault_phys_blk": 3001,
+    "caught_load_error_block_ids": [
+      3001
+    ],
+    "fault_caught_exact": true
+  },
+  "deepseek_v2_lite_mla": {
+    "model_id": "deepseek-ai/DeepSeek-V2-Lite-Chat",
+    "num_layers": 27,
+    "prompt_tokens": 4096,
+    "rope_interleaved": true,
+    "bytes_per_layer_mla_3b_full": 220,
+    "bytes_per_layer_mla_3b_fp16kpe": 324,
+    "fcd_mla_3b_full": 0.0012,
+    "fcd_mla_3b_fp16kpe": 0.0002,
+    "fp16_kpe_fcd_improved": true,
+    "fcd_reduction_pct": 83.33,
+    "modes": {
+      "mla_3b_full": {
+        "bytes_per_layer_tok": 220,
+        "hicache_l0_bytes_per_tok": 220,
+        "kvimage_bytes": 24331016,
+        "fcd_kl_vs_bf16": 0.0012,
+        "logit_cosine_vs_bf16": 0.983407,
+        "top1_agree": true
+      },
+      "mla_3b_fp16kpe": {
+        "bytes_per_layer_tok": 324,
+        "hicache_l0_bytes_per_tok": 324,
+        "kvimage_bytes": 35832584,
+        "fcd_kl_vs_bf16": 0.0002,
+        "logit_cosine_vs_bf16": 0.997746,
+        "top1_agree": true
+      }
+    }
+  },
+  "wall_time_s": 110.94
+}

@@ -1,0 +1,1112 @@
+{
+  "schema": "kvhawk_longbench_v2_report_v1",
+  "branch": "feat/v051-longbench-v2-full",
+  "base_commit": "4542e98",
+  "dataset": {
+    "hf_id": "THUDM/LongBench-v2",
+    "hf_revision": "2b48e494f2c7a2f0af81aae178e05c7e1dde0fe9",
+    "data_json_sha256": "15d61c22d92c96900b3c4948b6aeea218d3214b676a65df48e7b8555604c7fe2",
+    "upstream_repo_commit": "2e00731f8d0bff23dc4325161044d0ed8af94c1e",
+    "manifest_sha256": "10930b0463ceb212bfbe8b0c1ff3d7ec7d89bbe97a6ffdb2970e7a1d4de44e12",
+    "manifest_total_items": 100,
+    "manifest_splits": {
+      "code_repo": 50,
+      "multi_doc_qa": 50
+    }
+  },
+  "compute_ledger": {
+    "provider": "Google Colab ONLY (zero Modal ever)",
+    "modal_used": false,
+    "phase1_cu_spent": 12.6,
+    "phase1_budget_cap_cu": 15.0,
+    "phase2_resume_cu_spent": 18.01,
+    "phase2_resume_budget_cap_cu": 25.0,
+    "phase2_resume_margin_cu": 6.99,
+    "total_cu_spent": 30.61,
+    "budget_cap_cu": 40.0,
+    "budget_margin_cu": 9.39,
+    "budget_pass": true,
+    "account_balance_phase1_start_cu": 2370.71,
+    "account_balance_phase1_end_cu": 2358.11,
+    "account_balance_phase2_start_cu": 2357.8,
+    "account_balance_phase2_end_cu": 2334.27,
+    "account_phase2_concurrent_other_sessions_note": "Raw account delta during Phase 2 was 23.53 CU (2357.80 -> 2334.27), which includes ~5.52 CU from independent concurrent Colab L4 sessions (v060-l4-1795839958 / v070-l4-1795853723) running at 2.33 CU/hr; our isolated G4 sessions spent 18.01 CU (both figures strictly <= 25.00 CU cap).",
+    "lbv2_active_sessions_after_shutdown": 0,
+    "sessions": [
+      {
+        "id": "lbv2-g4-1795832721",
+        "gpu": "Colab G4 96GB (sm_120)",
+        "cu": 0.6,
+        "outcome": "Caught sm_120 101 KB shared-memory limit (106,496 > 101,376 B) on layer 0; fixed num_stages=1",
+        "phase": "v051_initial"
+      },
+      {
+        "id": "lbv2-g4-1795833106",
+        "gpu": "Colab G4 96GB (sm_120)",
+        "cu": 1.37,
+        "outcome": "2-item smoke verified 30/30 Triton Flash, weight_sha, K==V 1,940 B/tok, 100.14x TTFT speedup; exposed 100% (10/10) truncation parse failure at max_new_tokens=128",
+        "phase": "v051_initial"
+      },
+      {
+        "id": "lbv2-g4-1795833808",
+        "gpu": "Colab G4 96GB (sm_120)",
+        "cu": 1.77,
+        "outcome": "2-item smoke at max_new_tokens=640 + exact extract_answer() early stop passed (8/10 parsed, 97.14x TTFT speedup); transient websocket drop entering Phase 3A",
+        "phase": "v051_initial"
+      },
+      {
+        "id": "lbv2-g4-1795834902",
+        "gpu": "Colab A100 40GB fallback",
+        "cu": 0.45,
+        "outcome": "39.49 GiB VRAM OOM loading 47 GiB BF16 weights; removed bare A100 and added >=75 GB VRAM pre-upload gate",
+        "phase": "v051_initial"
+      },
+      {
+        "id": "lbv2-g4-1795835746",
+        "gpu": "Colab G4 96GB (sm_120)",
+        "cu": 8.41,
+        "outcome": "CUDAGraph-accelerated shootout: completed 100/100 Arm 0, 100/100 Arm 2, 50/50 Code Repo Arm 3, 10/10 paired Code Repo arm3_bf16, 2/100 >128K Arm 1; cleanly halted at wall-clock budget guard",
+        "phase": "v051_initial"
+      },
+      {
+        "id": "lbv2-g4-res-1795842738",
+        "gpu": "Colab G4 96GB (sm_120)",
+        "cu": 1.9,
+        "phase": "v051_resume",
+        "outcome": "Provisioned G4 & uploaded chunks/checkpoints; transient websocket drop during remote_setup.py (610s); cleanly stopped only lbv2 session and added 3x retry wrappers"
+      },
+      {
+        "id": "lbv2-g4-res-1795845286",
+        "gpu": "Colab G4 96GB (sm_120)",
+        "cu": 16.11,
+        "phase": "v051_resume",
+        "outcome": "Completed 10-item paired diagnostic + full 100/100 fixed Arm 3 (<bos> sink + fair 8K backfill) + 20/20 paired arm3_bf16 + remaining 98/100 Arm 1 (128K middle-out BF16) + 20-item sliding-bridge ablation (5,178s at 11.20 CU/hr); cleanly stopped only lbv2 session"
+      }
+    ]
+  },
+  "model_and_integrity": {
+    "model_id": "google/gemma-4-26B-A4B-it",
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "geometry": {
+      "num_hidden_layers": 30,
+      "hidden_size": 2816,
+      "num_attention_heads": 16,
+      "num_experts": 128,
+      "top_k_experts": 8,
+      "sliding_layers": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10,
+        12,
+        13,
+        14,
+        15,
+        16,
+        18,
+        19,
+        20,
+        21,
+        22,
+        24,
+        25,
+        26,
+        27,
+        28
+      ],
+      "global_layers": [
+        5,
+        11,
+        17,
+        23,
+        29
+      ],
+      "sliding_head_dim": 256,
+      "sliding_kv_heads": 8,
+      "sliding_window": 1024,
+      "global_head_dim": 512,
+      "global_kv_heads": 2,
+      "global_gqa_group_size": 8,
+      "attention_k_eq_v": true,
+      "global_rotary_pairs": 64,
+      "global_nope_pairs": 192,
+      "global_rope_theta": 1000000.0,
+      "sliding_rope_theta": 10000.0,
+      "has_vision_tower": false,
+      "loader_used": "Gemma4ForConditionalGeneration(vision_config=None)",
+      "attn_implementation": "sdpa",
+      "allocated_vram_gib": 47.0
+    },
+    "weight_sha_before": "e8b64611ff6f8ada018bbeea8b9451a70b2898d23bd0f4ca4eed7dd8528c375d",
+    "weight_sha_after": "e8b64611ff6f8ada018bbeea8b9451a70b2898d23bd0f4ca4eed7dd8528c375d",
+    "weight_sha_match": true,
+    "weight_updates": 0,
+    "attention_30_of_30_verified": true,
+    "attention_layers_count": 30,
+    "eager_or_math_layers": 0,
+    "arm3_keqv_parity_gate": {
+      "cos_threshold": 0.965,
+      "min_layer_mean_cos": 0.98247,
+      "min_token_cos": 0.97813,
+      "selected_k_eq_v_single_buffer": true,
+      "selected_storage_mode": "single_buffer_v3bit_keqv",
+      "global_bytes_per_token": 1940,
+      "max_triton_vs_pt_kn_diff": 0.0,
+      "per_layer": {
+        "L5": {
+          "k_norm_weight_min": 0.06226,
+          "k_norm_weight_max": 0.06226,
+          "k_norm_abs_min": 0.062256,
+          "k_norm_abs_max": 0.06226,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98345,
+          "v3bit_to_k_p05_cos": 0.98205,
+          "v3bit_to_k_min_cos": 0.98191,
+          "direct_k3bit_mean_cos": 0.96836,
+          "post_rope_fused_keqv_cos": 0.95229,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        },
+        "L11": {
+          "k_norm_weight_min": 0.06006,
+          "k_norm_weight_max": 0.06006,
+          "k_norm_abs_min": 0.060059,
+          "k_norm_abs_max": 0.06006,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98247,
+          "v3bit_to_k_p05_cos": 0.97996,
+          "v3bit_to_k_min_cos": 0.97864,
+          "direct_k3bit_mean_cos": 0.96846,
+          "post_rope_fused_keqv_cos": 0.95148,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        },
+        "L17": {
+          "k_norm_weight_min": 0.06348,
+          "k_norm_weight_max": 0.06348,
+          "k_norm_abs_min": 0.063477,
+          "k_norm_abs_max": 0.06348,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98338,
+          "v3bit_to_k_p05_cos": 0.9806,
+          "v3bit_to_k_min_cos": 0.97813,
+          "direct_k3bit_mean_cos": 0.9683,
+          "post_rope_fused_keqv_cos": 0.95171,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        },
+        "L23": {
+          "k_norm_weight_min": 0.06348,
+          "k_norm_weight_max": 0.06348,
+          "k_norm_abs_min": 0.063477,
+          "k_norm_abs_max": 0.06348,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98271,
+          "v3bit_to_k_p05_cos": 0.98079,
+          "v3bit_to_k_min_cos": 0.9802,
+          "direct_k3bit_mean_cos": 0.96825,
+          "post_rope_fused_keqv_cos": 0.95063,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        },
+        "L29": {
+          "k_norm_weight_min": 0.06152,
+          "k_norm_weight_max": 0.06152,
+          "k_norm_abs_min": 0.061523,
+          "k_norm_abs_max": 0.06152,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98287,
+          "v3bit_to_k_p05_cos": 0.9807,
+          "v3bit_to_k_min_cos": 0.98053,
+          "direct_k3bit_mean_cos": 0.9673,
+          "post_rope_fused_keqv_cos": 0.95058,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        }
+      }
+    },
+    "arm3_warmup_stats": {
+      "buckets": [
+        4096,
+        8192
+      ],
+      "k_eq_v_mode": true,
+      "per_bucket_warmup_ms": {
+        "4096": 363.16,
+        "8192": 309.56
+      },
+      "total_warmup_ms": 676.04
+    },
+    "decode_config": {
+      "temperature": 0.0,
+      "do_sample": false,
+      "max_new_tokens": 640,
+      "enable_thinking": false,
+      "compensated": false,
+      "early_stop_on_extract_answer_match": true,
+      "max_new_tokens_rationale": "Upstream pred.py:97 uses 128 tokens for 0shot.txt, but Gemma-4-26B-A4B-it emits ~350-620 tokens of prose reasoning before 'The correct answer is (X)' on verbatim 0shot.txt (causing 10/10 = 100% truncation parse failures at 128 tokens). Raised to 640 tokens with zero modification to upstream prompts, extract_answer(), or compensated=False."
+    },
+    "arm3_bos_sink_fix_applied": true,
+    "arm3_fair_8k_backfill_applied": true,
+    "percentile_method": "Type-7 linear interpolation"
+  },
+  "evaluation_completeness": {
+    "completed": true,
+    "all_4_arms_100_of_100": true,
+    "total_official_evaluations": 420,
+    "total_live_evaluations_including_ablations": 490,
+    "completed_counts": {
+      "arm0": 100,
+      "arm1": 100,
+      "arm2": 100,
+      "arm3": 100,
+      "arm3_bf16": 20
+    },
+    "ablation_counts": {
+      "arm3_sinkless": 50,
+      "arm3_bridge20": 20
+    },
+    "target_counts": {
+      "arm0": 100,
+      "arm1": 100,
+      "arm2": 100,
+      "arm3": 100,
+      "arm3_bf16": 20
+    },
+    "arm1_truncated_gt128k_count": 52
+  },
+  "upstream_result_py_crosscheck": {
+    "exact_parity_verified": true,
+    "compensated": false,
+    "per_arm": {
+      "arm0": {
+        "count": 100,
+        "compensated": false,
+        "overall_acc": 40.0,
+        "easy_acc": 54.8,
+        "hard_acc": 33.3,
+        "short_acc": 31.4,
+        "medium_acc": 40.7,
+        "long_acc": 47.4
+      },
+      "arm1": {
+        "count": 100,
+        "compensated": false,
+        "overall_acc": 42.0,
+        "easy_acc": 45.2,
+        "hard_acc": 40.6,
+        "short_acc": 45.7,
+        "medium_acc": 37.0,
+        "long_acc": 42.1
+      },
+      "arm2": {
+        "count": 100,
+        "compensated": false,
+        "overall_acc": 54.0,
+        "easy_acc": 64.5,
+        "hard_acc": 49.3,
+        "short_acc": 54.3,
+        "medium_acc": 48.1,
+        "long_acc": 57.9
+      },
+      "arm3": {
+        "count": 100,
+        "compensated": false,
+        "overall_acc": 28.0,
+        "easy_acc": 35.5,
+        "hard_acc": 24.6,
+        "short_acc": 17.1,
+        "medium_acc": 22.2,
+        "long_acc": 42.1
+      },
+      "arm3_bf16": {
+        "count": 20,
+        "compensated": false,
+        "overall_acc": 50.0,
+        "easy_acc": 62.5,
+        "hard_acc": 41.7,
+        "short_acc": 50.0,
+        "medium_acc": 25.0,
+        "long_acc": 66.7
+      }
+    }
+  },
+  "results": {
+    "per_arm": {
+      "arm0": {
+        "count": 100,
+        "compensated": false,
+        "overall_acc": 40.0,
+        "overall_ci95": [
+          30.0,
+          50.0
+        ],
+        "easy_acc": 54.8,
+        "hard_acc": 33.3,
+        "short_acc": 31.4,
+        "medium_acc": 40.7,
+        "long_acc": 47.4,
+        "code_repo_acc": 46.0,
+        "code_repo_n": 50,
+        "multi_doc_qa_acc": 34.0,
+        "multi_doc_qa_n": 50,
+        "parse_failures": 15,
+        "parse_failure_rate_pct": 15.0,
+        "ttft_ms_p50": 162.19,
+        "ttft_ms_p95": 179.75,
+        "total_latency_ms_p50": 6803.58,
+        "peak_vram_gib_max": 48.008,
+        "ttft_ms_p50_by_length": {
+          "short": 163.75,
+          "medium": 161.4,
+          "long": 164.8
+        },
+        "hop2_triggered_count": 0,
+        "hop2_lookup_ms_p50": 0.0,
+        "hop2_backfilled_count": 0,
+        "backfill_lookup_ms_p50": 0.0
+      },
+      "arm1": {
+        "count": 100,
+        "compensated": false,
+        "overall_acc": 42.0,
+        "overall_ci95": [
+          32.0,
+          52.0
+        ],
+        "easy_acc": 45.2,
+        "hard_acc": 40.6,
+        "short_acc": 45.7,
+        "medium_acc": 37.0,
+        "long_acc": 42.1,
+        "code_repo_acc": 40.0,
+        "code_repo_n": 50,
+        "multi_doc_qa_acc": 44.0,
+        "multi_doc_qa_n": 50,
+        "parse_failures": 25,
+        "parse_failure_rate_pct": 25.0,
+        "ttft_ms_p50": 20156.85,
+        "ttft_ms_p95": 20593.88,
+        "total_latency_ms_p50": 25602.57,
+        "peak_vram_gib_max": 51.077,
+        "ttft_ms_p50_by_length": {
+          "short": 4647.49,
+          "medium": 19664.38,
+          "long": 20508.51
+        },
+        "hop2_triggered_count": 0,
+        "hop2_lookup_ms_p50": 0.0,
+        "hop2_backfilled_count": 0,
+        "backfill_lookup_ms_p50": 0.0
+      },
+      "arm2": {
+        "count": 100,
+        "compensated": false,
+        "overall_acc": 54.0,
+        "overall_ci95": [
+          44.0,
+          64.0
+        ],
+        "easy_acc": 64.5,
+        "hard_acc": 49.3,
+        "short_acc": 54.3,
+        "medium_acc": 48.1,
+        "long_acc": 57.9,
+        "code_repo_acc": 56.0,
+        "code_repo_n": 50,
+        "multi_doc_qa_acc": 52.0,
+        "multi_doc_qa_n": 50,
+        "parse_failures": 18,
+        "parse_failure_rate_pct": 18.0,
+        "ttft_ms_p50": 843.14,
+        "ttft_ms_p95": 868.33,
+        "total_latency_ms_p50": 9577.81,
+        "peak_vram_gib_max": 48.743,
+        "ttft_ms_p50_by_length": {
+          "short": 844.26,
+          "medium": 843.15,
+          "long": 840.46
+        },
+        "hop2_triggered_count": 0,
+        "hop2_lookup_ms_p50": 0.0,
+        "hop2_backfilled_count": 0,
+        "backfill_lookup_ms_p50": 0.0
+      },
+      "arm3": {
+        "count": 100,
+        "compensated": false,
+        "overall_acc": 28.0,
+        "overall_ci95": [
+          19.0,
+          37.0
+        ],
+        "easy_acc": 35.5,
+        "hard_acc": 24.6,
+        "short_acc": 17.1,
+        "medium_acc": 22.2,
+        "long_acc": 42.1,
+        "code_repo_acc": 32.0,
+        "code_repo_n": 50,
+        "multi_doc_qa_acc": 24.0,
+        "multi_doc_qa_n": 50,
+        "parse_failures": 41,
+        "parse_failure_rate_pct": 41.0,
+        "ttft_ms_p50": 206.62,
+        "ttft_ms_p95": 235.22,
+        "total_latency_ms_p50": 20263.12,
+        "peak_vram_gib_max": 48.864,
+        "ttft_ms_p50_by_length": {
+          "short": 203.06,
+          "medium": 203.08,
+          "long": 209.67
+        },
+        "hop2_triggered_count": 42,
+        "hop2_lookup_ms_p50": 0.36,
+        "hop2_backfilled_count": 58,
+        "backfill_lookup_ms_p50": 0.89
+      },
+      "arm3_bf16": {
+        "count": 20,
+        "compensated": false,
+        "overall_acc": 50.0,
+        "overall_ci95": [
+          30.0,
+          70.0
+        ],
+        "easy_acc": 62.5,
+        "hard_acc": 41.7,
+        "short_acc": 50.0,
+        "medium_acc": 25.0,
+        "long_acc": 66.7,
+        "code_repo_acc": 50.0,
+        "code_repo_n": 10,
+        "multi_doc_qa_acc": 50.0,
+        "multi_doc_qa_n": 10,
+        "parse_failures": 1,
+        "parse_failure_rate_pct": 5.0,
+        "ttft_ms_p50": 824.71,
+        "ttft_ms_p95": 914.43,
+        "total_latency_ms_p50": 9338.5,
+        "peak_vram_gib_max": 48.915,
+        "ttft_ms_p50_by_length": {
+          "short": 824.71,
+          "medium": 827.56,
+          "long": 820.61
+        },
+        "hop2_triggered_count": 0,
+        "hop2_lookup_ms_p50": 0.0,
+        "hop2_backfilled_count": 0,
+        "backfill_lookup_ms_p50": 0.0
+      }
+    },
+    "paired_comparisons": {
+      "arm3_vs_arm1": {
+        "n_paired": 100,
+        "both_correct": 17,
+        "both_wrong": 47,
+        "a_only_correct": 11,
+        "b_only_correct": 25,
+        "discordant": 36,
+        "delta_pct_pts": -14.0,
+        "p_value_two_sided": 0.028817,
+        "delta_ci95_pct_pts": [
+          -25.0,
+          -3.0
+        ],
+        "exact_pred_agreement_pct": 51.0
+      },
+      "arm3_vs_arm2": {
+        "n_paired": 100,
+        "both_correct": 23,
+        "both_wrong": 41,
+        "a_only_correct": 5,
+        "b_only_correct": 31,
+        "discordant": 36,
+        "delta_pct_pts": -26.0,
+        "p_value_two_sided": 1.3e-05,
+        "delta_ci95_pct_pts": [
+          -36.0,
+          -15.0
+        ],
+        "exact_pred_agreement_pct": 48.0
+      },
+      "arm3_vs_arm0": {
+        "n_paired": 100,
+        "both_correct": 20,
+        "both_wrong": 52,
+        "a_only_correct": 8,
+        "b_only_correct": 20,
+        "discordant": 28,
+        "delta_pct_pts": -12.0,
+        "p_value_two_sided": 0.035698,
+        "delta_ci95_pct_pts": [
+          -22.0,
+          -2.0
+        ],
+        "exact_pred_agreement_pct": 48.0
+      },
+      "arm3_vs_arm3_bf16": {
+        "n_paired": 20,
+        "both_correct": 6,
+        "both_wrong": 8,
+        "a_only_correct": 2,
+        "b_only_correct": 4,
+        "discordant": 6,
+        "delta_pct_pts": -10.0,
+        "p_value_two_sided": 0.6875,
+        "delta_ci95_pct_pts": [
+          -35.0,
+          15.0
+        ],
+        "exact_pred_agreement_pct": 55.0
+      },
+      "arm2_vs_arm1": {
+        "n_paired": 100,
+        "both_correct": 33,
+        "both_wrong": 37,
+        "a_only_correct": 21,
+        "b_only_correct": 9,
+        "discordant": 30,
+        "delta_pct_pts": 12.0,
+        "p_value_two_sided": 0.042774,
+        "delta_ci95_pct_pts": [
+          2.0,
+          22.0
+        ],
+        "exact_pred_agreement_pct": 61.0
+      },
+      "arm2_vs_arm0": {
+        "n_paired": 100,
+        "both_correct": 29,
+        "both_wrong": 35,
+        "a_only_correct": 25,
+        "b_only_correct": 11,
+        "discordant": 36,
+        "delta_pct_pts": 14.0,
+        "p_value_two_sided": 0.028817,
+        "delta_ci95_pct_pts": [
+          2.0,
+          25.0
+        ],
+        "exact_pred_agreement_pct": 47.0
+      },
+      "arm1_vs_arm0": {
+        "n_paired": 100,
+        "both_correct": 27,
+        "both_wrong": 45,
+        "a_only_correct": 15,
+        "b_only_correct": 13,
+        "discordant": 28,
+        "delta_pct_pts": 2.0,
+        "p_value_two_sided": 0.850554,
+        "delta_ci95_pct_pts": [
+          -8.0,
+          12.0
+        ],
+        "exact_pred_agreement_pct": 57.0
+      },
+      "arm3_vs_arm1_code_repo": {
+        "n_paired": 50,
+        "both_correct": 9,
+        "both_wrong": 23,
+        "a_only_correct": 7,
+        "b_only_correct": 11,
+        "discordant": 18,
+        "delta_pct_pts": -8.0,
+        "p_value_two_sided": 0.480682,
+        "delta_ci95_pct_pts": [
+          -24.0,
+          8.0
+        ],
+        "exact_pred_agreement_pct": 58.0
+      },
+      "arm3_vs_arm1_multi_doc_qa": {
+        "n_paired": 50,
+        "both_correct": 8,
+        "both_wrong": 24,
+        "a_only_correct": 4,
+        "b_only_correct": 14,
+        "discordant": 18,
+        "delta_pct_pts": -20.0,
+        "p_value_two_sided": 0.030884,
+        "delta_ci95_pct_pts": [
+          -36.0,
+          -4.0
+        ],
+        "exact_pred_agreement_pct": 44.0
+      },
+      "arm3_vs_arm2_code_repo": {
+        "n_paired": 50,
+        "both_correct": 14,
+        "both_wrong": 20,
+        "a_only_correct": 2,
+        "b_only_correct": 14,
+        "discordant": 16,
+        "delta_pct_pts": -24.0,
+        "p_value_two_sided": 0.004181,
+        "delta_ci95_pct_pts": [
+          -38.0,
+          -10.0
+        ],
+        "exact_pred_agreement_pct": 50.0
+      },
+      "arm3_vs_arm2_multi_doc_qa": {
+        "n_paired": 50,
+        "both_correct": 9,
+        "both_wrong": 21,
+        "a_only_correct": 3,
+        "b_only_correct": 17,
+        "discordant": 20,
+        "delta_pct_pts": -28.0,
+        "p_value_two_sided": 0.002577,
+        "delta_ci95_pct_pts": [
+          -44.0,
+          -12.0
+        ],
+        "exact_pred_agreement_pct": 46.0
+      },
+      "arm2_vs_arm1_code_repo": {
+        "n_paired": 50,
+        "both_correct": 15,
+        "both_wrong": 17,
+        "a_only_correct": 13,
+        "b_only_correct": 5,
+        "discordant": 18,
+        "delta_pct_pts": 16.0,
+        "p_value_two_sided": 0.096252,
+        "delta_ci95_pct_pts": [
+          0.0,
+          32.0
+        ],
+        "exact_pred_agreement_pct": 54.0
+      },
+      "arm2_vs_arm1_multi_doc_qa": {
+        "n_paired": 50,
+        "both_correct": 18,
+        "both_wrong": 20,
+        "a_only_correct": 8,
+        "b_only_correct": 4,
+        "discordant": 12,
+        "delta_pct_pts": 8.0,
+        "p_value_two_sided": 0.387695,
+        "delta_ci95_pct_pts": [
+          -6.0,
+          22.0
+        ],
+        "exact_pred_agreement_pct": 68.0
+      },
+      "arm3_bos8k_vs_arm3_sinkless_code50": {
+        "n_paired": 50,
+        "both_correct": 10,
+        "both_wrong": 28,
+        "a_only_correct": 6,
+        "b_only_correct": 6,
+        "discordant": 12,
+        "delta_pct_pts": 0.0,
+        "p_value_two_sided": 1.0,
+        "delta_ci95_pct_pts": [
+          -14.0,
+          14.0
+        ],
+        "exact_pred_agreement_pct": 64.0
+      },
+      "arm3_bridge20_vs_arm3": {
+        "n_paired": 20,
+        "both_correct": 5,
+        "both_wrong": 10,
+        "a_only_correct": 2,
+        "b_only_correct": 3,
+        "discordant": 5,
+        "delta_pct_pts": -5.0,
+        "p_value_two_sided": 1.0,
+        "delta_ci95_pct_pts": [
+          -25.0,
+          15.0
+        ],
+        "exact_pred_agreement_pct": 70.0
+      },
+      "arm3_bridge20_vs_arm3_bf16": {
+        "n_paired": 20,
+        "both_correct": 5,
+        "both_wrong": 8,
+        "a_only_correct": 2,
+        "b_only_correct": 5,
+        "discordant": 7,
+        "delta_pct_pts": -15.0,
+        "p_value_two_sided": 0.453125,
+        "delta_ci95_pct_pts": [
+          -40.0,
+          10.0
+        ],
+        "exact_pred_agreement_pct": 60.0
+      }
+    },
+    "ttft_speedup_arm1_over_arm3": {
+      "overall": {
+        "arm1_ttft_p50_ms": 20156.85,
+        "arm3_ttft_p50_ms": 206.62,
+        "speedup_arm1_over_arm3": 97.56
+      },
+      "short": {
+        "count": 35,
+        "arm1_ttft_p50_ms": 4647.49,
+        "arm3_ttft_p50_ms": 203.06,
+        "speedup_arm1_over_arm3": 22.89
+      },
+      "medium": {
+        "count": 27,
+        "arm1_ttft_p50_ms": 19664.38,
+        "arm3_ttft_p50_ms": 203.08,
+        "speedup_arm1_over_arm3": 96.83
+      },
+      "long": {
+        "count": 38,
+        "arm1_ttft_p50_ms": 20508.51,
+        "arm3_ttft_p50_ms": 209.67,
+        "speedup_arm1_over_arm3": 97.81
+      },
+      "gt_128k": {
+        "count": 52,
+        "arm1_ttft_p50_ms": 20494.5,
+        "arm3_ttft_p50_ms": 209.67,
+        "speedup_arm1_over_arm3": 97.75
+      },
+      "arm3_bf16_paired_20": {
+        "count": 20,
+        "arm1_ttft_p50_ms": 14275.75,
+        "arm3_bf16_ttft_p50_ms": 824.71,
+        "speedup_arm1_over_arm3_bf16": 17.31
+      }
+    }
+  },
+  "arm3_component_breakdown": {
+    "n": 100,
+    "paging_ms": {
+      "min": 8.73,
+      "p50": 8.95,
+      "p95": 9.09,
+      "max": 9.16
+    },
+    "ttft_ms": {
+      "min": 174.26,
+      "p50": 206.62,
+      "p95": 235.22,
+      "max": 279.07
+    },
+    "cold_extract_ms": {
+      "min": 806.21,
+      "p50": 867.22,
+      "p95": 1292.36,
+      "max": 1610.39
+    },
+    "planner_ms": {
+      "min": 296.75,
+      "p50": 356.38,
+      "p95": 1526.89,
+      "max": 1553.42
+    },
+    "total_latency_ms": {
+      "min": 2133.05,
+      "p50": 20263.12,
+      "p95": 22336.33,
+      "max": 23022.23
+    },
+    "active_kv_tokens": {
+      "min": 7846.0,
+      "p50": 8131.5,
+      "p95": 8176.0,
+      "max": 8192.0
+    },
+    "hop1_tokens": {
+      "min": 4934.0,
+      "p50": 5057.5,
+      "p95": 5110.1,
+      "max": 5120.0
+    },
+    "generated_tokens": {
+      "min": 8.0,
+      "p50": 598.0,
+      "p95": 640.0,
+      "max": 640.0
+    },
+    "hop2_triggered_count": 42,
+    "hop2_triggered_rate_pct": 42.0,
+    "hop2_lookup_ms": {
+      "min": 0.25,
+      "p50": 0.36,
+      "p95": 0.75,
+      "max": 3.42
+    },
+    "hop2_backfilled_count": 58,
+    "hop2_backfilled_rate_pct": 58.0,
+    "backfill_lookup_ms": {
+      "min": 0.34,
+      "p50": 0.89,
+      "p95": 2.6,
+      "max": 3.55
+    },
+    "bos_sink_enabled_count": 100
+  },
+  "bos_sink_and_8k_backfill_ablation": {
+    "scope": "Exact 50/50 Code Repository Understanding items (paired before/after)",
+    "before_sinkless_5k": {
+      "n": 50,
+      "correct": 16,
+      "overall_acc": 32.0,
+      "parse_failures": 15,
+      "parse_failure_rate_pct": 30.0,
+      "hit_640_cap_count": 15,
+      "parsed_count": 35,
+      "parsed_only_acc": 45.7,
+      "generated_tokens_p50": 508.0,
+      "active_kv_tokens_p50": 5095.0,
+      "ttft_ms_p50": 201.94,
+      "backtick_code_ref_count": 38
+    },
+    "after_bos_sink_8k_backfill": {
+      "n": 50,
+      "correct": 16,
+      "overall_acc": 32.0,
+      "parse_failures": 21,
+      "parse_failure_rate_pct": 42.0,
+      "hit_640_cap_count": 21,
+      "parsed_count": 29,
+      "parsed_only_acc": 55.2,
+      "generated_tokens_p50": 613.0,
+      "active_kv_tokens_p50": 8126.5,
+      "ttft_ms_p50": 206.62,
+      "backtick_code_ref_count": 47
+    },
+    "paired_mcnemar": {
+      "n_paired": 50,
+      "both_correct": 10,
+      "both_wrong": 28,
+      "a_only_correct": 6,
+      "b_only_correct": 6,
+      "discordant": 12,
+      "delta_pct_pts": 0.0,
+      "p_value_two_sided": 1.0,
+      "delta_ci95_pct_pts": [
+        -14.0,
+        14.0
+      ],
+      "exact_pred_agreement_pct": 64.0
+    },
+    "discordant_losses_due_to_640_cap": "5/6",
+    "finding": "Adding `<bos>` attention-sink extraction (`[bos_id] + tl`, sliced `1:L+1`) and fair 8K backfill restored verbatim code grounding (backtick code citations 38/50 -> 47/50, active KV p50 5,095 -> 8,126.5 tok) and lifted parsed-only accuracy by +9.5 pp (45.7% -> 55.2%). However, richer code analysis increased median output length by +105 tokens (508 -> 613 tok), pushing parse failures at the 640-token cap from 30.0% to 42.0% (5/6 discordant losses vs sinkless were 640-token cutoffs), leaving official compensated=False headline flat at 32.0%."
+  },
+  "sliding_bridge_20_ablation": {
+    "scope": "Exact 20-item stratified paired subset (10 Code Repo + 10 Multi-Doc QA)",
+    "arm2_8k_bf16": {
+      "n": 20,
+      "correct": 12,
+      "overall_acc": 60.0,
+      "parse_failures": 3,
+      "parse_failure_rate_pct": 15.0,
+      "hit_640_cap_count": 3,
+      "parsed_count": 17,
+      "parsed_only_acc": 70.6,
+      "generated_tokens_p50": 487.0,
+      "active_kv_tokens_p50": 0.0,
+      "ttft_ms_p50": 845.75,
+      "backtick_code_ref_count": 10
+    },
+    "arm3_bf16_exact": {
+      "n": 20,
+      "correct": 10,
+      "overall_acc": 50.0,
+      "parse_failures": 1,
+      "parse_failure_rate_pct": 5.0,
+      "hit_640_cap_count": 1,
+      "parsed_count": 19,
+      "parsed_only_acc": 52.6,
+      "generated_tokens_p50": 483.5,
+      "active_kv_tokens_p50": 0.0,
+      "ttft_ms_p50": 824.71,
+      "backtick_code_ref_count": 11
+    },
+    "arm3_3bit_keqv_0bridge": {
+      "n": 20,
+      "correct": 8,
+      "overall_acc": 40.0,
+      "parse_failures": 7,
+      "parse_failure_rate_pct": 35.0,
+      "hit_640_cap_count": 7,
+      "parsed_count": 13,
+      "parsed_only_acc": 61.5,
+      "generated_tokens_p50": 571.5,
+      "active_kv_tokens_p50": 8128.5,
+      "ttft_ms_p50": 201.22,
+      "backtick_code_ref_count": 10
+    },
+    "arm3_3bit_keqv_1024bridge": {
+      "n": 20,
+      "correct": 7,
+      "overall_acc": 35.0,
+      "parse_failures": 6,
+      "parse_failure_rate_pct": 30.0,
+      "hit_640_cap_count": 6,
+      "parsed_count": 14,
+      "parsed_only_acc": 50.0,
+      "generated_tokens_p50": 495.0,
+      "active_kv_tokens_p50": 8128.5,
+      "ttft_ms_p50": 278.35,
+      "backtick_code_ref_count": 10
+    },
+    "arm3_vs_arm3_bf16_mcnemar": {
+      "n_paired": 20,
+      "both_correct": 6,
+      "both_wrong": 8,
+      "a_only_correct": 2,
+      "b_only_correct": 4,
+      "discordant": 6,
+      "delta_pct_pts": -10.0,
+      "p_value_two_sided": 0.6875,
+      "delta_ci95_pct_pts": [
+        -35.0,
+        15.0
+      ],
+      "exact_pred_agreement_pct": 55.0
+    },
+    "bridge20_vs_arm3_mcnemar": {
+      "n_paired": 20,
+      "both_correct": 5,
+      "both_wrong": 10,
+      "a_only_correct": 2,
+      "b_only_correct": 3,
+      "discordant": 5,
+      "delta_pct_pts": -5.0,
+      "p_value_two_sided": 1.0,
+      "delta_ci95_pct_pts": [
+        -25.0,
+        15.0
+      ],
+      "exact_pred_agreement_pct": 70.0
+    },
+    "bridge20_vs_arm3_bf16_mcnemar": {
+      "n_paired": 20,
+      "both_correct": 5,
+      "both_wrong": 8,
+      "a_only_correct": 2,
+      "b_only_correct": 5,
+      "discordant": 7,
+      "delta_pct_pts": -15.0,
+      "p_value_two_sided": 0.453125,
+      "delta_ci95_pct_pts": [
+        -40.0,
+        10.0
+      ],
+      "exact_pred_agreement_pct": 60.0
+    },
+    "arm3_bf16_discordant_wins_due_to_640_cap": "4/4",
+    "finding": "On the exact 20-item paired subset, 100% (4/4) of arm3_bf16's discordant wins over 3-bit K==V arm3 were caused by arm3 hitting the 640-token cap mid-analysis (gen_tok p50 571.5 vs 483.5; PF 35% vs 5%); on parsed items, 3-bit K==V actually beat exact BF16 (61.5% [8/13] vs 52.6% [10/19], 0 parsed losses to BF16). Adding a <=1024-tok sliding-window bridge shortened output length (gen_tok p50 571.5 -> 495.0, PF 35% -> 30%) at +77 ms TTFT (201.2 -> 278.4 ms), but did not raise accuracy (35.0% vs 40.0%, p=1.0)."
+  },
+  "secondary_parsed_only_and_640_cap_diagnostic": {
+    "arm0": {
+      "n": 100,
+      "parsed_n": 85,
+      "parsed_correct": 40,
+      "parsed_only_acc": 47.1,
+      "parse_failures": 15,
+      "hit_640_cap": 14,
+      "generated_tokens_p50": 404.0,
+      "generated_tokens_p95": 640.0,
+      "parse_failures_at_640_cap": 14
+    },
+    "arm1": {
+      "n": 100,
+      "parsed_n": 75,
+      "parsed_correct": 42,
+      "parsed_only_acc": 56.0,
+      "parse_failures": 25,
+      "hit_640_cap": 21,
+      "generated_tokens_p50": 464.0,
+      "generated_tokens_p95": 640.0,
+      "parse_failures_at_640_cap": 21
+    },
+    "arm2": {
+      "n": 100,
+      "parsed_n": 82,
+      "parsed_correct": 54,
+      "parsed_only_acc": 65.9,
+      "parse_failures": 18,
+      "hit_640_cap": 18,
+      "generated_tokens_p50": 490.5,
+      "generated_tokens_p95": 640.0,
+      "parse_failures_at_640_cap": 18
+    },
+    "arm3": {
+      "n": 100,
+      "parsed_n": 59,
+      "parsed_correct": 28,
+      "parsed_only_acc": 47.5,
+      "parse_failures": 41,
+      "hit_640_cap": 42,
+      "generated_tokens_p50": 598.0,
+      "generated_tokens_p95": 640.0,
+      "parse_failures_at_640_cap": 41
+    },
+    "arm3_bf16": {
+      "n": 20,
+      "parsed_n": 19,
+      "parsed_correct": 10,
+      "parsed_only_acc": 52.6,
+      "parse_failures": 1,
+      "hit_640_cap": 1,
+      "generated_tokens_p50": 483.5,
+      "generated_tokens_p95": 632.4,
+      "parse_failures_at_640_cap": 1
+    }
+  },
+  "honest_misses_and_root_causes": [
+    {
+      "id": "MISS-1",
+      "severity": "HIGH",
+      "summary": "Arm 3 (KVHawk 2-Hop 3-bit K==V, <bos>-fixed + fair 8K backfill) scored 28.0% overall (100/100; Code Repo 32.0%, Multi-Doc QA 24.0%), losing significantly to Arm 2 Flat RAG 54.0% (-26.0 pp, p=0.000013), Arm 1 128K BF16 42.0% (-14.0 pp, p=0.0288), and Arm 0 No-Context 40.0% (-12.0 pp, p=0.0357).",
+      "forensic_root_cause": "1) 41.0% (41/100) parse-failure rate \u2014 41/41 hit the max_new_tokens=640 ceiling mid-analysis (vs 18% Arm 2, 25% Arm 1, 15% Arm 0, and only 5% [1/20] on arm3_bf16 over the exact same Arm 3 context). 2) On the 20-item paired ablation, 100% (4/4) of arm3_bf16's discordant wins over 3-bit K==V arm3 were caused by arm3 hitting the 640-token cap; on parsed items, 3-bit K==V scored 61.5% (8/13) vs exact BF16 52.6% (10/19) with ZERO parsed losses to BF16. 3) Independent <=511-tok block extraction (with 25/30 sliding layers empty at query time) causes Gemma-4 to write ~100 extra cross-verification tokens (median 598 vs 483.5-490.5 tok), pushing answers over the 640-token cliff under strict compensated=False. 4) Even in exact BF16 (arm3_bf16=50.0% vs arm2=60.0% on the 20-item subset), Arm 2's contiguous 512-tok chunking + 0shot_rag.txt boundary framing outperformed Arm 3's fragmented AST/section blocks in 0shot.txt."
+    },
+    {
+      "id": "MISS-2",
+      "severity": "MEDIUM",
+      "summary": "Arm 3's full end-to-end total_latency_ms p50 (20,263.12 ms, including 867.22 ms cold extraction, 356.38 ms planner, and ~598-tok non-full-graphed decode) is 2.12x slower end-to-end than Arm 2 (9,577.81 ms with full 30-layer CUDAGraph), though still faster than Arm 1 (25,602.57 ms) and 97.56x faster on steady-state .kvimage serving TTFT (206.62 ms vs 20,156.85 ms).",
+      "forensic_root_cause": "Arm 3 only CUDAGraphed FFN+MoE per layer (not the 30-layer attention+FFN loop), paid per-item cold block extraction (867 ms) + 32-token planner (356 ms), and decoded ~107 more tokens than Arm 2."
+    },
+    {
+      "id": "MISS-3",
+      "severity": "MEDIUM",
+      "summary": "Adding a <=1,024-tok sliding-window bridge (arm3_bridge20) reduced median decode length (571.5 -> 495.0 tok) and parse failures (35% -> 30%) at +77 ms TTFT (201.2 -> 278.4 ms), but did not improve accuracy (35% vs 40%, p=1.0).",
+      "forensic_root_cause": "Independent block KV extraction across the remaining ~7K global tokens still lacks cross-block attention during prefill, and 640-token truncation still eliminated 6/20 items."
+    }
+  ]
+}

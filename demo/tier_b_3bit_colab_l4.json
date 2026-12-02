@@ -1,0 +1,481 @@
+{
+  "tier_a": {
+    "repo": "/tmp/kvhawk_demo_src_r6n52w6m/kvhawk",
+    "mode": "lexical",
+    "mint_ms": 8312.25641000003,
+    "mount_ms": 36.07148600002574,
+    "n_files": 51,
+    "n_blocks": 2708,
+    "n_symbols": 1429,
+    "n_graph_edges": 4969,
+    "n_tokens": 832496,
+    "image_bytes": 11501184,
+    "queries": [
+      {
+        "kind": "def",
+        "question": "where is KVImageStore defined?",
+        "first_ms": 5.557,
+        "p50_ms": 0.278,
+        "answer": "images.py:260-262",
+        "rank": 1,
+        "truth": [
+          "images.py:262"
+        ],
+        "correct": true,
+        "block_id": 937
+      },
+      {
+        "kind": "def",
+        "question": "where is BlockJackMACGuard defined?",
+        "first_ms": 0.519,
+        "p50_ms": 0.258,
+        "answer": "kv_block_guard.py:234-236",
+        "rank": 1,
+        "truth": [
+          "kv_block_guard.py:236"
+        ],
+        "correct": true,
+        "block_id": 1142
+      },
+      {
+        "kind": "def",
+        "question": "where is SymbolGraphIndex defined?",
+        "first_ms": 0.53,
+        "p50_ms": 0.263,
+        "answer": "symbol_graph.py:535-537",
+        "rank": 1,
+        "truth": [
+          "symbol_graph.py:537"
+        ],
+        "correct": true,
+        "block_id": 2072
+      },
+      {
+        "kind": "callers",
+        "question": "what calls verify_image()?",
+        "first_ms": 3.343,
+        "p50_ms": 0.701,
+        "answer": [
+          "KVImageStore::import_image (images.py)",
+          "OCIRegistryClient::pull_image (images.py)",
+          "export_image (images.py)",
+          "main (cli.py)",
+          "mount_image (workspace.py)",
+          "push_image (images.py)"
+        ],
+        "correct": true
+      },
+      {
+        "kind": "search",
+        "question": "\"where is the layer checksum verified before a kvlayer is stacked\"",
+        "first_ms": 3.464,
+        "p50_ms": 2.509,
+        "answer": [
+          "workspace.py:5744 load_layer",
+          "kv_context_api.py:967 checkpoint_kvlayer",
+          "mcp_server.py:310"
+        ],
+        "correct": true
+      }
+    ],
+    "first_query_ms": 3.343,
+    "repeat_p50_ms": 0.289,
+    "all_queries_correct": true,
+    "errata": {
+      "applied": true,
+      "old": "compute_layer_digest",
+      "new": "compute_kvlayer_digest",
+      "files_patched": [
+        "layers.py",
+        "phase_contract_gate.py",
+        "workspace.py"
+      ],
+      "commit_ms": 504.841,
+      "added_blocks": 288,
+      "tombstoned_blocks": 288,
+      "new_answer": "layers.py:47",
+      "new_answer_ok": true,
+      "stale_hits": 0,
+      "stale_detail": [],
+      "rollback_ms": 5.713,
+      "rollback_ok": true,
+      "layer_dir": "/tmp/kvhawk_demo_store_qo2sd4_8/layers/errata-rename",
+      "layer_sha256": "1649c0e0ca6302aa8fd370d2e296c4fede17988a666f940dff85d621025ba2f0"
+    },
+    "tamper": {
+      "image": {
+        "file": "string_pool.bin",
+        "offset": 1647698,
+        "rejected_verify": true,
+        "rejected_mount": true,
+        "verify_ms": 33.552,
+        "restored_ok": true
+      },
+      "layer": {
+        "reload_ms": 239.979,
+        "reload_ok": true,
+        "rejected": true,
+        "verify_ms": 12.332
+      },
+      "blockjack": {
+        "n_entries": 2708,
+        "bind_ms": 435.444,
+        "lookup_p50_us": 5.482,
+        "target_bid": 937,
+        "rejected": true,
+        "fault_class": "block_table_bitflip_or_tamper",
+        "reject_us": 22.708
+      }
+    },
+    "total_ms": 10193.193965000035,
+    "ok": true
+  },
+  "tier_b": {
+    "backend": "3bit",
+    "model_id": "google/gemma-4-26B-A4B-it",
+    "kvimage_dir": "/content/tierb3b/repo.kvimage",
+    "mint": {
+      "phase": "mint",
+      "env": {
+        "gpu": "NVIDIA L4",
+        "vram_total_gib": 22.03,
+        "torch": "2.14.1+cu130",
+        "cuda": "13.0",
+        "transformers": "5.22.1",
+        "triton": "3.8.0"
+      },
+      "model_load_s": 160.47,
+      "load_stats": {
+        "total_model_gib": 13.8519,
+        "allocated_vram_gib": 13.893,
+        "peak_vram_gib": 14.456,
+        "load_s": 153.237
+      },
+      "image_dir": "/content/tierb3b/repo.kvimage",
+      "n_tokens": 30266,
+      "n_blocks": 71,
+      "n_blocks_truncated_511": 16,
+      "n_files": 12,
+      "segment_tokens": 4096,
+      "left_ctx_tokens": 256,
+      "n_mint_units": 8,
+      "mint_ms": 27656.5,
+      "extract_quantize_ms": 18551.5,
+      "keqv_gate_ms": 8474.5,
+      "keqv_gate": {
+        "cos_threshold": 0.965,
+        "min_layer_mean_cos": 0.98264,
+        "min_token_cos": 0.97739,
+        "selected_k_eq_v_single_buffer": true,
+        "selected_storage_mode": "single_buffer_v3bit_keqv",
+        "global_bytes_per_token": 1940,
+        "max_triton_vs_pt_kn_diff": 0.0
+      },
+      "kv_data_bytes": 58716040,
+      "disk_bytes_total": 58927692,
+      "bytes_per_token_3bit": 1940.0,
+      "bytes_per_token_bf16_kv": 20480,
+      "bytes_per_token_bf16_keqv": 10240,
+      "compression_vs_bf16_kv": 10.56,
+      "mint_peak_vram_gib": 15.39,
+      "content_sha256": "3b6bae8f1229013826d98e20ecb88639e05b94c5a475de28a1703ad61c93c888",
+      "process_wall_s": 201.4
+    },
+    "serve": {
+      "phase": "serve",
+      "env": {
+        "gpu": "NVIDIA L4",
+        "vram_total_gib": 22.03,
+        "torch": "2.14.1+cu130",
+        "cuda": "13.0",
+        "transformers": "5.22.1",
+        "triton": "3.8.0"
+      },
+      "model_load_s": 157.46,
+      "verify_ms": 175.2,
+      "mount_ms": 76.3,
+      "header_sink_ms": 4888.1,
+      "triton_warmup_ms": 14824.5,
+      "cudagraph_enabled": true,
+      "cudagraph_mode": "cuda_graph",
+      "cudagraph_capture_ms": 9179.3,
+      "cudagraph_parity_gate": {
+        "question_id": 0,
+        "step1_argmax_match": true,
+        "step1_logit_cosine": 0.999982,
+        "step1_max_abs_diff": 0.50867,
+        "multi_step_exact_match": true,
+        "multi_step_prefix_match": 16,
+        "multi_step_total": 16,
+        "decode_tok_s_eager": 7.35,
+        "decode_tok_s_cudagraph": 32.38,
+        "cudagraph_speedup": 4.41,
+        "parity_gate_pass": true
+      },
+      "warmup_detail": {
+        "k_eq_v_mode": true,
+        "k_codec_mode": "pure3b_lloyd_max",
+        "keep_hdr_bf16": true,
+        "total_warmup_ms": 14809.59
+      },
+      "paged_tokens": 29743,
+      "paged_units": 8,
+      "live_tail_tokens": 523,
+      "header_tokens": 45,
+      "context_tokens_total": 30311,
+      "cache_allocated_mib_3bit": 277.6,
+      "left_ctx_tokens": 256,
+      "segment_tokens": 4096,
+      "hypic_seam_window": 0,
+      "hypic_seam_tokens": 0,
+      "hypic_seam_recompute_fraction": 0.0,
+      "hypic_recompute_fraction": 0.0173,
+      "questions": [
+        {
+          "id": 0,
+          "kind": "def",
+          "question": "In which file is `KVImageStore` defined? Name the file.",
+          "answer_3bit": "`KVImageStore` is defined in the file `images.py`.",
+          "pass_3bit": true,
+          "page_in_ms": 22.46,
+          "h2d_ms": 4.86,
+          "fused_rope_repack_ms": 17.6,
+          "hypic_seam_ms": 0.0,
+          "live_prefill_tokens": 563,
+          "live_prefill_ms": 698.0,
+          "first_tok_ms": 6.15,
+          "ttft_3bit_ms": 726.6,
+          "decode_tok_s_3bit": 32.38,
+          "gen_tokens_3bit": 16,
+          "used_cuda_graph": true,
+          "peak_vram_3bit_gib": 14.936,
+          "kv_cache_active_mib_3bit": 235.12,
+          "first_token_3bit": 236929,
+          "truth": [
+            "images.py:262"
+          ],
+          "answer_bf16": "`KVImageStore` is defined in the `images.py` file.",
+          "pass_bf16": true,
+          "ttft_bf16_ms": 17498.3,
+          "full_prefill_tokens": 30351,
+          "bf16_chunk": 1024,
+          "decode_tok_s_bf16": 8.86,
+          "peak_vram_bf16_gib": 16.989,
+          "same_full_answer": false,
+          "parity": {
+            "first_token_match": true,
+            "top5_overlap": 4,
+            "logit_cosine": 0.99246,
+            "max_abs_logit_diff": 4.7863,
+            "kl_bf16_to_3bit": 0.01564
+          }
+        },
+        {
+          "id": 1,
+          "kind": "def",
+          "question": "In which file is `BlockJackMACGuard` defined? Name the file.",
+          "answer_3bit": "`BlockJackMACGuard` is defined in the file `kv_block_guard.py`.",
+          "pass_3bit": true,
+          "page_in_ms": 23.69,
+          "h2d_ms": 6.1,
+          "fused_rope_repack_ms": 17.58,
+          "hypic_seam_ms": 0.0,
+          "live_prefill_tokens": 564,
+          "live_prefill_ms": 693.0,
+          "first_tok_ms": 5.78,
+          "ttft_3bit_ms": 722.5,
+          "decode_tok_s_3bit": 32.64,
+          "gen_tokens_3bit": 21,
+          "used_cuda_graph": true,
+          "peak_vram_3bit_gib": 14.938,
+          "kv_cache_active_mib_3bit": 236.4,
+          "first_token_3bit": 236929,
+          "truth": [
+            "kv_block_guard.py:236"
+          ],
+          "answer_bf16": "`BlockJackMACGuard` is defined in the `kv_block_guard.py` file.",
+          "pass_bf16": true,
+          "ttft_bf16_ms": 17235.2,
+          "full_prefill_tokens": 30352,
+          "bf16_chunk": 1024,
+          "decode_tok_s_bf16": 8.95,
+          "peak_vram_bf16_gib": 16.479,
+          "same_full_answer": false,
+          "parity": {
+            "first_token_match": true,
+            "top5_overlap": 4,
+            "logit_cosine": 0.96869,
+            "max_abs_logit_diff": 8.3887,
+            "kl_bf16_to_3bit": 0.03465
+          }
+        },
+        {
+          "id": 2,
+          "kind": "def",
+          "question": "In which file is `SymbolGraphIndex` defined? Name the file.",
+          "answer_3bit": "`SymbolGraphIndex` is defined in the file `symbol_graph.py`.",
+          "pass_3bit": true,
+          "page_in_ms": 24.26,
+          "h2d_ms": 6.67,
+          "fused_rope_repack_ms": 17.6,
+          "hypic_seam_ms": 0.0,
+          "live_prefill_tokens": 563,
+          "live_prefill_ms": 705.0,
+          "first_tok_ms": 5.98,
+          "ttft_3bit_ms": 735.2,
+          "decode_tok_s_3bit": 32.78,
+          "gen_tokens_3bit": 18,
+          "used_cuda_graph": true,
+          "peak_vram_3bit_gib": 14.936,
+          "kv_cache_active_mib_3bit": 235.55,
+          "first_token_3bit": 236929,
+          "truth": [
+            "symbol_graph.py:537"
+          ],
+          "answer_bf16": "`SymbolGraphIndex` is defined in the `symbol_graph.py` file.",
+          "pass_bf16": true,
+          "ttft_bf16_ms": 17130.0,
+          "full_prefill_tokens": 30351,
+          "bf16_chunk": 1024,
+          "decode_tok_s_bf16": 8.62,
+          "peak_vram_bf16_gib": 16.48,
+          "same_full_answer": false,
+          "parity": {
+            "first_token_match": true,
+            "top5_overlap": 4,
+            "logit_cosine": 0.98375,
+            "max_abs_logit_diff": 6.2412,
+            "kl_bf16_to_3bit": 0.02119
+          }
+        },
+        {
+          "id": 3,
+          "kind": "callers",
+          "question": "Name one function in the excerpts that calls `verify_image`, and its file.",
+          "answer_3bit": "The function `export_image` calls `verify_image` in the file `images.py`.",
+          "pass_3bit": true,
+          "page_in_ms": 25.49,
+          "h2d_ms": 7.81,
+          "fused_rope_repack_ms": 17.68,
+          "hypic_seam_ms": 0.0,
+          "live_prefill_tokens": 565,
+          "live_prefill_ms": 722.0,
+          "first_tok_ms": 5.95,
+          "ttft_3bit_ms": 753.4,
+          "decode_tok_s_3bit": 32.93,
+          "gen_tokens_3bit": 22,
+          "used_cuda_graph": true,
+          "peak_vram_3bit_gib": 14.939,
+          "kv_cache_active_mib_3bit": 236.83,
+          "first_token_3bit": 818,
+          "truth": [
+            "cli.py:411 main",
+            "images.py:637 export_image",
+            "images.py:728 import_image",
+            "images.py:856 push_image",
+            "images.py:1033 pull_image",
+            "workspace.py:5007 mount_image"
+          ],
+          "answer_bf16": "The function `export_image` in `images.py` calls `verify_image`.",
+          "pass_bf16": true,
+          "ttft_bf16_ms": 17168.3,
+          "full_prefill_tokens": 30353,
+          "bf16_chunk": 1024,
+          "decode_tok_s_bf16": 8.82,
+          "peak_vram_bf16_gib": 16.48,
+          "same_full_answer": false,
+          "parity": {
+            "first_token_match": true,
+            "top5_overlap": 5,
+            "logit_cosine": 0.98197,
+            "max_abs_logit_diff": 5.1511,
+            "kl_bf16_to_3bit": 0.24011
+          }
+        }
+      ],
+      "ablations": {
+        "hypic_w32": {
+          "setup_ms": 2218.6,
+          "rows": [
+            {
+              "id": 0,
+              "answer": "`KVImageStore` is defined in the file `images.py`.",
+              "pass": true,
+              "page_plus_seam_ms": 1046.5,
+              "hypic_seam_ms": 1022.83,
+              "ttft_ms": 1764.5,
+              "decode_tok_s": 32.38,
+              "used_cuda_graph": true,
+              "first_token_match": true,
+              "logit_cosine": 0.99147,
+              "kl_bf16_to_3bit": 0.03723
+            },
+            {
+              "id": 1,
+              "answer": "`BlockJackMACGuard` is defined in the file `kv_block_guard.py`.",
+              "pass": true,
+              "page_plus_seam_ms": 1021.97,
+              "hypic_seam_ms": 997.95,
+              "ttft_ms": 1737.8,
+              "decode_tok_s": 32.51,
+              "used_cuda_graph": true,
+              "first_token_match": true,
+              "logit_cosine": 0.97226,
+              "kl_bf16_to_3bit": 0.03184
+            },
+            {
+              "id": 2,
+              "answer": "`SymbolGraphIndex` is defined in the file `symbol_graph.py`.",
+              "pass": true,
+              "page_plus_seam_ms": 1023.18,
+              "hypic_seam_ms": 999.04,
+              "ttft_ms": 1756.5,
+              "decode_tok_s": 32.39,
+              "used_cuda_graph": true,
+              "first_token_match": true,
+              "logit_cosine": 0.98712,
+              "kl_bf16_to_3bit": 0.01004
+            },
+            {
+              "id": 3,
+              "answer": "The function `export_image` calls `verify_image` in the file `images.py`.",
+              "pass": true,
+              "page_plus_seam_ms": 1021.23,
+              "hypic_seam_ms": 997.69,
+              "ttft_ms": 1740.1,
+              "decode_tok_s": 32.55,
+              "used_cuda_graph": true,
+              "first_token_match": true,
+              "logit_cosine": 0.9856,
+              "kl_bf16_to_3bit": 0.32436
+            }
+          ],
+          "pass": 4,
+          "n": 4,
+          "units": 8,
+          "seam_window": 32,
+          "seam_tokens": 256,
+          "seam_recompute_fraction": 0.0085,
+          "recompute_fraction": 0.0257
+        }
+      },
+      "max_new_tokens": 48,
+      "bf16_chunk": 1024,
+      "bf16_error": null,
+      "pass_3bit": 4,
+      "pass_bf16": 4,
+      "n_questions": 4,
+      "first_token_match": 4,
+      "page_in_ms_p50": 23.98,
+      "ttft_3bit_ms_p50": 730.9,
+      "ttft_bf16_ms_p50": 17201.75,
+      "decode_tok_s_3bit_p50": 32.71,
+      "decode_tok_s_bf16_p50": 8.84,
+      "peak_vram_3bit_gib_max": 14.939,
+      "peak_vram_bf16_gib_max": 16.989,
+      "ttft_speedup": 23.54,
+      "peak_vram_ratio_bf16_over_3bit": 1.137,
+      "process_wall_s": 293.4
+    }
+  }
+}

@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kvhawk"
+version = "1.0.0"
+description = "KVHawk — The Docker of AI Memory: Copy-on-Write Virtual Memory, Pre-RoPE 3-Bit KV Swap (.kvimage/.kvlayer/.kvskill), POSIX CoWKVTree, MVCC Swarm, and Zero-PyTorch ONNX INT8 CPU/MCP Engine"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+dependencies = [
+    "numpy>=1.26.0",
+    "onnxruntime>=1.18.0",
+    "tokenizers>=0.20.0",
+    "watchdog>=4.0.0",
+    "huggingface_hub>=0.25.0",
+    "tree-sitter>=0.23.0",
+    "tree-sitter-language-pack>=0.7.0",
+]
+
+[project.scripts]
+kvhawk = "kvhawk.cli:main"
+kvhawk-mcp = "kvhawk.mcp_server:main"
+kvhawkd = "kvhawk.server:main"
+
+[project.optional-dependencies]
+crypto = ["cryptography>=42.0"]
+intel = ["onnxruntime-openvino>=1.18.0"]
+gpu = ["torch>=2.5.0", "transformers>=5.19.0", "triton>=3.0.0"]
+dev = ["pytest>=8.0"]
+benchmarks = ["datasets>=2.20.0", "accelerate>=1.2.0", "safetensors>=0.4.5", "torch>=2.5.0", "transformers>=5.19.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+kvhawk = ["native_ingest.cpp"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "src/kvhawk", "benchmarks", "benchmarks/v051", "benchmarks/v052"]
+testpaths = ["tests"]

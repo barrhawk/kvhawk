@@ -1,0 +1,47 @@
+{
+  "environment": {
+    "d_canonical": 2816,
+    "d_model": 3584,
+    "dtype": "torch.bfloat16",
+    "gpu_name": "NVIDIA L4",
+    "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "n_blocks": 242,
+    "n_files": 50,
+    "vram_gb": 22.03
+  },
+  "l8_routing": {
+    "gpu_maxsim_p50_ms": 0.142,
+    "gpu_maxsim_p95_ms": 0.1845,
+    "gpu_repo_maxsim_p50_ms": 0.4186,
+    "hit_at_1": 0.2188,
+    "mrr": 0.3206,
+    "n_queries": 32,
+    "n_repo_blocks": 242,
+    "n_scale_blocks": 2048,
+    "n_scale_centroids": 4096,
+    "payload_bytes": 362496,
+    "recall_at_8": 0.5625
+  },
+  "mvcc_rebase": {
+    "agents_concurrent": 4,
+    "commit_p50_us": 252.82,
+    "disjoint_edited_blocks": 4,
+    "n_blocks_in_file": 5,
+    "post_rebase_fcd_kl": 0.302327,
+    "post_rebase_logit_cosine": 0.969566,
+    "post_rebase_top1_match": true,
+    "remint_count": 0,
+    "reused_untouched_blocks": 2,
+    "s1_clean_commits": 1,
+    "s2_disjoint_rebases": 3,
+    "total_remints": 0
+  },
+  "schema": "kvhawk.v084_mvcc_swarm_report/v1",
+  "shadow_minter": {
+    "e2e_commit_p50_ms": 83.993,
+    "e2e_commit_p95_ms": 85.372,
+    "payload_bytes": 362496,
+    "s7_rejected": true,
+    "trials": 10
+  }
+}

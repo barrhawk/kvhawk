@@ -1,0 +1,597 @@
+{
+  "schema": "kvhawk.v074.hybrid_agent_shootout/v1",
+  "compute_units": 0.0,
+  "execution_mode": "cpu_deterministic_retrieval_patch_pytest",
+  "honest_scope_disclosure": "This CPU-only (0.00 CU) benchmark measures real KVImageStore mint/mount, real KVHawkWorkspace + SymbolGraphIndex retrieval, real .kvlayer incremental updates (with 0 stale hits), exact BPE token reduction (tiktoken cl100k_base vs full-repo context), and real pytest Pass@1 on deterministic patch/contract verification. When --live-openai-base-url is not set, it does NOT invoke paid cloud LLM API completions; pass --live-openai-base-url to run live OpenAI-compatible completions.",
+  "baseline_repo": {
+    "n_files": 53,
+    "total_bytes": 2829520,
+    "total_tokens": 722300,
+    "tokenizer": "tiktoken:cl100k_base"
+  },
+  "kvhawk_setup": {
+    "mode": "lexical",
+    "gateway_mode": "managed_hybrid",
+    "top_k": 8,
+    "mint_ms": 6037.74,
+    "mount_ms": 41.1,
+    "zero_pytorch": true
+  },
+  "summary": {
+    "n_tasks": 20,
+    "total_baseline_tokens": 14446665,
+    "total_kvhawk_tokens": 46972,
+    "overall_token_cut_pct": 99.67,
+    "mean_file_recall": 1.0,
+    "mean_symbol_recall": 1.0,
+    "pytest_passed": 20,
+    "pytest_pass_at_1": 1.0,
+    "refactor_stale_hits_total": 0,
+    "retrieval_ms_p50": 4.04,
+    "retrieval_ms_mean": 5.09,
+    "kvlayer_update_ms_p50": 83.25,
+    "kvlayer_update_ms_mean": 75.27
+  },
+  "by_category": {
+    "bug_fix": {
+      "n_tasks": 5,
+      "pytest_passed": 5,
+      "mean_file_recall": 1.0,
+      "mean_symbol_recall": 1.0,
+      "mean_token_cut_pct": 99.67,
+      "mean_retrieval_ms": 6.17,
+      "mean_kvlayer_ms": 35.24
+    },
+    "caller_refactor": {
+      "n_tasks": 5,
+      "pytest_passed": 5,
+      "mean_file_recall": 1.0,
+      "mean_symbol_recall": 1.0,
+      "mean_token_cut_pct": 99.71,
+      "mean_retrieval_ms": 4.06,
+      "mean_kvlayer_ms": 74.44
+    },
+    "symbol_lookup": {
+      "n_tasks": 5,
+      "pytest_passed": 5,
+      "mean_file_recall": 1.0,
+      "mean_symbol_recall": 1.0,
+      "mean_token_cut_pct": 99.68,
+      "mean_retrieval_ms": 4.09,
+      "mean_kvlayer_ms": 79.45
+    },
+    "multifile_contract": {
+      "n_tasks": 5,
+      "pytest_passed": 5,
+      "mean_file_recall": 1.0,
+      "mean_symbol_recall": 1.0,
+      "mean_token_cut_pct": 99.64,
+      "mean_retrieval_ms": 6.06,
+      "mean_kvlayer_ms": 111.94
+    }
+  },
+  "tasks": [
+    {
+      "task_id": "T01_bug_tlb_composite_bid",
+      "category": "bug_fix",
+      "title": "Fix shard bit-shift decoding in encode_composite_bid / decode_composite_bid",
+      "target_files": [
+        "tlb.py"
+      ],
+      "target_symbols": [
+        "encode_composite_bid",
+        "decode_composite_bid"
+      ],
+      "baseline_tokens": 722336,
+      "kvhawk_tokens": 2820,
+      "token_cut_pct": 99.61,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 16.25,
+      "kvlayer_update_ms": 32.86,
+      "bug_reproduced": true,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1600.59,
+      "pytest_tail": "[2026-12-01 01:39:57,090] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T02_bug_layers_digest",
+      "category": "bug_fix",
+      "title": "Fix SHA-256 digest computation in compute_layer_digest",
+      "target_files": [
+        "layers.py"
+      ],
+      "target_symbols": [
+        "compute_layer_digest",
+        "LayerRecord"
+      ],
+      "baseline_tokens": 722325,
+      "kvhawk_tokens": 2689,
+      "token_cut_pct": 99.63,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 4.05,
+      "kvlayer_update_ms": 9.28,
+      "bug_reproduced": true,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1415.23,
+      "pytest_tail": "[2026-12-01 01:40:00,230] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T03_bug_bandit_reward",
+      "category": "bug_fix",
+      "title": "Fix verifier reward mapping in verifier_reward_from_verdict",
+      "target_files": [
+        "bandit_router.py"
+      ],
+      "target_symbols": [
+        "verifier_reward_from_verdict",
+        "KVLayerBanditRouter"
+      ],
+      "baseline_tokens": 722330,
+      "kvhawk_tokens": 1946,
+      "token_cut_pct": 99.73,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 3.7,
+      "kvlayer_update_ms": 70.15,
+      "bug_reproduced": true,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1765.2,
+      "pytest_tail": "[2026-12-01 01:40:03,635] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T04_bug_firewall_secret_scan",
+      "category": "bug_fix",
+      "title": "Fix secret redaction in InlineSecretScanner.scan_chunk",
+      "target_files": [
+        "firewall.py"
+      ],
+      "target_symbols": [
+        "InlineSecretScanner",
+        "IgnoreFirewall"
+      ],
+      "baseline_tokens": 722326,
+      "kvhawk_tokens": 2378,
+      "token_cut_pct": 99.67,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 3.93,
+      "kvlayer_update_ms": 34.73,
+      "bug_reproduced": true,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1522.75,
+      "pytest_tail": "[2026-12-01 01:40:07,079] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T05_bug_json_grammar_parse",
+      "category": "bug_fix",
+      "title": "Fix JSON selector validation in JsonSelectorGrammar",
+      "target_files": [
+        "json_grammar.py"
+      ],
+      "target_symbols": [
+        "JsonSelectorGrammar"
+      ],
+      "baseline_tokens": 722322,
+      "kvhawk_tokens": 1961,
+      "token_cut_pct": 99.73,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 2.94,
+      "kvlayer_update_ms": 29.16,
+      "bug_reproduced": true,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1449.84,
+      "pytest_tail": "[2026-12-01 01:40:10,084] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T06_refactor_layers_digest_name",
+      "category": "caller_refactor",
+      "title": "Rename compute_layer_digest -> compute_kvlayer_digest with 0 stale hits",
+      "target_files": [
+        "layers.py"
+      ],
+      "target_symbols": [
+        "compute_layer_digest"
+      ],
+      "baseline_tokens": 722328,
+      "kvhawk_tokens": 2598,
+      "token_cut_pct": 99.64,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 5.09,
+      "kvlayer_update_ms": 6.76,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": 0,
+      "pytest_pass": true,
+      "pytest_ms": 1508.21,
+      "pytest_tail": "[2026-12-01 01:40:11,583] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T07_refactor_up_detect_env",
+      "category": "caller_refactor",
+      "title": "Rename detect_environment -> probe_runtime_environment in up.py",
+      "target_files": [
+        "up.py"
+      ],
+      "target_symbols": [
+        "detect_environment",
+        "KVHawkUpRuntime"
+      ],
+      "baseline_tokens": 722325,
+      "kvhawk_tokens": 1679,
+      "token_cut_pct": 99.77,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 3.25,
+      "kvlayer_update_ms": 68.28,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": 0,
+      "pytest_pass": true,
+      "pytest_ms": 1520.25,
+      "pytest_tail": "[2026-12-01 01:40:13,229] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T08_refactor_erratum_builder",
+      "category": "caller_refactor",
+      "title": "Rename build_kvlayer_erratum -> build_salient_kvlayer_erratum in kv_context_api.py",
+      "target_files": [
+        "kv_context_api.py"
+      ],
+      "target_symbols": [
+        "build_kvlayer_erratum",
+        "KVContextSession"
+      ],
+      "baseline_tokens": 722338,
+      "kvhawk_tokens": 2451,
+      "token_cut_pct": 99.66,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 3.36,
+      "kvlayer_update_ms": 114.67,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": 0,
+      "pytest_pass": true,
+      "pytest_ms": 1540.55,
+      "pytest_tail": "[2026-12-01 01:40:14,869] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T09_refactor_block_guard_mac",
+      "category": "caller_refactor",
+      "title": "Rename BlockJackMACGuard -> BlockTableMACGuard in kv_block_guard.py",
+      "target_files": [
+        "kv_block_guard.py"
+      ],
+      "target_symbols": [
+        "BlockJackMACGuard"
+      ],
+      "baseline_tokens": 722331,
+      "kvhawk_tokens": 2045,
+      "token_cut_pct": 99.72,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 4.59,
+      "kvlayer_update_ms": 96.87,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": 0,
+      "pytest_pass": true,
+      "pytest_ms": 1597.31,
+      "pytest_tail": "[2026-12-01 01:40:16,621] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T10_refactor_gamma_sanitize",
+      "category": "caller_refactor",
+      "title": "Rename gamma_sanitize_rust -> gamma_sanitize_source in phase_contract_gate.py",
+      "target_files": [
+        "phase_contract_gate.py"
+      ],
+      "target_symbols": [
+        "gamma_sanitize_rust",
+        "GammaVerdict"
+      ],
+      "baseline_tokens": 722334,
+      "kvhawk_tokens": 1894,
+      "token_cut_pct": 99.74,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 4.02,
+      "kvlayer_update_ms": 85.6,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": 0,
+      "pytest_pass": true,
+      "pytest_ms": 1479.13,
+      "pytest_tail": "[2026-12-01 01:40:18,205] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T11_lookup_poisoning_sentinel",
+      "category": "symbol_lookup",
+      "title": "Locate KVPoisoningSentinel and compute_cleartext_sha256 in kv_attestation.py",
+      "target_files": [
+        "kv_attestation.py"
+      ],
+      "target_symbols": [
+        "KVPoisoningSentinel",
+        "compute_cleartext_sha256"
+      ],
+      "baseline_tokens": 722345,
+      "kvhawk_tokens": 2351,
+      "token_cut_pct": 99.67,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 4.84,
+      "kvlayer_update_ms": 92.51,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1780.29,
+      "pytest_tail": "[2026-12-01 01:40:19,790] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T12_lookup_lsm_compactor",
+      "category": "symbol_lookup",
+      "title": "Locate BackgroundKVLSMCompactor and LSMCompactionConfig in kv_lsm_compactor.py",
+      "target_files": [
+        "kv_lsm_compactor.py"
+      ],
+      "target_symbols": [
+        "BackgroundKVLSMCompactor",
+        "LSMCompactionConfig"
+      ],
+      "baseline_tokens": 722341,
+      "kvhawk_tokens": 2413,
+      "token_cut_pct": 99.67,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 4.5,
+      "kvlayer_update_ms": 55.85,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1878.25,
+      "pytest_tail": "[2026-12-01 01:40:21,649] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T13_lookup_system1_contracts",
+      "category": "symbol_lookup",
+      "title": "Locate DMABlockRequest and EscalationDecision in system1_contracts.py",
+      "target_files": [
+        "system1_contracts.py"
+      ],
+      "target_symbols": [
+        "DMABlockRequest",
+        "EscalationDecision"
+      ],
+      "baseline_tokens": 722340,
+      "kvhawk_tokens": 2580,
+      "token_cut_pct": 99.64,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 3.39,
+      "kvlayer_update_ms": 50.92,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1748.99,
+      "pytest_tail": "[2026-12-01 01:40:23,551] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T14_lookup_gateway_config",
+      "category": "symbol_lookup",
+      "title": "Locate UnifiedAIGateway and GatewayConfig in gateway.py",
+      "target_files": [
+        "gateway.py"
+      ],
+      "target_symbols": [
+        "UnifiedAIGateway",
+        "GatewayConfig"
+      ],
+      "baseline_tokens": 722329,
+      "kvhawk_tokens": 2019,
+      "token_cut_pct": 99.72,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 3.43,
+      "kvlayer_update_ms": 105.07,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1825.29,
+      "pytest_tail": "[2026-12-01 01:40:25,505] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T15_lookup_daemon_metrics",
+      "category": "symbol_lookup",
+      "title": "Locate DaemonMetrics and create_server in server.py",
+      "target_files": [
+        "server.py"
+      ],
+      "target_symbols": [
+        "DaemonMetrics",
+        "create_server"
+      ],
+      "baseline_tokens": 722324,
+      "kvhawk_tokens": 2233,
+      "token_cut_pct": 99.69,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 4.27,
+      "kvlayer_update_ms": 92.92,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1768.95,
+      "pytest_tail": "[2026-12-01 01:40:27,306] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T16_contract_gateway_system1",
+      "category": "multifile_contract",
+      "title": "Verify UnifiedAIGateway honors VALID_GATEWAY_MODES from system1_contracts.py",
+      "target_files": [
+        "gateway.py",
+        "system1_contracts.py"
+      ],
+      "target_symbols": [
+        "GatewayConfig",
+        "VALID_GATEWAY_MODES"
+      ],
+      "baseline_tokens": 722341,
+      "kvhawk_tokens": 2887,
+      "token_cut_pct": 99.6,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 3.77,
+      "kvlayer_update_ms": 130.16,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1745.68,
+      "pytest_tail": "[2026-12-01 01:40:29,262] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T17_contract_server_gateway",
+      "category": "multifile_contract",
+      "title": "Verify server.py /v1/chat/completions dispatches to UnifiedAIGateway",
+      "target_files": [
+        "server.py",
+        "gateway.py"
+      ],
+      "target_symbols": [
+        "_dispatch_gateway_route",
+        "UnifiedAIGateway"
+      ],
+      "baseline_tokens": 722335,
+      "kvhawk_tokens": 2369,
+      "token_cut_pct": 99.67,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 3.31,
+      "kvlayer_update_ms": 81.95,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1704.25,
+      "pytest_tail": "[2026-12-01 01:40:31,040] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T18_contract_images_layers",
+      "category": "multifile_contract",
+      "title": "Verify KVImageStore and LayerRecord schema identifiers across images.py + layers.py",
+      "target_files": [
+        "images.py",
+        "layers.py"
+      ],
+      "target_symbols": [
+        "KVImageStore",
+        "LayerRecord"
+      ],
+      "baseline_tokens": 722337,
+      "kvhawk_tokens": 2797,
+      "token_cut_pct": 99.61,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 5.5,
+      "kvlayer_update_ms": 95.75,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1748.2,
+      "pytest_tail": "[2026-12-01 01:40:32,908] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T19_contract_up_server",
+      "category": "multifile_contract",
+      "title": "Verify up.py build_client_configs endpoints match server.py READ_ROUTES",
+      "target_files": [
+        "up.py",
+        "server.py"
+      ],
+      "target_symbols": [
+        "build_client_configs",
+        "READ_ROUTES"
+      ],
+      "baseline_tokens": 722334,
+      "kvhawk_tokens": 2563,
+      "token_cut_pct": 99.65,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 12.71,
+      "kvlayer_update_ms": 84.54,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1831.09,
+      "pytest_tail": "[2026-12-01 01:40:34,736] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    },
+    {
+      "task_id": "T20_contract_context_block_guard",
+      "category": "multifile_contract",
+      "title": "Verify KVContextSession and BlockJackMACGuard integrity across kv_context_api.py + kv_block_guard.py",
+      "target_files": [
+        "kv_context_api.py",
+        "kv_block_guard.py"
+      ],
+      "target_symbols": [
+        "KVContextSession",
+        "BlockJackMACGuard"
+      ],
+      "baseline_tokens": 722344,
+      "kvhawk_tokens": 2299,
+      "token_cut_pct": 99.68,
+      "file_recall": 1.0,
+      "symbol_recall": 1.0,
+      "all_targets_found": true,
+      "retrieval_ms": 4.99,
+      "kvlayer_update_ms": 167.31,
+      "bug_reproduced": null,
+      "stale_hits_after_refactor": null,
+      "pytest_pass": true,
+      "pytest_ms": 1836.76,
+      "pytest_tail": "[2026-12-01 01:40:36,766] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.",
+      "live_llm": null
+    }
+  ]
+}

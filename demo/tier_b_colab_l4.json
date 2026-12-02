@@ -1,0 +1,167 @@
+{
+  "tier_a": {
+    "repo": "/tmp/kvhawk_demo_src_j4o_ex5u/kvhawk",
+    "mode": "lexical",
+    "mint_ms": 9158.230002000011,
+    "mount_ms": 36.570237999995925,
+    "n_files": 51,
+    "n_blocks": 2683,
+    "n_symbols": 1422,
+    "n_graph_edges": 4924,
+    "n_tokens": 824916,
+    "image_bytes": 11424899,
+    "queries": [
+      {
+        "kind": "def",
+        "question": "where is KVImageStore defined?",
+        "first_ms": 5.407,
+        "p50_ms": 0.271,
+        "answer": "images.py:260-262",
+        "rank": 1,
+        "truth": [
+          "images.py:262"
+        ],
+        "correct": true,
+        "block_id": 912
+      },
+      {
+        "kind": "def",
+        "question": "where is BlockJackMACGuard defined?",
+        "first_ms": 0.495,
+        "p50_ms": 0.247,
+        "answer": "kv_block_guard.py:234-236",
+        "rank": 1,
+        "truth": [
+          "kv_block_guard.py:236"
+        ],
+        "correct": true,
+        "block_id": 1117
+      },
+      {
+        "kind": "def",
+        "question": "where is SymbolGraphIndex defined?",
+        "first_ms": 0.511,
+        "p50_ms": 0.25,
+        "answer": "symbol_graph.py:535-537",
+        "rank": 1,
+        "truth": [
+          "symbol_graph.py:537"
+        ],
+        "correct": true,
+        "block_id": 2047
+      },
+      {
+        "kind": "callers",
+        "question": "what calls verify_image()?",
+        "first_ms": 2.33,
+        "p50_ms": 0.786,
+        "answer": [
+          "KVImageStore::import_image (images.py)",
+          "OCIRegistryClient::pull_image (images.py)",
+          "export_image (images.py)",
+          "main (cli.py)",
+          "mount_image (workspace.py)",
+          "push_image (images.py)"
+        ],
+        "correct": true
+      },
+      {
+        "kind": "search",
+        "question": "\"where is the layer checksum verified before a kvlayer is stacked\"",
+        "first_ms": 3.496,
+        "p50_ms": 2.598,
+        "answer": [
+          "workspace.py:5744 load_layer",
+          "kv_context_api.py:967 checkpoint_kvlayer",
+          "mcp_server.py:310"
+        ],
+        "correct": true
+      }
+    ],
+    "first_query_ms": 2.33,
+    "repeat_p50_ms": 0.297,
+    "all_queries_correct": true,
+    "errata": {
+      "applied": true,
+      "old": "compute_layer_digest",
+      "new": "compute_kvlayer_digest",
+      "files_patched": [
+        "layers.py",
+        "phase_contract_gate.py",
+        "workspace.py"
+      ],
+      "commit_ms": 504.51,
+      "added_blocks": 288,
+      "tombstoned_blocks": 288,
+      "new_answer": "layers.py:47",
+      "new_answer_ok": true,
+      "stale_hits": 0,
+      "stale_detail": [],
+      "rollback_ms": 5.523,
+      "rollback_ok": true,
+      "layer_dir": "/tmp/kvhawk_demo_store_zvjhvfo3/layers/errata-rename",
+      "layer_sha256": "1649c0e0ca6302aa8fd370d2e296c4fede17988a666f940dff85d621025ba2f0"
+    },
+    "tamper": {
+      "image": {
+        "file": "string_pool.bin",
+        "offset": 1632349,
+        "rejected_verify": true,
+        "rejected_mount": true,
+        "verify_ms": 33.555,
+        "restored_ok": true
+      },
+      "layer": {
+        "reload_ms": 242.829,
+        "reload_ok": true,
+        "rejected": true,
+        "verify_ms": 12.014
+      },
+      "blockjack": {
+        "n_entries": 2683,
+        "bind_ms": 434.173,
+        "lookup_p50_us": 5.53,
+        "target_bid": 912,
+        "rejected": true,
+        "fault_class": "block_table_bitflip_or_tamper",
+        "reject_us": 23.607
+      }
+    },
+    "total_ms": 11040.719623,
+    "ok": true
+  },
+  "tier_b": {
+    "model_id": "google/gemma-4-E2B-it",
+    "gpu": "NVIDIA L4",
+    "load_ms": 51360.3,
+    "prefix_tokens": 3074,
+    "prefix_mint_ms": 552.7,
+    "cold_ttft_p50_ms": 557.49,
+    "warm_ttft_p50_ms": 80.42,
+    "answers": [
+      {
+        "question": "Where is KVImageStore defined and what does it do?",
+        "warm_ttft_ms": 82.92,
+        "answer": "The `KVImageStore` class is defined in `images.py:260-262`. It is a class definition, but its specific functionality is not detailed in the provided excerpts."
+      },
+      {
+        "question": "Where is BlockJackMACGuard defined and what does it do?",
+        "warm_ttft_ms": 80.56,
+        "answer": "BlockJackMACGuard is defined in `kv_block_guard.py:234-236`. It is a class definition for a block guard mechanism."
+      },
+      {
+        "question": "Where is SymbolGraphIndex defined and what does it do?",
+        "warm_ttft_ms": 78.65,
+        "answer": "`SymbolGraphIndex` is defined in `symbol_graph.py:535-537`. It is a class definition for `SymbolGraphIndex`."
+      },
+      {
+        "question": "What does compute_layer_digest compute?",
+        "warm_ttft_ms": 80.29,
+        "answer": "`compute_layer_digest` computes a deterministic SHA-256 digest over the canonical manifest metadata and any bundle files within a specified layer directory. This digest is used to set the `content_sha256` in the layer manifest file (layers.py:47-84)."
+      }
+    ],
+    "first_token_match": "4/4",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0"
+  }
+}

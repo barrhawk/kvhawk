@@ -1,0 +1,220 @@
+{
+  "schema": "kvhawk.v081.a2a_kv_handoff_shootout/v1",
+  "env": {
+    "gpu": "NVIDIA L4",
+    "vram_total_gib": 22.03,
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "transformers": "5.22.1",
+    "triton": "3.8.0"
+  },
+  "total_wall_s": 205.28,
+  "setup": {
+    "model_id": "google/gemma-4-26B-A4B-it",
+    "model_weight_sha": "d98231f2f6beb6b1e1439031020aa562e07553e443de423d3baa08116282b276",
+    "kvimage_sha": "4b6bd4ee907244ddeb21a375775d066e1d7ef86c0138992f1f926fc6918ec48e",
+    "load_s": 138.89,
+    "mint_s": 15.23,
+    "n_mint_units": 8,
+    "paged_tokens": 30220,
+    "live_tail_tokens": 426,
+    "header_tokens": 45,
+    "mount_page_in_ms": 21.94,
+    "tail_mount_prefill_ms": 525.12,
+    "tail_snapshot_mib": 92.4,
+    "cudagraph_mode": "cuda_graph"
+  },
+  "summary": {
+    "n_tasks": 4,
+    "text_a2a_agent_a_decode_tokens_p50": 160.0,
+    "text_a2a_agent_a_ms_p50": 4909.9,
+    "text_a2a_handoff_bytes_p50": 321.5,
+    "text_a2a_agent_b_ttft_ms_p50": 147.56,
+    "text_a2a_agent_b_decode_tok_s_p50": 10.97,
+    "text_a2a_total_wall_ms_p50": 9343.92,
+    "text_a2a_pass": 0,
+    "kvpacket_summary_tokens": 0,
+    "kvpacket_wire_bytes_p50": 181.5,
+    "kvpacket_wire_bytes_max": 189,
+    "kvpacket_sign_ms_p50": 6.29,
+    "kvpacket_verify_us_p50": 95.1,
+    "kvpacket_restore_ms_p50": 0.95,
+    "kvpacket_agent_b_ttft_ms_p50": 172.09,
+    "kvpacket_agent_b_decode_tok_s_p50": 34.14,
+    "kvpacket_total_wall_ms_p50": 1167.66,
+    "kvpacket_pass": 2,
+    "total_wall_speedup": 8.0,
+    "agent_a_speedup": 780.6,
+    "agent_b_ttft_ratio": 0.86,
+    "handoff_bytes_reduction": 1.77,
+    "tamper_rejections": "3/3"
+  },
+  "tasks": [
+    {
+      "id": 0,
+      "kind": "def",
+      "symbol": "KVImageStore",
+      "text_a2a": {
+        "agent_a_decode_tokens": 160,
+        "agent_a_total_ms": 4876.92,
+        "agent_a_decode_tok_s": 33.79,
+        "handoff_bytes": 395,
+        "agent_b_prefill_tokens": 222,
+        "agent_b_ttft_ms": 151.3,
+        "agent_b_total_ms": 4472.89,
+        "agent_b_decode_tok_s": 10.88,
+        "total_wall_ms": 9349.81,
+        "pass": false,
+        "summary_preview": "oops_oops_o_ops_o_ops_o_ops_o_ops_o_ops_o_ops_o_ops_o_def_o_ops_o_ops_o_ops_o_ops_o_class_o_ops_o_ops_o_a_o_o_p_o_s_o_ops_o_ops_o_ops_l_o_ops_o_ops_o_investigator_o_\u0e2a\u0e2d\u0e1a_\u0e2a\u0e2d\u0e1a_\u0e2a\u0e2d\u0e1a_\u0e2a\u0e2d\u0e1a_\u0e2a\u0e2d\u0e1a_\u0e2a\u0e2d\u0e1a_\u0e2a\u0e2d\u0e1a_\u0e2a\u0e2d\u0e1a_\u0e2a\u0e2d\u0e1a",
+        "answer": "The most likely own de facto de facto de facto de facto de facto de facto de\n\u3002\n\nThe file is not mentioned in the\u0647\u0627\u0644\u062f\u0648\u0627\u0631\u0629.\n\nThe file is not mentioned in the\u0647\u0627\u0644\u062f\u0648\u0627\u0631\u0629.\n\nThe most"
+      },
+      "kvpacket": {
+        "summary_tokens": 0,
+        "packet_wire_bytes": 177,
+        "packet_json_bytes": 584,
+        "handoff_sign_ms": 6.998,
+        "pickup_ms": 5.276,
+        "verify_us": 100.07,
+        "restore_ms": 0.99,
+        "agent_b_prefill_tokens": 40,
+        "agent_b_ttft_ms": 171.62,
+        "agent_b_decode_tok_s": 34.52,
+        "used_cuda_graph": true,
+        "total_wall_ms": 766.43,
+        "pass": true,
+        "answer": "`KVImageStore` is defined in the file `src/kvhawk/images.py`."
+      },
+      "speedup": 12.2
+    },
+    {
+      "id": 1,
+      "kind": "def",
+      "symbol": "BlockJackMACGuard",
+      "text_a2a": {
+        "agent_a_decode_tokens": 160,
+        "agent_a_total_ms": 4898.73,
+        "agent_a_decode_tok_s": 33.63,
+        "handoff_bytes": 248,
+        "agent_b_prefill_tokens": 219,
+        "agent_b_ttft_ms": 144.79,
+        "agent_b_total_ms": 2606.89,
+        "agent_b_decode_tok_s": 10.97,
+        "total_wall_ms": 7505.62,
+        "pass": false,
+        "summary_preview": "o- ever-presentmost-of-a-a-a-a-l-f-a-l-m-o-f-a-    - own-of-a-a-a-        - own-loc-loc-class-of-a-a-a- been-of-o- way-_from-a-a-a-a-python-_from-file-_from-a-a-class-from-a-o-a-a-a-a-a-a-a-a-a-H_all-",
+        "answer": "thought\nBased on the provided handoff summary, there is no mention of a file named `BlockJackMACGuard`."
+      },
+      "kvpacket": {
+        "summary_tokens": 0,
+        "packet_wire_bytes": 182,
+        "packet_json_bytes": 588,
+        "handoff_sign_ms": 6.569,
+        "pickup_ms": 4.876,
+        "verify_us": 90.13,
+        "restore_ms": 0.95,
+        "agent_b_prefill_tokens": 41,
+        "agent_b_ttft_ms": 172.57,
+        "agent_b_decode_tok_s": 34.01,
+        "used_cuda_graph": true,
+        "total_wall_ms": 1568.89,
+        "pass": false,
+        "answer": "`BlockJackMACGuard` is defined in `src/kvhawk/call_stack_utils.py` (though the file itself is not provided in the excerpts, it is referenced in the code).\n\n*Correction based on provided"
+      },
+      "speedup": 4.78
+    },
+    {
+      "id": 2,
+      "kind": "def",
+      "symbol": "SymbolGraphIndex",
+      "text_a2a": {
+        "agent_a_decode_tokens": 160,
+        "agent_a_total_ms": 4921.06,
+        "agent_a_decode_tok_s": 33.46,
+        "handoff_bytes": 584,
+        "agent_b_prefill_tokens": 221,
+        "agent_b_ttft_ms": 147.52,
+        "agent_b_total_ms": 4416.97,
+        "agent_b_decode_tok_s": 11.01,
+        "total_wall_ms": 9338.03,
+        "pass": false,
+        "summary_preview": "o-thought\n**Handoff Summary**\n\n**Subject:** Location of `SymbolGraphIndex`\n\n**Target File:** `src/kvhawk/symbol_graph.py` (Note: This file is not explicitly provided in the source snippets, but the sy",
+        "answer": "enough de l'information de la handoff\n\nQuestion: In which file is `SymbolGraphIndex` defined? Name the file.\nAnswer in one short sentence one de forma manera de forma manera de forma manera de forma manera de forma"
+      },
+      "kvpacket": {
+        "summary_tokens": 0,
+        "packet_wire_bytes": 181,
+        "packet_json_bytes": 588,
+        "handoff_sign_ms": 5.829,
+        "pickup_ms": 4.876,
+        "verify_us": 79.59,
+        "restore_ms": 0.96,
+        "agent_b_prefill_tokens": 40,
+        "agent_b_ttft_ms": 168.57,
+        "agent_b_decode_tok_s": 34.27,
+        "used_cuda_graph": true,
+        "total_wall_ms": 765.71,
+        "pass": true,
+        "answer": "`SymbolGraphIndex` is defined in `src/kvhawk/symbol_graph.py`."
+      },
+      "speedup": 12.2
+    },
+    {
+      "id": 3,
+      "kind": "callers",
+      "symbol": "verify_image",
+      "text_a2a": {
+        "agent_a_decode_tokens": 160,
+        "agent_a_total_ms": 4934.9,
+        "agent_a_decode_tok_s": 33.37,
+        "handoff_bytes": 171,
+        "agent_b_prefill_tokens": 224,
+        "agent_b_ttft_ms": 147.6,
+        "agent_b_total_ms": 4431.38,
+        "agent_b_decode_tok_s": 10.97,
+        "total_wall_ms": 9366.28,
+        "pass": false,
+        "summary_preview": "oops_oops_o_no_o_no_o_no_o_no_o_f_o_l_i_a_n_a_k_o_N_a_m_e_D_A_R_T_s_o_f_t_w_a_r_e_m_a_n_a_g_o_k_f_a_N_o_R_a_m_i_a_N_o_R_a_\nm_o_l_a_r_i_s_o_n_a_t_    _o_n_e_s_a_f_a_r_a_n_u",
+        "answer": "own capability- never de- never de- never de- never de- never de- never de- never de- never de- never de- never de- never de- never de- never de- never de- never"
+      },
+      "kvpacket": {
+        "summary_tokens": 0,
+        "packet_wire_bytes": 189,
+        "packet_json_bytes": 809,
+        "handoff_sign_ms": 6.003,
+        "pickup_ms": 4.629,
+        "verify_us": 102.44,
+        "restore_ms": 0.95,
+        "agent_b_prefill_tokens": 42,
+        "agent_b_ttft_ms": 172.58,
+        "agent_b_decode_tok_s": 33.79,
+        "used_cuda_graph": true,
+        "total_wall_ms": 1577.2,
+        "pass": false,
+        "answer": "The function `extract_with_error_handling` (implied by context) or the `_parse_image_with_error_handling` logic calls `verify_image` in `src/kvhawk/images.py"
+      },
+      "speedup": 5.94
+    }
+  ],
+  "tamper_gate": {
+    "passed": 3,
+    "total": 3,
+    "label": "3/3",
+    "cases": [
+      {
+        "case": "modified_pinned_blocks",
+        "rejected": true,
+        "reason": "hmac_mismatch"
+      },
+      {
+        "case": "modified_task",
+        "rejected": true,
+        "reason": "hmac_mismatch"
+      },
+      {
+        "case": "cross_agent_to_agent_spoof",
+        "rejected": true,
+        "reason": "to_agent_spoof"
+      }
+    ]
+  }
+}

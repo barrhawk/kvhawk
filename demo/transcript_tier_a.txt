@@ -1,0 +1,68 @@
+$ kvhawk demo --no-color
+# host: Intel Core i7-6820HQ (2016 laptop, 4C/8T), 62 GiB RAM, Linux, CPython 3.12, no GPU; load avg ~7 from other jobs during capture
+KVHawk 60-second demo  (kvhawk 0.7.1, python 3.12.13, Tier A, CPU only)
+mount a real repo once -> ask fast, repeatedly -> patch a stale fact live -> reject tampering
+target: snapshot of the installed kvhawk package source (<repo>/src/kvhawk), demo.py excluded
+
+[1] Mint: compile kvhawk/ into a verified .kvimage (one-time cold cost)
+    repo   : /tmp/kvhawk_demo_src_olyl1pdc/kvhawk
+    mode   : lexical (Zero-PyTorch CPU; tree-sitter AST chunks + token TLB + symbol graph)
+    minted : 51 files -> 2640 AST/line blocks, 1422 symbols, 4915 graph edges
+    on disk: 10.88 MiB in 10 SHA-256 pinned files (digest 7ddf11d0a811bbf7...)
+    time   : 5.90 s  (cold mint -- paid once per repo state)
+
+[2] Mount: a fresh workspace maps the image from disk (verify SHA-256, zero re-encode)
+    mounted 2640 blocks (823,886 indexed tokens), verified=True, reencoded_files=0
+    time   : 62.1 ms  vs mint 5.90 s  -> 95x cheaper to reuse than to rebuild
+
+[3] Ask: 5 questions x 5 rounds against the mounted store
+    Q  where is KVImageStore defined?               -> images.py:260-264 (rank 1/1)  PASS matches source
+         first 13.6 ms | repeat p50 0.40 ms over 4 repeats
+    Q  where is BlockJackMACGuard defined?          -> kv_block_guard.py:234-238 (rank 1/1)  PASS matches source
+         first 0.68 ms | repeat p50 0.42 ms over 4 repeats
+    Q  where is SymbolGraphIndex defined?           -> symbol_graph.py:535-539 (rank 1/1)  PASS matches source
+         first 0.91 ms | repeat p50 0.67 ms over 4 repeats
+    Q  what calls verify_image()?                   -> 6 callers: KVImageStore::import_image (images.py), OCIRegistryClient::pull_image (images.py), export_image (images.py), main (cli.py) ...  PASS every caller file really mentions it
+         first 2.70 ms | repeat p50 1.17 ms over 4 repeats
+    Q  "where is the layer checksum verified before a kvlayer is stacked"
+         -> workspace.py:5744 load_layer
+         -> kv_context_api.py:967 checkpoint_kvlayer
+         -> mcp_server.py:310
+         (free-text BM25-style lexical ranking; shown, not graded)
+         first 5.50 ms | repeat p50 3.99 ms over 4 repeats
+    => first-ask p50 2.70 ms, repeat-ask p50 0.69 ms (no re-mint; first call pays a one-time lazy symbol-graph warmup)
+
+[4] Errata: .kvlayer renames compute_layer_digest() -> compute_kvlayer_digest() live, then rolls back
+    before : find_symbol(compute_layer_digest) -> layers.py:47; 3 files mention it: layers.py, phase_contract_gate.py, workspace.py
+    commit : +285 blocks, 285 stale blocks tombstoned, layer sha256 3be66d9421520c43...  in 661.2 ms
+    after  : find_symbol(compute_kvlayer_digest) -> layers.py:47 [layer:errata-rename]  PASS served from the errata layer
+    stale  : 0 hits still carry 'compute_layer_digest' across find_symbol + search(top-20) + graph  PASS zero stale leaks
+    rollback: popped 285 blocks, restored 285 in 7.50 ms; find_symbol(compute_layer_digest) -> same block 1308, compute_kvlayer_digest -> 0 hits  PASS original answer restored
+
+[5] Tamper: flip bytes/bits and watch the integrity checks reject them
+    (a) .kvimage : flipped 1 bit at byte 1,628,331 of string_pool.bin on disk
+        verify_image -> KVImage checksum mismatch on 'string_pool.bin'  (48.4 ms full re-hash)  PASS rejected
+        fresh mount  -> PASS refused, nothing mounted
+        byte restored -> verify OK again: True
+    (b) .kvlayer : saved errata layer re-stacked verified in 284.5 ms (no re-encode, answer ok=True); then 1 byte of a stored block's text edited
+        load_layer -> Layer checksum mismatch (17.3 ms)  PASS rejected, stack untouched
+    (c) BlockJack: signed 2640 block-table entries (HMAC-SHA256 + KVGuard shadow) in 533.0 ms; verified lookup p50 7.41 us
+        flipped bit 3 of seq_len on block 894 (the 'KVImageStore' answer) -> block_table_bitflip_or_tamper in 25.2 us  PASS rejected
+        note: on CPU there is no GPU KV slab; data_ptr is a synthetic logical address. This runs the same MAC/invariant code that guards CUDA block tables, not a GPU-memory attack.
+
+==============================================================================
+ SUMMARY (Tier A, CPU, zero PyTorch)
+==============================================================================
+  mint (one-time)    :     5.90 s   51 files / 2640 blocks / 10.88 MiB
+  remount from disk  :    62.1 ms   (95x cheaper than re-minting)
+  ask, first / p50   :    2.70 ms / 0.69 ms   answers match source: True
+  errata commit      :   661.2 ms   stale hits = 0, rollback ok = True (7.50 ms)
+  tamper rejected    : image=True  layer=True  blockjack=True (25.2 us)
+  wall clock (steps) :     8.42 s
+  verdict            : ALL CHECKS PASSED
+
+Caveat: the cold mint is a one-time cost; KVHawk is strongest on code repos (symbols, callers, errata) and still trails plain 8K RAG on multi-doc prose (LongBench-v2 Multi-Doc 46% vs 56%).
+Not shown in Tier A: model-backed answers / TTFT (needs --gpu), dense ONNX retrieval (--mode hybrid_cpu, downloads a model).
+total wall clock incl. imports/cleanup: 8.43 s
+# exit code: 0
+# shell wall clock (process start -> exit, incl. interpreter + imports): 9.45 s

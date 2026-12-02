@@ -1,0 +1,511 @@
+{
+  "branch": "feat/v041-self-editing-kv",
+  "colab_session": "kvhawk_v042_sidecar_l4",
+  "cu_ledger": {
+    "active_sessions_post_run": 0,
+    "billing_note": "Cumulative Track A live colab usage delta across all L4 runs (2377.82 -> 2377.36 = 0.46 CU total; final verified run 2377.55 -> 2377.36 = 0.19 CU over 352.9 s = 5.88 min remote wall time; strictly <= 3.00 CU ceiling, ZERO Modal).",
+    "final_run_cu_spent": 0.19,
+    "final_run_pre_launch_cu": 2377.55,
+    "hard_ceiling_cu": 3.0,
+    "incremental_cu_spent": 0.46,
+    "post_stop_cu": 2377.36,
+    "pre_launch_cu": 2377.82,
+    "remote_wall_seconds": 352.9,
+    "usage_rate_post_run": "0.00/hr",
+    "within_ceiling": true
+  },
+  "gpu": "NVIDIA L4 (23,034 MiB VRAM, sm_89)",
+  "harvest_dir": "<local_work_dir>/v042_sidecar_l4/harvest",
+  "harvest_files": {
+    "eval_cartridge_sidecar_report.json": {
+      "bytes": 13938,
+      "sha256": "a0b71a593f158bdf4c7f079d89820befc2839f249eed53520396b719bdb7db3e"
+    },
+    "linux_core_sidecar.tar.gz": {
+      "bytes": 156538,
+      "sha256": "41ca7aa837a27eeed1399e2c6b382e650ad9eb337d176cbe3f7781573c6f7395"
+    },
+    "redis_sidecar.tar.gz": {
+      "bytes": 156542,
+      "sha256": "da85550f5198e70b5221b8176b402727dc904cc7bd71d6918f6255de13c2256a"
+    },
+    "sidecar_l4.log": {
+      "bytes": 15039,
+      "sha256": "fce9444acad62d5d6a878e8e4769ef2c23294f7d43335475f21ca0d63e08b6b0"
+    }
+  },
+  "live_l4_eval": {
+    "adapter_training": {
+      "linux-core": {
+        "alpha": 0.341207,
+        "epochs": 80,
+        "fell_back_to_identity": false,
+        "final_infonce_loss": 2.581815,
+        "final_loss": 2.646866,
+        "final_orth_loss": 0.028169,
+        "final_res_loss": 0.036882,
+        "initial_loss": 3.208951,
+        "mean_cos_to_q0": 0.968651,
+        "min_cos_to_q0": 0.958899,
+        "ood_delta_mu": -0.168662,
+        "ood_gate_passed": true,
+        "orth_penalty": 0.617699,
+        "score_mean": 0.481286,
+        "score_std": 0.096043,
+        "steps": 480
+      },
+      "redis": {
+        "alpha": 0.316176,
+        "epochs": 80,
+        "fell_back_to_identity": false,
+        "final_infonce_loss": 2.512016,
+        "final_loss": 2.580552,
+        "final_orth_loss": 0.032829,
+        "final_res_loss": 0.035707,
+        "initial_loss": 3.150682,
+        "mean_cos_to_q0": 0.964295,
+        "min_cos_to_q0": 0.95295,
+        "ood_delta_mu": -0.161724,
+        "ood_gate_passed": true,
+        "orth_penalty": 0.636142,
+        "score_mean": 0.480307,
+        "score_std": 0.095755,
+        "steps": 480
+      }
+    },
+    "all_gates_pass": true,
+    "arbitration_metrics": {
+      "arbitration_thresholds": {
+        "calibration_split": "val_only_zero_eval_peeking",
+        "tau_esc_all": 0.45,
+        "tau_esc_global": 0.45,
+        "val_calibrated_acc": 0.920833,
+        "val_default_acc": 0.916667
+      },
+      "default_config_full_routing_accuracy": 0.8825,
+      "linux_abstain_redis_rescue_count": "87/100",
+      "linux_abstain_redis_rescue_rate": 0.87,
+      "multi_cartridge_action_accuracy": 0.9175,
+      "multi_cartridge_full_routing_accuracy": 0.91,
+      "n_eval": 400,
+      "per_regime": {
+        "escalate_both": {
+          "global_action_acc": 0.83,
+          "global_full_acc": 0.83,
+          "multi_action_acc": 0.78,
+          "multi_full_acc": 0.78,
+          "n": 100
+        },
+        "hop_linux": {
+          "global_action_acc": 0.96,
+          "global_full_acc": 0.0,
+          "multi_action_acc": 0.98,
+          "multi_full_acc": 0.96,
+          "n": 100
+        },
+        "hop_redis": {
+          "global_action_acc": 0.98,
+          "global_full_acc": 0.98,
+          "multi_action_acc": 0.98,
+          "multi_full_acc": 0.97,
+          "n": 100
+        },
+        "sufficient_4k": {
+          "global_action_acc": 0.93,
+          "global_full_acc": 0.93,
+          "multi_action_acc": 0.93,
+          "multi_full_acc": 0.93,
+          "n": 100
+        }
+      },
+      "redis_abstain_linux_rescue_count": "87/100",
+      "redis_abstain_linux_rescue_rate": 0.87,
+      "routing_accuracy_lift_vs_global": 0.225,
+      "single_global_probe_accuracy": 0.685,
+      "single_global_probe_action_accuracy": 0.925,
+      "single_global_probe_full_routing_accuracy": 0.685
+    },
+    "config": {
+      "adapter_rank": 32,
+      "embed_dim": 384,
+      "embedder_id": "BAAI/bge-small-en-v1.5",
+      "embedder_weight_sha256": "bd8fde1fa47c077895110bf363b996940dba2d128f7e57af7ae4547f6c4d4dcf",
+      "hidden_size": 1536,
+      "layer_offset": -8,
+      "model_id": "google/gemma-4-E2B-it",
+      "real_corpora": true,
+      "tenant_scoped": true
+    },
+    "corpora_manifest": {
+      "kvlayer_tombstone_fixtures": 12,
+      "l8_arbitration": {
+        "escalate_both_100pct_same_domain": true,
+        "eval_mean_prompt_chars_by_regime": {
+          "escalate_both": 2394.3,
+          "hop_linux": 2405.0,
+          "hop_redis": 2360.1,
+          "sufficient_4k": 2368.5
+        },
+        "n_eval": 400,
+        "n_train": 1200,
+        "n_val": 240,
+        "train_val_eval_symbol_overlap": 0
+      },
+      "retrieval": {
+        "linux-core": {
+          "n_eval_pairs": 160,
+          "n_keys": 700,
+          "n_train_pairs": 360,
+          "train_eval_file_overlap": 0,
+          "train_eval_symbol_overlap": 0,
+          "verbatim_symbol_in_eval_queries": 0
+        },
+        "ood_cal_queries": 100,
+        "ood_cal_source_counts": {
+          "cJSON": 20,
+          "fineweb_edu": 40,
+          "libexpat": 20,
+          "lua": 20
+        },
+        "ood_eval_queries": 100,
+        "ood_eval_source_counts": {
+          "cJSON": 20,
+          "fineweb_edu": 40,
+          "libexpat": 20,
+          "lua": 20
+        },
+        "redis": {
+          "n_eval_pairs": 160,
+          "n_keys": 700,
+          "n_train_pairs": 360,
+          "train_eval_file_overlap": 0,
+          "train_eval_symbol_overlap": 0,
+          "verbatim_symbol_in_eval_queries": 0
+        }
+      },
+      "schema": "kvhawk.v042.real_sidecar_corpora/v1",
+      "seed": 2026,
+      "sources": {
+        "linux_kernel_dir": "/usr/src/kernels/7.2.8-200.fc44.x86_64",
+        "mined_blocks_json": "<local_work_dir>/dataset_s2/mined_blocks.json",
+        "ood_sources": [
+          "cJSON",
+          "fineweb_edu",
+          "libexpat",
+          "lua"
+        ],
+        "redis_repo": "<local_work_dir>/gemma4_26b_rusthawk/prestage/repos/redis"
+      }
+    },
+    "embedder_verification": {
+      "bge_query_prefix_used": true,
+      "elapsed_s": 7.561,
+      "embed_dim": 384,
+      "embedder_id": "BAAI/bge-small-en-v1.5",
+      "embedder_weight_sha256": "bd8fde1fa47c077895110bf363b996940dba2d128f7e57af7ae4547f6c4d4dcf",
+      "embedder_weight_sha_after": "bd8fde1fa47c077895110bf363b996940dba2d128f7e57af7ae4547f6c4d4dcf",
+      "embedder_weights_unchanged": true
+    },
+    "gates": {
+      "all_sidecars_under_1mib": true,
+      "arbitration_beats_global_only": true,
+      "min_cos_to_q0_ge_0_94": true,
+      "ood_delta_mu_within_0_02": true,
+      "ood_recall_drop_within_0_5pct": true,
+      "positive_recall_at_5_lift": true,
+      "sidecar_overhead_under_0_25ms": true,
+      "zero_logit_drift": true,
+      "zero_stale_kvlayer_reads": true
+    },
+    "kvlayer_freshness": {
+      "filtered_stale_count": 12,
+      "kvlayer_exact_symbol_rescue": "8/10",
+      "mean_base_cosine": 0.701941,
+      "mean_patch_cosine": 0.675771,
+      "patched_blocks_tested": 12,
+      "per_query_fresh_top1": "5/12",
+      "real_bge_patch_scored": true,
+      "stale_read_rate": 0.0,
+      "stale_reads": 0,
+      "top_candidate_id": "linux-core:kvlayer_patch_0001",
+      "top_candidate_is_kvlayer": true
+    },
+    "latency_ms": {
+      "arbitrate_n2_ms": 0.09783,
+      "bench_iters": 1000,
+      "fan_out_n2_ms": 0.08123,
+      "total_sidecar_ms": 0.17906
+    },
+    "mean_recall_at_5_lift": 0.0875,
+    "mode": "live-l4-real",
+    "ood_summary": {
+      "max_ood_delta_mu": -0.145981,
+      "max_ood_recall_drop": 0.0,
+      "min_cos_to_q0": 0.940001
+    },
+    "probe_heldout_diagnostics": {
+      "global": {
+        "mean_auroc": 0.978708,
+        "min_auroc": 0.969167,
+        "per_head": {
+          "p_escalate": {
+            "auroc": 0.969167,
+            "brier": 0.044631,
+            "ece": 0.013335,
+            "mean_pred": 0.24285,
+            "pos_rate": 0.25,
+            "uncalibrated_ece": 0.044377
+          },
+          "p_hop_flips": {
+            "auroc": 0.977325,
+            "brier": 0.057078,
+            "ece": 0.039853,
+            "mean_pred": 0.532405,
+            "pos_rate": 0.5,
+            "uncalibrated_ece": 0.058514
+          },
+          "p_sufficient": {
+            "auroc": 0.989633,
+            "brier": 0.02162,
+            "ece": 0.0234,
+            "mean_pred": 0.246259,
+            "pos_rate": 0.25,
+            "uncalibrated_ece": 0.024428
+          }
+        },
+        "temperatures_applied": [
+          1.104329,
+          2.280887,
+          2.588166
+        ]
+      },
+      "linux-core": {
+        "mean_auroc": 0.984811,
+        "min_auroc": 0.9784,
+        "per_head": {
+          "p_escalate": {
+            "auroc": 0.9784,
+            "brier": 0.049349,
+            "ece": 0.03025,
+            "mean_pred": 0.493491,
+            "pos_rate": 0.5,
+            "uncalibrated_ece": 0.051215
+          },
+          "p_hop_flips": {
+            "auroc": 0.984667,
+            "brier": 0.04218,
+            "ece": 0.03165,
+            "mean_pred": 0.273995,
+            "pos_rate": 0.25,
+            "uncalibrated_ece": 0.051138
+          },
+          "p_sufficient": {
+            "auroc": 0.991367,
+            "brier": 0.021591,
+            "ece": 0.016692,
+            "mean_pred": 0.249096,
+            "pos_rate": 0.25,
+            "uncalibrated_ece": 0.023274
+          }
+        },
+        "temperatures_applied": [
+          1.406389,
+          2.328374,
+          2.345337
+        ]
+      },
+      "redis": {
+        "mean_auroc": 0.984625,
+        "min_auroc": 0.978575,
+        "per_head": {
+          "p_escalate": {
+            "auroc": 0.978575,
+            "brier": 0.051769,
+            "ece": 0.035352,
+            "mean_pred": 0.499787,
+            "pos_rate": 0.5,
+            "uncalibrated_ece": 0.04514
+          },
+          "p_hop_flips": {
+            "auroc": 0.9847,
+            "brier": 0.042143,
+            "ece": 0.041926,
+            "mean_pred": 0.284286,
+            "pos_rate": 0.25,
+            "uncalibrated_ece": 0.036889
+          },
+          "p_sufficient": {
+            "auroc": 0.9906,
+            "brier": 0.019088,
+            "ece": 0.020811,
+            "mean_pred": 0.245096,
+            "pos_rate": 0.25,
+            "uncalibrated_ece": 0.019714
+          }
+        },
+        "temperatures_applied": [
+          1.337001,
+          2.72867,
+          2.834313
+        ]
+      }
+    },
+    "probe_temperatures": {
+      "calibration_method": "val_5fold_geom_mean",
+      "global": [
+        1.104329,
+        2.280887,
+        2.588166
+      ],
+      "linux-core": [
+        1.406389,
+        2.328374,
+        2.345337
+      ],
+      "redis": [
+        1.337001,
+        2.72867,
+        2.834313
+      ]
+    },
+    "readonly_drift_check": {
+      "gpu_name": "NVIDIA L4",
+      "harvest_elapsed_s": 253.53,
+      "hidden_size": 1536,
+      "hook_calls": 1,
+      "hook_fired": true,
+      "hook_module_type": "Gemma4TextDecoderLayer",
+      "hook_vs_hidden_states_max_diff": 0.0,
+      "layer_offset": -8,
+      "max_abs_hidden_diff": 0.0,
+      "max_abs_logit_diff": 0.0,
+      "model_id": "google/gemma-4-E2B-it",
+      "num_layers": 35,
+      "total_prompts_harvested": 1840,
+      "weight_sha_after": "d152fdf5743194aeccb47c00517f37576c6ce1d734ce92991287ed6b1486df40",
+      "weight_sha_before": "d152fdf5743194aeccb47c00517f37576c6ce1d734ce92991287ed6b1486df40",
+      "weight_sha_match": true,
+      "weights_unchanged": true
+    },
+    "retrieval_metrics": {
+      "linux-core": {
+        "adapted_mrr_at_10": 0.734058,
+        "adapted_recall_at_1": 0.64375,
+        "adapted_recall_at_10": 0.93125,
+        "adapted_recall_at_5": 0.8625,
+        "cross_cartridge_interference_drop": 0.0,
+        "n_eval_queries": 160,
+        "n_keys": 700,
+        "ood_delta_mu": -0.158164,
+        "ood_delta_mu_cross_cartridge": -0.158164,
+        "ood_delta_mu_external_ood": -0.180047,
+        "ood_min_cos_to_q0": 0.940001,
+        "raw_q0_mrr_at_10": 0.676637,
+        "raw_q0_recall_at_1": 0.59375,
+        "raw_q0_recall_at_10": 0.85,
+        "raw_q0_recall_at_5": 0.7875,
+        "recall_at_5_lift": 0.075,
+        "simultaneous_mount_merged_recall_at_5": 0.8625
+      },
+      "redis": {
+        "adapted_mrr_at_10": 0.752656,
+        "adapted_recall_at_1": 0.65625,
+        "adapted_recall_at_10": 0.95,
+        "adapted_recall_at_5": 0.89375,
+        "cross_cartridge_interference_drop": 0.0,
+        "n_eval_queries": 160,
+        "n_keys": 700,
+        "ood_delta_mu": -0.145981,
+        "ood_delta_mu_cross_cartridge": -0.145981,
+        "ood_delta_mu_external_ood": -0.171007,
+        "ood_min_cos_to_q0": 0.940001,
+        "raw_q0_mrr_at_10": 0.604613,
+        "raw_q0_recall_at_1": 0.46875,
+        "raw_q0_recall_at_10": 0.88125,
+        "raw_q0_recall_at_5": 0.79375,
+        "recall_at_5_lift": 0.1,
+        "simultaneous_mount_merged_recall_at_5": 0.89375
+      }
+    },
+    "schema": "kvhawk.v042.cartridge_sidecar_eval/v1",
+    "sidecar_artifacts": {
+      "linux-core": {
+        "archive": {
+          "tar_bytes": 156538,
+          "tar_path": "/content/work/out_v042_sidecar_l4/linux_core_sidecar.tar.gz",
+          "tar_sha256": "41ca7aa837a27eeed1399e2c6b382e650ad9eb337d176cbe3f7781573c6f7395"
+        },
+        "cartridge_id": "linux-core",
+        "files": {
+          "alias_graph.json.zst": {
+            "bytes": 238,
+            "sha256": "5014cfef77ddf5148f737fe1433d87ccea2feca124a8f5b8458bf3df32e9269d"
+          },
+          "bandit_prior.json": {
+            "bytes": 7373,
+            "sha256": "cf7ed8fddbf0f9b2ae24a1c8d5d04ac5e9d6faf88e917f4dece65db23eb7a494"
+          },
+          "l8_hop_probe.json": {
+            "bytes": 537,
+            "sha256": "a208817128bde1604d0e9087697de9e9bb51ec28946dd0baf5ef8d51dcc2b8db"
+          },
+          "l8_hop_probe.npz": {
+            "bytes": 103318,
+            "sha256": "92765980240e36a2c1b0afd64174ac25c4fef4291e033d3ff5d260c9b669830a"
+          },
+          "query_adapter.npz": {
+            "bytes": 46385,
+            "sha256": "2b26ab5ad11d68d5b08b251926544ae744e89501b93825e40e385e062bca85dc"
+          }
+        },
+        "manifest_bytes": 1624,
+        "payload_bytes": 157851,
+        "sidecar_dir": "/content/work/out_v042_sidecar_l4/linux-core.kvimage/sidecar_v1",
+        "tenant_tag": "492e293cc738f341",
+        "total_bytes": 159475,
+        "total_mib": 0.1521
+      },
+      "redis": {
+        "archive": {
+          "tar_bytes": 156542,
+          "tar_path": "/content/work/out_v042_sidecar_l4/redis_sidecar.tar.gz",
+          "tar_sha256": "da85550f5198e70b5221b8176b402727dc904cc7bd71d6918f6255de13c2256a"
+        },
+        "cartridge_id": "redis",
+        "files": {
+          "alias_graph.json.zst": {
+            "bytes": 221,
+            "sha256": "dc1a3a5fcd4ffd63db91a001d6cde568e564004eec0f4a6e5889d5008731f568"
+          },
+          "bandit_prior.json": {
+            "bytes": 7320,
+            "sha256": "26ca16289e675b210c55a8d00189dbfabd103b8156fc0fc59a56dadd459a0c41"
+          },
+          "l8_hop_probe.json": {
+            "bytes": 537,
+            "sha256": "a208817128bde1604d0e9087697de9e9bb51ec28946dd0baf5ef8d51dcc2b8db"
+          },
+          "l8_hop_probe.npz": {
+            "bytes": 103360,
+            "sha256": "9a54cd828d92e3e63111fbc3412ff1a4272d2f831d6616d0ca8f2e1abce2acb4"
+          },
+          "query_adapter.npz": {
+            "bytes": 46381,
+            "sha256": "7f79d738c36f8b6325796b3373a5bedf3bc9282068e2bb63f81ec85bd67ea4b4"
+          }
+        },
+        "manifest_bytes": 1617,
+        "payload_bytes": 157819,
+        "sidecar_dir": "/content/work/out_v042_sidecar_l4/redis.kvimage/sidecar_v1",
+        "tenant_tag": "492e293cc738f341",
+        "total_bytes": 159436,
+        "total_mib": 0.1521
+      }
+    }
+  },
+  "modal_used": false,
+  "phase": "phase1_live_colab_l4_proof",
+  "schema": "kvhawk.v042.cartridge_sidecar_report.v1",
+  "strict_colab_only_zero_modal": true,
+  "version": "v0.4.2"
+}

@@ -1,0 +1,321 @@
+{
+  "benchmark": "kvhawk_v100_parallel_action_cartridges",
+  "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "gpu_name": "NVIDIA A100-SXM4-40GB",
+  "gpu_total_mib": 40441.4,
+  "n_shared_tokens": 16384,
+  "batch_size": 16,
+  "total_3bit_tokens_packed": 18156,
+  "repo_files_ingested": [
+    "kvskill.py",
+    "triton_dual_kv_attn.py"
+  ],
+  "base_prefill_seconds": 17.08,
+  "elapsed_seconds": 76.19,
+  "memory": {
+    "naive_bf16_b16_kv_mib": 14432.91,
+    "cow_3bit_shared_base_mib": 175.0,
+    "cow_3bit_packed_base_plus_16_skills_mib": 193.93,
+    "vram_compression_vs_naive_bf16": 74.42,
+    "hbm_read_arm2_no_broadcast_mib_per_step": 2818.93,
+    "hbm_read_arm3_broadcast_mib_per_step": 193.93,
+    "hbm_read_reduction_ratio": 14.54,
+    "gpu_peak_allocated_mib": 29220.41,
+    "arm1_naive_bf16_status": "FITS_ON_DEVICE",
+    "arm1_naive_bf16_note": "Requires 14432.9 MiB (14.09 GiB) KV HBM alone + 14527 MiB weights = 28.28 GiB on 39.5 GiB NVIDIA A100-SXM4-40GB (OOMs on 22.5 GiB L4)"
+  },
+  "latency_and_throughput": {
+    "kernel_28l_arm1_naive_bf16": {
+      "median_ms": 11.068,
+      "p90_ms": 11.103,
+      "agg_tok_per_s": 1445.58,
+      "per_slot_tok_per_s": 90.35,
+      "arm3_vs_arm1_kernel_speedup": 0.26
+    },
+    "kernel_28l_b1_isolated": {
+      "median_ms": 18.339,
+      "p90_ms": 18.888,
+      "agg_tok_per_s": 54.53,
+      "per_slot_tok_per_s": 54.53
+    },
+    "kernel_28l_arm2_cow_no_broadcast": {
+      "median_ms": 281.328,
+      "p90_ms": 292.904,
+      "agg_tok_per_s": 56.87,
+      "per_slot_tok_per_s": 3.55
+    },
+    "kernel_28l_arm3_parallel_broadcast": {
+      "median_ms": 43.223,
+      "p90_ms": 43.288,
+      "agg_tok_per_s": 370.17,
+      "per_slot_tok_per_s": 23.14
+    },
+    "kernel_arm3_vs_arm2_speedup": 6.51,
+    "kernel_b16_vs_b1_latency_ratio": 2.36,
+    "e2e_b1_isolated": {
+      "median_ms": 75.241,
+      "p90_ms": 75.899,
+      "agg_tok_per_s": 13.29,
+      "per_slot_tok_per_s": 13.29
+    },
+    "e2e_arm2_cow_no_broadcast": {
+      "median_ms": 523.022,
+      "p90_ms": 530.527,
+      "agg_tok_per_s": 30.59,
+      "per_slot_tok_per_s": 1.91
+    },
+    "e2e_arm3_parallel_broadcast": {
+      "median_ms": 77.061,
+      "p90_ms": 79.163,
+      "agg_tok_per_s": 207.63,
+      "per_slot_tok_per_s": 12.98
+    },
+    "e2e_arm3_vs_arm2_speedup": 6.79,
+    "e2e_b16_vs_b1_latency_ratio": 1.02
+  },
+  "correctness": {
+    "kernel_layer0_max_abs_diff_vs_fp32_ref": 0.007812,
+    "canary_own_hits": 16,
+    "canary_total_slots": 16,
+    "canary_cross_slot_bleeds": 0,
+    "canary_details": [
+      {
+        "slot": 0,
+        "skill_id": "kvhawk/bug_hunter@1.0.0",
+        "expected_canary": "CANARY_00_FALCON_9182",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_00_FALCON_9182"
+      },
+      {
+        "slot": 1,
+        "skill_id": "kvhawk/security_auditor@1.0.0",
+        "expected_canary": "CANARY_01_CIPHER_4731",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_01_CIPHER_4731"
+      },
+      {
+        "slot": 2,
+        "skill_id": "kvhawk/refactor_planner@1.0.0",
+        "expected_canary": "CANARY_02_PRISM_8204",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_02_PRISM_8204\n\nUnder"
+      },
+      {
+        "slot": 3,
+        "skill_id": "kvhawk/test_writer@1.0.0",
+        "expected_canary": "CANARY_03_ASSERT_3519",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_03_ASSERT_3519"
+      },
+      {
+        "slot": 4,
+        "skill_id": "kvhawk/perf_profiler@1.0.0",
+        "expected_canary": "CANARY_04_KERNEL_6642",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_04_KERNEL_6642"
+      },
+      {
+        "slot": 5,
+        "skill_id": "kvhawk/api_reviewer@1.0.0",
+        "expected_canary": "CANARY_05_SCHEMA_1928",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_05_SCHEMA_1928"
+      },
+      {
+        "slot": 6,
+        "skill_id": "kvhawk/doc_writer@1.0.0",
+        "expected_canary": "CANARY_06_MANUAL_7405",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_06_MANUAL_7405\n\nSum"
+      },
+      {
+        "slot": 7,
+        "skill_id": "kvhawk/concurrency_auditor@1.0.0",
+        "expected_canary": "CANARY_07_MUTEX_5083",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_07_MUTEX_5083"
+      },
+      {
+        "slot": 8,
+        "skill_id": "kvhawk/memory_auditor@1.0.0",
+        "expected_canary": "CANARY_08_ARENA_2391",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_08_ARENA_2391"
+      },
+      {
+        "slot": 9,
+        "skill_id": "kvhawk/triton_reviewer@1.0.0",
+        "expected_canary": "CANARY_09_WARP_8817",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_09_WARP_8817"
+      },
+      {
+        "slot": 10,
+        "skill_id": "kvhawk/supply_chain_auditor@1.0.0",
+        "expected_canary": "CANARY_10_ATTEST_4160",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_10_ATTEST_4160"
+      },
+      {
+        "slot": 11,
+        "skill_id": "kvhawk/dependency_auditor@1.0.0",
+        "expected_canary": "CANARY_11_IMPORT_9523",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_11_IMPORT_9523"
+      },
+      {
+        "slot": 12,
+        "skill_id": "kvhawk/error_auditor@1.0.0",
+        "expected_canary": "CANARY_12_FAULT_3074",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_12_FAULT_3074"
+      },
+      {
+        "slot": 13,
+        "skill_id": "kvhawk/cli_ux_reviewer@1.0.0",
+        "expected_canary": "CANARY_13_PROMPT_6815",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_13_PROMPT_6815"
+      },
+      {
+        "slot": 14,
+        "skill_id": "kvhawk/release_engineer@1.0.0",
+        "expected_canary": "CANARY_14_SHIP_1247",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_14_SHIP_1247"
+      },
+      {
+        "slot": 15,
+        "skill_id": "kvhawk/architecture_critic@1.0.0",
+        "expected_canary": "CANARY_15_VECTOR_6049",
+        "own_canary_hit": true,
+        "cross_slot_leaks": [],
+        "output_snippet": "CANARY_15_VECTOR_6049"
+      }
+    ]
+  },
+  "security_and_lifecycle": {
+    "blockjack_tamper_caught": 16,
+    "blockjack_tamper_total": 16,
+    "model_weight_sha_mismatch_rejected": true,
+    "sharing_group_id_mismatch_rejected": true,
+    "builder_sig_mismatch_rejected": true,
+    "fork_slot_median_us": 156.6,
+    "fork_slot_p99_us": 209.42,
+    "unmount_slot_freed_bytes": 46800,
+    "unmount_slot_leak_mib": 0.0
+  },
+  "live_16_persona_outputs": [
+    {
+      "slot": 0,
+      "skill_id": "kvhawk/bug_hunter@1.0.0",
+      "role": "Bug Hunter",
+      "response": "The `compute_block_macs` function in `kvskill.py` does not handle cases where the payload length is not a multiple of the page size, leading to potential buffer overflows or truncation."
+    },
+    {
+      "slot": 1,
+      "skill_id": "kvhawk/security_auditor@1.0.0",
+      "role": "Security Auditor",
+      "response": "The kvhawk codebase demonstrates strong cryptographic verification, tenant isolation, and tamper resistance through mechanisms like HMAC-SHA256 signatures, BLAKE2b-256 MACs, and Isonomy (`KVH-2"
+    },
+    {
+      "slot": 2,
+      "skill_id": "kvhawk/refactor_planner@1.0.0",
+      "role": "Refactor Planner",
+      "response": "The top concrete engineering finding is the presence of redundant code in the `kvhawk/triton_dual_kv_attn.py` module, specifically in the `_dual_kv_decode_splitk_pure3b_kernel` and `_dual_kv"
+    },
+    {
+      "slot": 3,
+      "skill_id": "kvhawk/test_writer@1.0.0",
+      "role": "Test Engineer",
+      "response": "The highest-leverage unit test invariant to prevent silent correctness regressions is to implement comprehensive coverage of the `verify_skill_integrity` function, ensuring all critical fields are correctly validated and tamper-evident."
+    },
+    {
+      "slot": 4,
+      "skill_id": "kvhawk/perf_profiler@1.0.0",
+      "role": "Performance Profiler",
+      "response": "The top concrete engineering finding is that the Triton kernel launch overhead is a significant bottleneck, particularly for small batch sizes, due to the high per-kernel setup cost."
+    },
+    {
+      "slot": 5,
+      "skill_id": "kvhawk/api_reviewer@1.0.0",
+      "role": "API Reviewer",
+      "response": "The top concrete engineering finding is that the `compute_block_macs` function does not handle cases where the payload length is not a multiple of the page size, leading to potential truncation or padding issues."
+    },
+    {
+      "slot": 6,
+      "skill_id": "kvhawk/doc_writer@1.0.0",
+      "role": "Documentation Architect",
+      "response": "The core engineering finding is that the kvhawk codebase efficiently implements a 3-bit Dual-KV decode kernel with on-the-fly SRAM dequantization and zero-byte RoPE bias restoration, achieving up to 5.12x"
+    },
+    {
+      "slot": 7,
+      "skill_id": "kvhawk/concurrency_auditor@1.0.0",
+      "role": "Concurrency Auditor",
+      "response": "The top concrete engineering finding is that the `ActionCartridgeBatch` class does not properly synchronize access to shared resources, which could lead to race conditions or cross-request state leaks."
+    },
+    {
+      "slot": 8,
+      "skill_id": "kvhawk/memory_auditor@1.0.0",
+      "role": "Memory Auditor",
+      "response": "The top concrete engineering finding is that the `compute_block_macs` function in `kvhawk/kvskill.py` does not handle cases where the payload length is not a multiple of the page size, leading to potential buffer overflows"
+    },
+    {
+      "slot": 9,
+      "skill_id": "kvhawk/triton_reviewer@1.0.0",
+      "role": "Triton Kernel Reviewer",
+      "response": "The Triton kernel exhibits high register pressure and suboptimal coalesced memory access patterns, particularly in the `dual_kv_decode_splitk_u32_kernel` function, which could lead to performance bottlenecks."
+    },
+    {
+      "slot": 10,
+      "skill_id": "kvhawk/supply_chain_auditor@1.0.0",
+      "role": "Supply Chain Auditor",
+      "response": "The top concrete engineering finding on the mounted kvhawk codebase is that the `KVSkillCartridge` class correctly implements deterministic source text hashing and HMAC-SHA256 builder attestation for supply chain integrity."
+    },
+    {
+      "slot": 11,
+      "skill_id": "kvhawk/dependency_auditor@1.0.0",
+      "role": "Dependency Auditor",
+      "response": "The top concrete engineering finding is that the `kvhawk` codebase strictly adheres to zero-PyTorch defaults, ensuring that no `torch`, `triton`, or `transformers` are imported at module level, thereby"
+    },
+    {
+      "slot": 12,
+      "skill_id": "kvhawk/error_auditor@1.0.0",
+      "role": "Error Handling Auditor",
+      "response": "The top concrete engineering finding on the mounted kvhawk codebase is the presence of a critical security vulnerability in the `KVSkillCartridge.load` method, which could allow an attacker to bypass integrity checks and execute arbitrary code if the `"
+    },
+    {
+      "slot": 13,
+      "skill_id": "kvhawk/cli_ux_reviewer@1.0.0",
+      "role": "CLI & DX Reviewer",
+      "response": "The top concrete engineering finding on the mounted kvhawk codebase is the efficient implementation of a zero-byte RoPE `k_proj.bias` restore using algebraic identities, significantly reducing memory bandwidth and computational overhead."
+    },
+    {
+      "slot": 14,
+      "skill_id": "kvhawk/release_engineer@1.0.0",
+      "role": "Release Engineer",
+      "response": "The top concrete engineering finding on the mounted kvhawk codebase is the successful implementation and verification of the `KVSkill` format and `ActionCartridgeBatch` system, ensuring secure, isolated, and tamper-proof deployment of AI models"
+    },
+    {
+      "slot": 15,
+      "skill_id": "kvhawk/architecture_critic@1.0.0",
+      "role": "Architecture Critic",
+      "response": "The top concrete engineering finding is that the `ActionCartridgeBatch` design leverages CoW sharing to efficiently manage multiple tenant slots over a single shared worldstate, but this approach may introduce subtle concurrency issues if not properly synchronized, potentially leading"
+    }
+  ]
+}

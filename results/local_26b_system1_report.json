@@ -1,0 +1,1195 @@
+{
+  "schema": "kvhawk.v060.local_26b_system1_report/v1",
+  "version": "0.6.0",
+  "date_utc": "2026-11-28",
+  "hardware": {
+    "provider": "google_colab_only",
+    "gpu_name": "NVIDIA L4",
+    "total_vram_gib": 22.034,
+    "modal_used": false
+  },
+  "compute_ledger": {
+    "provider": "google_colab_only",
+    "modal_used": false,
+    "hard_cap_cu": 6.5,
+    "l4_rate_cu_per_hr": 2.33,
+    "sessions": [
+      {
+        "session_name": "v060-l4-1795839958",
+        "purpose": "Part A (4-config W4A16/W8A16 A/B, VRAM, MH32, Gate A3, LowRAM E2B+26B) + Part B initial pass",
+        "duration_min": 113.83,
+        "cu_spent": 4.4206
+      },
+      {
+        "session_name": "v060-l4-probe",
+        "purpose": "Colab L4 assign API diagnostic probe",
+        "duration_min": 0.55,
+        "cu_spent": 0.0214
+      },
+      {
+        "session_name": "v060-l4-1795848217",
+        "purpose": "Pass-2 attempt aborted on transient Colab proxy websocket drop",
+        "duration_min": 12.42,
+        "cu_spent": 0.34
+      },
+      {
+        "session_name": "v060-l4-1795848995",
+        "purpose": "Part B complete (Grouped-Expert W4A16 Triton kernel) + cfg_C_untied optimized re-check",
+        "duration_min": 33.13,
+        "cu_spent": 1.2866
+      }
+    ],
+    "total_cu_spent": 6.0686,
+    "within_cap": true,
+    "active_v060_sessions_after_stop": 0,
+    "concurrent_external_sessions_untouched": true
+  },
+  "part_a_quantization_cuda_graph_lowram": {
+    "model_id_26b": "google/gemma-4-26B-A4B-it",
+    "model_id_e2b": "google/gemma-4-E2B-it",
+    "elapsed_s": 1404.888,
+    "single_shared_graph_pool_verified": true,
+    "configs": {
+      "cfg_A": {
+        "load_stats": {
+          "config_name": "cfg_A",
+          "group_size": 128,
+          "quant_attn_shared": false,
+          "lm_head_bits": 16,
+          "tied_lm_head": false,
+          "quantized_expert_layers": 30,
+          "quantized_linear_modules": 0,
+          "quantized_lm_head": false,
+          "total_model_bytes": 16576965696,
+          "total_model_gib": 15.4385,
+          "experts_bytes": 11786649600,
+          "experts_gib": 10.9772,
+          "lm_head_bytes": 0,
+          "lm_head_gib": 0.0,
+          "router_norm_bytes": 23027712,
+          "router_dtypes": [
+            "torch.bfloat16"
+          ],
+          "norm_dtypes": [
+            "torch.bfloat16"
+          ],
+          "theoretical_26b_a4b": {
+            "config_name": "cfg_A",
+            "group_size": 128,
+            "bits_per_param_w4": 4.125,
+            "experts_gib": 10.967,
+            "experts_exact_ceil_gib": 10.977,
+            "attn_shared_gib": 3.065,
+            "router_norms_gib": 0.0214,
+            "embed_lm_head_gib": 1.375,
+            "total_gib": 15.428,
+            "total_exact_ceil_gib": 15.438,
+            "lm_head_read_gb": 1.476
+          },
+          "shards_streamed": 2,
+          "loaded_tensor_count": 657,
+          "load_s": 142.51,
+          "allocated_vram_gib": 15.477,
+          "peak_vram_gib": 16.073
+        },
+        "keqv_min_layer_mean_cos": 0.98258,
+        "keqv_gate_passed": true,
+        "peak_vram_gib_by_kv_len": {
+          "32768": {
+            "allocated_gib": 15.606,
+            "peak_gib": 15.606,
+            "projected_keqv_total_gib": 15.732
+          },
+          "131072": {
+            "allocated_gib": 15.962,
+            "peak_gib": 15.962,
+            "projected_keqv_total_gib": 15.909
+          }
+        },
+        "cuda_graph_1x1_tok_s": 30.54,
+        "cuda_graph_1x1_used_graph": true,
+        "cuda_graph_adaptive_k_tok_s": 195.42,
+        "cuda_graph_adaptive_k_speedup": 6.399,
+        "cuda_graph_adaptive_k_acceptance": 1.0,
+        "cuda_graph_adaptive_k_exact_match": true,
+        "mh32_eval": {
+          "n_queries": 32,
+          "exact_hits": 32,
+          "substr_hits": 32,
+          "exact_rate": 1.0,
+          "gate_pass": true,
+          "misses": []
+        },
+        "eager_triton_1x1_tok_s": 6.52,
+        "eager_triton_adaptive_k_tok_s": 188.97,
+        "eager_triton_speedup_vs_1by1": 28.9828,
+        "gate_a3_exact_match": true,
+        "gate_a3_token_drift": 0,
+        "recomputed_lower_tokens": 0,
+        "adaptive_policy": {
+          "allowed_ks": [
+            4,
+            8,
+            16,
+            32
+          ],
+          "alpha_bar": 0.7888,
+          "observations": 2,
+          "total_drafted": 62,
+          "total_accepted": 62,
+          "consecutive_low_accepts": 0,
+          "selected_k_distribution": {
+            "32": 1,
+            "30": 1
+          }
+        },
+        "judge_1q_ms": 92.533,
+        "judge_1q_used_cuda_graph": true,
+        "single_pool_stats": {
+          "cuda_graph_active": true,
+          "pool_initialized": true,
+          "pool_allocations": 1,
+          "all_entries_share_single_pool": true,
+          "spec_shapes": [
+            1,
+            5,
+            9,
+            17,
+            33
+          ],
+          "judge_shapes": {
+            "1q": 20,
+            "16q": 320
+          },
+          "captured_shapes": [
+            "decode_c1",
+            "decode_c5",
+            "decode_c9",
+            "decode_c17",
+            "decode_c33",
+            "runner_1q_0"
+          ],
+          "replay_counts": {
+            "decode_c1": 195,
+            "decode_c5": 1,
+            "decode_c9": 1,
+            "decode_c17": 1,
+            "decode_c33": 1,
+            "runner_1q_0": 2
+          },
+          "capture_modes": {
+            "decode_c1": "cuda_graph",
+            "decode_c5": "cuda_graph",
+            "decode_c9": "cuda_graph",
+            "decode_c17": "cuda_graph",
+            "decode_c33": "cuda_graph",
+            "runner_1q_0": "cuda_graph"
+          }
+        },
+        "repack_128k_1layer_ms": {
+          "2b_qjl": 12.75,
+          "pure3b_lloyd_max": 8.72
+        },
+        "needle_64k_ab": {}
+      },
+      "cfg_B": {
+        "load_stats": {
+          "config_name": "cfg_B",
+          "group_size": 128,
+          "quant_attn_shared": true,
+          "lm_head_bits": 16,
+          "tied_lm_head": false,
+          "quantized_expert_layers": 30,
+          "quantized_linear_modules": 0,
+          "quantized_lm_head": false,
+          "total_model_bytes": 14134592576,
+          "total_model_gib": 13.1639,
+          "experts_bytes": 11786649600,
+          "experts_gib": 10.9772,
+          "lm_head_bytes": 0,
+          "lm_head_gib": 0.0,
+          "router_norm_bytes": 23027712,
+          "router_dtypes": [
+            "torch.bfloat16"
+          ],
+          "norm_dtypes": [
+            "torch.bfloat16"
+          ],
+          "theoretical_26b_a4b": {
+            "config_name": "cfg_B",
+            "group_size": 128,
+            "bits_per_param_w4": 4.125,
+            "experts_gib": 10.967,
+            "experts_exact_ceil_gib": 10.977,
+            "attn_shared_gib": 0.79,
+            "router_norms_gib": 0.0214,
+            "embed_lm_head_gib": 1.375,
+            "total_gib": 13.154,
+            "total_exact_ceil_gib": 13.164,
+            "lm_head_read_gb": 1.476
+          },
+          "shards_streamed": 2,
+          "loaded_tensor_count": 657,
+          "load_s": 144.307,
+          "allocated_vram_gib": 13.309,
+          "peak_vram_gib": 14.1
+        },
+        "keqv_min_layer_mean_cos": 0.98253,
+        "keqv_gate_passed": true,
+        "peak_vram_gib_by_kv_len": {
+          "32768": {
+            "allocated_gib": 13.429,
+            "peak_gib": 13.429,
+            "projected_keqv_total_gib": 13.563
+          },
+          "131072": {
+            "allocated_gib": 13.785,
+            "peak_gib": 13.785,
+            "projected_keqv_total_gib": 13.741
+          }
+        },
+        "cuda_graph_1x1_tok_s": 39.92,
+        "cuda_graph_1x1_used_graph": true,
+        "cuda_graph_adaptive_k_tok_s": 53.17,
+        "cuda_graph_adaptive_k_speedup": 1.332,
+        "cuda_graph_adaptive_k_acceptance": 0.3173,
+        "cuda_graph_adaptive_k_exact_match": false,
+        "mh32_eval": {
+          "n_queries": 32,
+          "exact_hits": 32,
+          "substr_hits": 32,
+          "exact_rate": 1.0,
+          "gate_pass": true,
+          "misses": []
+        },
+        "eager_triton_1x1_tok_s": 5.72,
+        "eager_triton_adaptive_k_tok_s": 168.8,
+        "eager_triton_speedup_vs_1by1": 29.5098,
+        "gate_a3_exact_match": true,
+        "gate_a3_token_drift": 0,
+        "recomputed_lower_tokens": 0,
+        "adaptive_policy": {
+          "allowed_ks": [
+            4,
+            8,
+            16,
+            32
+          ],
+          "alpha_bar": 0.7888,
+          "observations": 2,
+          "total_drafted": 62,
+          "total_accepted": 62,
+          "consecutive_low_accepts": 0,
+          "selected_k_distribution": {
+            "32": 1,
+            "30": 1
+          }
+        },
+        "judge_1q_ms": 98.365,
+        "judge_1q_used_cuda_graph": true,
+        "single_pool_stats": {
+          "cuda_graph_active": true,
+          "pool_initialized": true,
+          "pool_allocations": 1,
+          "all_entries_share_single_pool": true,
+          "spec_shapes": [
+            1,
+            5,
+            9,
+            17,
+            33
+          ],
+          "judge_shapes": {
+            "1q": 20,
+            "16q": 320
+          },
+          "captured_shapes": [
+            "decode_c1",
+            "decode_c5",
+            "decode_c9",
+            "decode_c17",
+            "decode_c33",
+            "runner_1q_0"
+          ],
+          "replay_counts": {
+            "decode_c1": 217,
+            "decode_c5": 4,
+            "decode_c9": 3,
+            "decode_c17": 0,
+            "decode_c33": 2,
+            "runner_1q_0": 2
+          },
+          "capture_modes": {
+            "decode_c1": "cuda_graph",
+            "decode_c5": "cuda_graph",
+            "decode_c9": "cuda_graph",
+            "decode_c17": "cuda_graph",
+            "decode_c33": "cuda_graph",
+            "runner_1q_0": "cuda_graph"
+          }
+        },
+        "repack_128k_1layer_ms": {
+          "2b_qjl": 12.21,
+          "pure3b_lloyd_max": 9.15
+        },
+        "needle_64k_ab": {}
+      },
+      "cfg_C_untied": {
+        "load_stats": {
+          "config_name": "cfg_C_untied",
+          "group_size": 128,
+          "quant_attn_shared": true,
+          "lm_head_bits": 8,
+          "tied_lm_head": false,
+          "quantized_expert_layers": 30,
+          "quantized_linear_modules": 0,
+          "quantized_lm_head": true,
+          "total_model_bytes": 14873314368,
+          "total_model_gib": 13.8519,
+          "experts_bytes": 11786649600,
+          "experts_gib": 10.9772,
+          "lm_head_bytes": 738721792,
+          "lm_head_gib": 0.688,
+          "router_norm_bytes": 23027712,
+          "router_dtypes": [
+            "torch.bfloat16"
+          ],
+          "norm_dtypes": [
+            "torch.bfloat16"
+          ],
+          "theoretical_26b_a4b": {
+            "config_name": "cfg_C_untied",
+            "group_size": 128,
+            "bits_per_param_w4": 4.125,
+            "experts_gib": 10.967,
+            "experts_exact_ceil_gib": 10.977,
+            "attn_shared_gib": 0.79,
+            "router_norms_gib": 0.0214,
+            "embed_lm_head_gib": 2.063,
+            "total_gib": 13.842,
+            "total_exact_ceil_gib": 13.852,
+            "lm_head_read_gb": 0.738
+          },
+          "shards_streamed": 2,
+          "loaded_tensor_count": 657,
+          "load_s": 146.594,
+          "allocated_vram_gib": 14.045,
+          "peak_vram_gib": 14.604
+        },
+        "keqv_min_layer_mean_cos": 0.98253,
+        "keqv_gate_passed": true,
+        "peak_vram_gib_by_kv_len": {
+          "32768": {
+            "allocated_gib": 14.165,
+            "peak_gib": 14.165,
+            "projected_keqv_total_gib": 14.3
+          },
+          "131072": {
+            "allocated_gib": 14.522,
+            "peak_gib": 14.522,
+            "projected_keqv_total_gib": 14.477
+          }
+        },
+        "cuda_graph_1x1_tok_s": 44.91,
+        "cuda_graph_1x1_used_graph": true,
+        "cuda_graph_adaptive_k_tok_s": 56.4,
+        "cuda_graph_adaptive_k_speedup": 1.256,
+        "cuda_graph_adaptive_k_acceptance": 0.3173,
+        "cuda_graph_adaptive_k_exact_match": false,
+        "mh32_eval": {
+          "n_queries": 32,
+          "exact_hits": 32,
+          "substr_hits": 32,
+          "exact_rate": 1.0,
+          "gate_pass": true,
+          "misses": []
+        },
+        "eager_triton_1x1_tok_s": 5.78,
+        "eager_triton_adaptive_k_tok_s": 166.79,
+        "eager_triton_speedup_vs_1by1": 28.856,
+        "gate_a3_exact_match": true,
+        "gate_a3_token_drift": 0,
+        "recomputed_lower_tokens": 0,
+        "adaptive_policy": {
+          "allowed_ks": [
+            4,
+            8,
+            16,
+            32
+          ],
+          "alpha_bar": 0.7888,
+          "observations": 2,
+          "total_drafted": 62,
+          "total_accepted": 62,
+          "consecutive_low_accepts": 0,
+          "selected_k_distribution": {
+            "32": 1,
+            "30": 1
+          }
+        },
+        "judge_1q_ms": 98.828,
+        "judge_1q_used_cuda_graph": true,
+        "single_pool_stats": {
+          "cuda_graph_active": true,
+          "pool_initialized": true,
+          "pool_allocations": 1,
+          "all_entries_share_single_pool": true,
+          "spec_shapes": [
+            1,
+            5,
+            9,
+            17,
+            33
+          ],
+          "judge_shapes": {
+            "1q": 20,
+            "16q": 320
+          },
+          "captured_shapes": [
+            "decode_c1",
+            "decode_c5",
+            "decode_c9",
+            "decode_c17",
+            "decode_c33",
+            "runner_1q_0"
+          ],
+          "replay_counts": {
+            "decode_c1": 217,
+            "decode_c5": 4,
+            "decode_c9": 3,
+            "decode_c17": 0,
+            "decode_c33": 2,
+            "runner_1q_0": 2
+          },
+          "capture_modes": {
+            "decode_c1": "cuda_graph",
+            "decode_c5": "cuda_graph",
+            "decode_c9": "cuda_graph",
+            "decode_c17": "cuda_graph",
+            "decode_c33": "cuda_graph",
+            "runner_1q_0": "cuda_graph"
+          }
+        },
+        "repack_128k_1layer_ms": {
+          "2b_qjl": 12.37,
+          "pure3b_lloyd_max": 9.17
+        },
+        "needle_64k_ab": {
+          "2b_qjl": {
+            "context_tokens": 65509,
+            "answer": "HAWK-7391-ZETA. HAWK-",
+            "needle_found": true,
+            "decode_tok_s": 1.77
+          },
+          "pure3b_lloyd_max": {
+            "context_tokens": 65509,
+            "answer": "HAWK-7391-ZETA. \n\nThe kernel",
+            "needle_found": true,
+            "decode_tok_s": 1.93
+          }
+        }
+      },
+      "cfg_C_tied": {
+        "load_stats": {
+          "config_name": "cfg_C_tied",
+          "group_size": 128,
+          "quant_attn_shared": true,
+          "lm_head_bits": 8,
+          "tied_lm_head": true,
+          "quantized_expert_layers": 30,
+          "quantized_linear_modules": 0,
+          "quantized_lm_head": true,
+          "total_model_bytes": 13396919360,
+          "total_model_gib": 12.4769,
+          "experts_bytes": 11786649600,
+          "experts_gib": 10.9772,
+          "lm_head_bytes": 0,
+          "lm_head_gib": 0.0,
+          "router_norm_bytes": 23027712,
+          "router_dtypes": [
+            "torch.bfloat16"
+          ],
+          "norm_dtypes": [
+            "torch.bfloat16"
+          ],
+          "theoretical_26b_a4b": {
+            "config_name": "cfg_C_tied",
+            "group_size": 128,
+            "bits_per_param_w4": 4.125,
+            "experts_gib": 10.967,
+            "experts_exact_ceil_gib": 10.977,
+            "attn_shared_gib": 0.79,
+            "router_norms_gib": 0.0214,
+            "embed_lm_head_gib": 0.688,
+            "total_gib": 12.467,
+            "total_exact_ceil_gib": 12.477,
+            "lm_head_read_gb": 0.738
+          },
+          "shards_streamed": 2,
+          "loaded_tensor_count": 657,
+          "load_s": 156.184,
+          "allocated_vram_gib": 12.719,
+          "peak_vram_gib": 14.652
+        },
+        "keqv_min_layer_mean_cos": 0.9825,
+        "keqv_gate_passed": true,
+        "peak_vram_gib_by_kv_len": {
+          "32768": {
+            "allocated_gib": 12.838,
+            "peak_gib": 12.838,
+            "projected_keqv_total_gib": 12.973
+          },
+          "131072": {
+            "allocated_gib": 13.195,
+            "peak_gib": 13.195,
+            "projected_keqv_total_gib": 13.151
+          }
+        },
+        "cuda_graph_1x1_tok_s": 44.75,
+        "cuda_graph_1x1_used_graph": true,
+        "cuda_graph_adaptive_k_tok_s": 50.17,
+        "cuda_graph_adaptive_k_speedup": 1.121,
+        "cuda_graph_adaptive_k_acceptance": 0.2875,
+        "cuda_graph_adaptive_k_exact_match": false,
+        "mh32_eval": {
+          "n_queries": 32,
+          "exact_hits": 32,
+          "substr_hits": 32,
+          "exact_rate": 1.0,
+          "gate_pass": true,
+          "misses": []
+        },
+        "eager_triton_1x1_tok_s": 5.76,
+        "eager_triton_adaptive_k_tok_s": 166.57,
+        "eager_triton_speedup_vs_1by1": 28.919,
+        "gate_a3_exact_match": true,
+        "gate_a3_token_drift": 0,
+        "recomputed_lower_tokens": 0,
+        "adaptive_policy": {
+          "allowed_ks": [
+            4,
+            8,
+            16,
+            32
+          ],
+          "alpha_bar": 0.7888,
+          "observations": 2,
+          "total_drafted": 62,
+          "total_accepted": 62,
+          "consecutive_low_accepts": 0,
+          "selected_k_distribution": {
+            "32": 1,
+            "30": 1
+          }
+        },
+        "judge_1q_ms": 99.003,
+        "judge_1q_used_cuda_graph": true,
+        "single_pool_stats": {
+          "cuda_graph_active": true,
+          "pool_initialized": true,
+          "pool_allocations": 1,
+          "all_entries_share_single_pool": true,
+          "spec_shapes": [
+            1,
+            5,
+            9,
+            17,
+            33
+          ],
+          "judge_shapes": {
+            "1q": 20,
+            "16q": 320
+          },
+          "captured_shapes": [
+            "decode_c1",
+            "decode_c5",
+            "decode_c9",
+            "decode_c17",
+            "decode_c33",
+            "runner_1q_0"
+          ],
+          "replay_counts": {
+            "decode_c1": 227,
+            "decode_c5": 6,
+            "decode_c9": 1,
+            "decode_c17": 1,
+            "decode_c33": 1,
+            "runner_1q_0": 2
+          },
+          "capture_modes": {
+            "decode_c1": "cuda_graph",
+            "decode_c5": "cuda_graph",
+            "decode_c9": "cuda_graph",
+            "decode_c17": "cuda_graph",
+            "decode_c33": "cuda_graph",
+            "runner_1q_0": "cuda_graph"
+          }
+        },
+        "repack_128k_1layer_ms": {
+          "2b_qjl": 12.52,
+          "pure3b_lloyd_max": 9.27
+        },
+        "needle_64k_ab": {}
+      }
+    },
+    "grouped_moe_recheck_cfg_C_untied": {
+      "load_stats": {
+        "config_name": "cfg_C_untied",
+        "group_size": 128,
+        "quant_attn_shared": true,
+        "lm_head_bits": 8,
+        "tied_lm_head": false,
+        "quantized_expert_layers": 30,
+        "quantized_linear_modules": 0,
+        "quantized_lm_head": true,
+        "total_model_bytes": 14873314368,
+        "total_model_gib": 13.8519,
+        "experts_bytes": 11786649600,
+        "experts_gib": 10.9772,
+        "lm_head_bytes": 738721792,
+        "lm_head_gib": 0.688,
+        "router_norm_bytes": 23027712,
+        "router_dtypes": [
+          "torch.bfloat16"
+        ],
+        "norm_dtypes": [
+          "torch.bfloat16"
+        ],
+        "theoretical_26b_a4b": {
+          "config_name": "cfg_C_untied",
+          "group_size": 128,
+          "bits_per_param_w4": 4.125,
+          "experts_gib": 10.967,
+          "experts_exact_ceil_gib": 10.977,
+          "attn_shared_gib": 0.79,
+          "router_norms_gib": 0.0214,
+          "embed_lm_head_gib": 2.063,
+          "total_gib": 13.842,
+          "total_exact_ceil_gib": 13.852,
+          "lm_head_read_gb": 0.738
+        },
+        "shards_streamed": 2,
+        "loaded_tensor_count": 657,
+        "load_s": 150.549,
+        "allocated_vram_gib": 13.897,
+        "peak_vram_gib": 14.456
+      },
+      "keqv_min_layer_mean_cos": 0.98252,
+      "keqv_gate_passed": true,
+      "peak_vram_gib_by_kv_len": {
+        "32768": {
+          "allocated_gib": 14.024,
+          "peak_gib": 14.024,
+          "projected_keqv_total_gib": 14.152
+        }
+      },
+      "cuda_graph_1x1_tok_s": 44.0,
+      "cuda_graph_1x1_used_graph": true,
+      "cuda_graph_adaptive_k_tok_s": 56.59,
+      "cuda_graph_adaptive_k_speedup": 1.286,
+      "cuda_graph_adaptive_k_acceptance": 0.3594,
+      "cuda_graph_adaptive_k_exact_match": false,
+      "mh32_eval": {},
+      "eager_triton_1x1_tok_s": 2.83,
+      "eager_triton_adaptive_k_tok_s": 152.63,
+      "eager_triton_speedup_vs_1by1": 53.9335,
+      "gate_a3_exact_match": true,
+      "gate_a3_token_drift": 0,
+      "recomputed_lower_tokens": 0,
+      "adaptive_policy": {
+        "allowed_ks": [
+          4,
+          8,
+          16,
+          32
+        ],
+        "alpha_bar": 0.7888,
+        "observations": 2,
+        "total_drafted": 62,
+        "total_accepted": 62,
+        "consecutive_low_accepts": 0,
+        "selected_k_distribution": {
+          "32": 1,
+          "30": 1
+        }
+      },
+      "judge_1q_ms": 65.912,
+      "judge_1q_used_cuda_graph": true,
+      "single_pool_stats": {
+        "cuda_graph_active": true,
+        "pool_initialized": true,
+        "pool_allocations": 1,
+        "all_entries_share_single_pool": true,
+        "spec_shapes": [
+          1,
+          5,
+          9,
+          17,
+          33
+        ],
+        "judge_shapes": {
+          "1q": 20,
+          "16q": 320
+        },
+        "captured_shapes": [
+          "decode_c1",
+          "decode_c5",
+          "decode_c9",
+          "decode_c17",
+          "decode_c33",
+          "runner_1q_0"
+        ],
+        "replay_counts": {
+          "decode_c1": 100,
+          "decode_c5": 2,
+          "decode_c9": 1,
+          "decode_c17": 1,
+          "decode_c33": 1,
+          "runner_1q_0": 2
+        },
+        "capture_modes": {
+          "decode_c1": "cuda_graph",
+          "decode_c5": "cuda_graph",
+          "decode_c9": "cuda_graph",
+          "decode_c17": "cuda_graph",
+          "decode_c33": "cuda_graph",
+          "runner_1q_0": "cuda_graph"
+        }
+      },
+      "repack_128k_1layer_ms": {
+        "2b_qjl": 12.18,
+        "pure3b_lloyd_max": 7.94
+      },
+      "needle_64k_ab": {}
+    },
+    "e2b_lowram_ab": {
+      "model_id": "google/gemma-4-E2B-it",
+      "repack_128k_1layer_ms": {
+        "2b_qjl": 5.91,
+        "pure3b_lloyd_max": 3.82
+      },
+      "repack_gate_lt_14_6_ms": true,
+      "hunt3_8_needles_ab": {
+        "2b_qjl": {
+          "context_tokens": 15852,
+          "substring_hits": 8,
+          "strict_exact_hits": 8,
+          "n_needles": 8,
+          "http_100_continue_strict_exact": true,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "starlette.max_body_size",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "100",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "207",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "v__args",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "__validator_config__",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "strict_exact": true,
+              "substring": true
+            }
+          ]
+        },
+        "pure3b_lloyd_max": {
+          "context_tokens": 15852,
+          "substring_hits": 8,
+          "strict_exact_hits": 8,
+          "n_needles": 8,
+          "http_100_continue_strict_exact": true,
+          "details": [
+            {
+              "sym": "MAX_BODY_SIZE_SCOPE_KEY",
+              "gold": "starlette.max_body_size",
+              "pred": "starlette.max_body_size",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "HTTP_100_CONTINUE",
+              "gold": "100",
+              "pred": "100",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "HTTP_207_MULTI_STATUS",
+              "gold": "207",
+              "pred": "207",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "HTTP_417_EXPECTATION_FAILED",
+              "gold": "417",
+              "pred": "417",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "ALT_V_ARGS",
+              "gold": "v__args",
+              "pred": "v__args",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "VALIDATOR_CONFIG_KEY",
+              "gold": "__validator_config__",
+              "pred": "__validator_config__",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "SHAPE_GENERIC",
+              "gold": "10",
+              "pred": "10",
+              "strict_exact": true,
+              "substring": true
+            },
+            {
+              "sym": "CONFIGFILE_KEY",
+              "gold": "pydantic-mypy",
+              "pred": "pydantic-mypy",
+              "strict_exact": true,
+              "substring": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  "part_b_system1_judge_erratum_gateway": {
+    "model_id": "google/gemma-4-26B-A4B-it",
+    "load_stats": {
+      "config_name": "cfg_C_untied",
+      "group_size": 128,
+      "quant_attn_shared": true,
+      "lm_head_bits": 8,
+      "tied_lm_head": false,
+      "quantized_expert_layers": 30,
+      "quantized_linear_modules": 0,
+      "quantized_lm_head": true,
+      "total_model_bytes": 14873314368,
+      "total_model_gib": 13.8519,
+      "experts_bytes": 11786649600,
+      "experts_gib": 10.9772,
+      "lm_head_bytes": 738721792,
+      "lm_head_gib": 0.688,
+      "router_norm_bytes": 23027712,
+      "router_dtypes": [
+        "torch.bfloat16"
+      ],
+      "norm_dtypes": [
+        "torch.bfloat16"
+      ],
+      "theoretical_26b_a4b": {
+        "config_name": "cfg_C_untied",
+        "group_size": 128,
+        "bits_per_param_w4": 4.125,
+        "experts_gib": 10.967,
+        "experts_exact_ceil_gib": 10.977,
+        "attn_shared_gib": 0.79,
+        "router_norms_gib": 0.0214,
+        "embed_lm_head_gib": 2.063,
+        "total_gib": 13.842,
+        "total_exact_ceil_gib": 13.852,
+        "lm_head_read_gb": 0.738
+      },
+      "shards_streamed": 2,
+      "loaded_tensor_count": 657,
+      "load_s": 302.264,
+      "allocated_vram_gib": 13.897,
+      "peak_vram_gib": 14.456
+    },
+    "pool0_tokens": 32768,
+    "forward_spec": {
+      "quant_mode": "w4a16_all",
+      "lm_head_mode": "w8a16_untied",
+      "use_cuda_graph": true,
+      "has_graph_pool": true,
+      "answer_token_ids": null,
+      "block_diag_lengths": null,
+      "extract_layer_offset": -8,
+      "k_codec_mode": "2b_qjl"
+    },
+    "graph_pool_stats": {
+      "cuda_graph_active": true,
+      "pool_initialized": true,
+      "pool_allocations": 0,
+      "all_entries_share_single_pool": true,
+      "spec_shapes": [
+        1,
+        5,
+        9,
+        17,
+        33
+      ],
+      "judge_shapes": {
+        "1q": 20,
+        "16q": 320
+      },
+      "captured_shapes": [
+        "runner_1q_0",
+        "runner_16q_1"
+      ],
+      "replay_counts": {
+        "runner_1q_0": 32,
+        "runner_16q_1": 18
+      },
+      "capture_modes": {
+        "runner_1q_0": "cuda_graph",
+        "runner_16q_1": "cuda_graph"
+      }
+    },
+    "latency_and_isolation": {
+      "pool0_tokens": 32768,
+      "1q_pool1_tokens": 20,
+      "1q_sliced_p50_ms": 92.079,
+      "1q_used_cuda_graph": true,
+      "1q_eager_full_lm_head_p50_ms": 169.654,
+      "1q_sliced_speedup_vs_full": 1.842,
+      "1q_gate_pass": false,
+      "16q_pool1_tokens": 320,
+      "16q_total_p50_ms": 403.855,
+      "16q_per_q_p50_ms": 25.241,
+      "16q_used_cuda_graph": true,
+      "16q_max_cross_question_bleed": 0.0,
+      "16q_adversarial_slot0_logit_bleed": 0.0,
+      "16q_solo_vs_batch_bf16_prob_diff": 0.1000425505,
+      "16q_gate_pass": false
+    },
+    "agent_decision_300": {
+      "suite_schema": "kvhawk.v060.system1_judge_suite/v1",
+      "suite_sha256": "eaaa4e86de6d116281bf66ed52690eb2978c38c9cda0dc986ed9a392ca7742ae",
+      "n_total": 300,
+      "n_val": 100,
+      "n_test": 200,
+      "calibrated_temperature": 1.8885,
+      "test_ece_uncalibrated": 0.03903,
+      "test_ece_calibrated": 0.02906,
+      "test_accuracy": 0.955,
+      "test_accuracy_by_mode": {
+        "bool": 0.8788,
+        "choice": 0.9851,
+        "score": 1.0
+      },
+      "ece_gate_pass": true,
+      "acc_gate_pass": true,
+      "gate_pass": true
+    },
+    "salient_erratum_ab": {
+      "ab_conflict_suite": {
+        "n_cases": 60,
+        "accuracy_none": 0.0167,
+        "accuracy_dry": 0.25,
+        "accuracy_salient": 1.0,
+        "max_erratum_tokens": 8,
+        "stale_leaks": 0
+      },
+      "unseen64": {
+        "n_cases": 64,
+        "accuracy_none": 0.0,
+        "accuracy_dry": 0.0781,
+        "accuracy_salient": 1.0,
+        "max_erratum_tokens": 21,
+        "stale_leaks": 0
+      },
+      "gate_pass": true
+    },
+    "managed_hybrid_100turn": {
+      "n_turns": 100,
+      "local_turns": 82,
+      "managed_escalated_turns": 18,
+      "managed_client_calls": 18,
+      "managed_tokens_baseline": 834008,
+      "managed_tokens_hybrid": 1728,
+      "managed_token_cut_pct": 99.793,
+      "baseline_solve_rate": 1.0,
+      "hybrid_solve_rate": 1.0,
+      "parity_ok": true,
+      "mean_overlap_ms": 0.0,
+      "gate_pass": true
+    },
+    "total_eval_s": 487.258
+  },
+  "gate_scorecard": {
+    "vram_32k_le_18_5_gib": {
+      "gate": "<= 18.5 GiB",
+      "measured_cfg_A_gib": 15.606,
+      "measured_cfg_B_gib": 13.429,
+      "measured_cfg_C_untied_gib": 14.165,
+      "measured_cfg_C_tied_gib": 12.838,
+      "passed": true
+    },
+    "vram_128k_le_19_5_gib": {
+      "gate": "<= 19.5 GiB",
+      "measured_cfg_A_gib": 15.962,
+      "measured_cfg_B_gib": 13.785,
+      "measured_cfg_C_untied_gib": 14.522,
+      "measured_cfg_C_tied_gib": 13.195,
+      "passed": true
+    },
+    "keqv_min_layer_mean_cos_ge_0_965": {
+      "gate": ">= 0.965",
+      "measured_min_across_configs": 0.9825,
+      "passed": true
+    },
+    "mh32_accuracy_ge_31_of_32": {
+      "gate": ">= 31/32",
+      "measured_all_4_configs": "32/32",
+      "passed": true
+    },
+    "gate_a3_commit_kv_zero_drift_26b": {
+      "gate": "0 drift across all configs",
+      "measured_max_drift": 0,
+      "measured_recomputed_lower_tokens": 0,
+      "passed": true
+    },
+    "cuda_graph_1x1_tok_s_ge_45": {
+      "gate": ">= 45.0 tok/s (target cfg_C ~65+ tok/s)",
+      "measured_cfg_A_tok_s": 30.54,
+      "measured_cfg_B_tok_s": 39.92,
+      "measured_cfg_C_untied_tok_s": 44.91,
+      "measured_cfg_C_tied_tok_s": 44.75,
+      "passed": false,
+      "honest_miss_note": "cfg_C_untied hit 44.91 tok/s (-0.09 tok/s / -0.20% below 45.0 tok/s gate) on 300 GB/s L4 HBM; Adaptive-K coding/diff reached 195.42 tok/s (cfg_A) and 166.57-188.97 tok/s under Gate A3 zero-drift."
+    },
+    "lowram_e2b_strict_8_of_8_and_repack_lt_14_6ms": {
+      "gate": "8/8 strict exact incl. HTTP_100_CONTINUE and 128K repack < 14.6 ms",
+      "e2b_pure3b_strict_exact": "8/8",
+      "e2b_2b_qjl_strict_exact": "8/8",
+      "e2b_pure3b_repack_128k_ms": 3.82,
+      "e2b_2b_qjl_repack_128k_ms": 5.91,
+      "m26b_pure3b_repack_128k_ms": 9.17,
+      "m26b_64k_needle_found_pure3b": true,
+      "m26b_64k_needle_found_2b_qjl": true,
+      "passed": true
+    },
+    "judge_1q_p50_le_70ms_at_32k": {
+      "gate": "<= 70.0 ms p50 @ 32K Pool 0",
+      "measured_32k_p50_ms": 92.079,
+      "measured_eager_full_p50_ms": 169.654,
+      "speedup_vs_eager_full": 1.842,
+      "measured_short_pool0_ms": 65.912,
+      "passed": false,
+      "honest_miss_note": "Passed at short Pool 0 (65.912 ms <= 70 ms), missed at full 32K Pool 0 (92.079 ms p50, 1.842x faster than 169.654 ms eager+full lm_head) due to 32K Pool 0 + 1024-tok sliding scan plus ~55 active W4A16 experts across 20 Pool 1 tokens on 300 GB/s L4."
+    },
+    "judge_16q_total_le_135ms_zero_bleed": {
+      "gate": "<= 135.0 ms total (<= 8.4 ms/q) and 0.0 cross-question bleed",
+      "measured_16q_total_p50_ms": 403.855,
+      "measured_16q_per_q_p50_ms": 25.241,
+      "measured_16q_before_grouped_moe_ms": 1195.876,
+      "grouped_moe_speedup": 2.961,
+      "measured_cross_question_bleed": 0.0,
+      "measured_adversarial_slot0_logit_bleed": 0.0,
+      "passed": false,
+      "isolation_zero_bleed_passed": true,
+      "honest_miss_note": "Zero cross-question bleed verified (0.0 adversarial slot-0 logit bleed), and Grouped-Expert W4A16 TensorCore Triton cut 16q latency 2.96x (1,195.88 ms -> 403.855 ms, 25.24 ms/q), but missed <= 135 ms because 320 tokens activate ~128/128 experts across 30 layers (~11 GiB weight traffic + 32K Pool 0 attention on 300 GB/s L4)."
+    },
+    "agent_decision_300_ece_le_0_03_acc_ge_90": {
+      "gate": "ECE <= 0.03 and accuracy >= 90%",
+      "calibrated_temperature": 1.8885,
+      "test_ece_uncalibrated": 0.03903,
+      "test_ece_calibrated": 0.02906,
+      "test_accuracy": 0.955,
+      "test_accuracy_by_mode": {
+        "bool": 0.8788,
+        "choice": 0.9851,
+        "score": 1.0
+      },
+      "passed": true
+    },
+    "salient_erratum_zero_cot_unseen64_ge_80_zero_leaks": {
+      "gate": "unseen64 >= 80%, salient > dry >= none, 0 stale leaks, <= 32 tok",
+      "conflict60_none": 0.0167,
+      "conflict60_dry": 0.25,
+      "conflict60_salient": 1.0,
+      "unseen64_none": 0.0,
+      "unseen64_dry": 0.0781,
+      "unseen64_salient": 1.0,
+      "stale_leaks": 0,
+      "max_erratum_tokens": 21,
+      "passed": true
+    },
+    "managed_hybrid_100turn_cut_ge_75_parity": {
+      "gate": ">= 75% managed token cut at parity solve rate",
+      "local_turns": 82,
+      "managed_escalated_turns": 18,
+      "managed_token_cut_pct": 99.793,
+      "hybrid_solve_rate": 1.0,
+      "parity_ok": true,
+      "passed": true
+    }
+  },
+  "honest_misses": [
+    {
+      "gate": "cuda_graph_1x1_tok_s_ge_45",
+      "target": ">= 45.0 tok/s (target cfg_C ~65+ tok/s)",
+      "measured": "44.91 tok/s (cfg_C_untied), 44.75 tok/s (cfg_C_tied), 39.92 tok/s (cfg_B), 30.54 tok/s (cfg_A)",
+      "root_cause": "Single-token W4A16 GEMV reads ~2.07 GB/tok across 30 MoE+attention+shared-MLP layers plus 0.74 GB W8A16 lm_head on 300 GB/s L4 HBM; per-layer Python/Triton launch structure hits ~93 GB/s effective aggregate bandwidth (~44.9 tok/s, -0.09 tok/s shy of 45.0). Next optimization: fused QKV/gate_up W4A16 projections + Split-K W4A16 GEMV."
+    },
+    {
+      "gate": "judge_1q_p50_le_70ms_at_32k",
+      "target": "<= 70.0 ms p50 @ 32K Pool 0",
+      "measured": "92.079 ms p50 @ 32K Pool 0 (1.842x vs 169.654 ms eager+full lm_head); 65.912 ms @ short Pool 0",
+      "root_cause": "20-token Pool 1 activates ~55/128 experts across 30 layers (~4.7 GiB W4A16 reads) plus 32K Pool 0 TurboQuant attention (~26 ms delta vs 65.91 ms short Pool 0)."
+    },
+    {
+      "gate": "judge_16q_total_le_135ms_zero_bleed",
+      "target": "<= 135.0 ms total (<= 8.4 ms/q), 0.0 cross-question bleed",
+      "measured": "403.855 ms total (25.241 ms/q), 0.0 adversarial cross-question bleed (2.96x faster than 1,195.876 ms pre-grouped MoE)",
+      "root_cause": "320 tokens across 16 parallel questions saturate nearly all 128 experts per layer (~10.98 GiB W4A16 expert weights + 32K Pool 0 attention over 320 query rows) on 300 GB/s L4 HBM; BF16 solo-vs-batch reduction delta was 0.1000 prob while adversarial slot-0 perturbation inside 16q was exact 0.0000 logit bleed."
+    },
+    {
+      "gate": "cuda_graph_decode_runner_exact_match_cfg_B_cfg_C",
+      "target": "0-drift without near-tie guard",
+      "measured": "cfg_A exact_match=True (195.42 tok/s); cfg_B/cfg_C had BF16 GEMM-vs-GEMV near-tie divergence inside unguarded Gemma4CudaGraphDecodeRunner while Gate A3 commit_kv=True speculative_block_generate_triton achieved 0-drift across ALL 4 configs (166.57-188.97 tok/s).",
+      "root_cause": "Post-audit found TWO bugs in Wave 2 Gemma4CudaGraphDecodeRunner: (1) global layers set v_all=k_all (post-k_norm/post-RoPE K) instead of storing separate v=v_norm(k_proj(h)) in v_cache, and (2) missing Gate A3 near-tie C=1 re-verification guard. Both are fixed in src/kvhawk/gemma4_26b_engine.py and verified by CPU HF-parity regression tests; PreallocTurboQuantKVCache Gate A3, LowRAM E2B/26B, and all Part B /v1/judge + 300-case + erratum + 100-turn runs did not use Gemma4CudaGraphDecodeRunner and were unaffected. Live L4 re-run of Gemma4CudaGraphDecodeRunner deferred to respect the <= 6.50 CU hard cap."
+    }
+  ]
+}

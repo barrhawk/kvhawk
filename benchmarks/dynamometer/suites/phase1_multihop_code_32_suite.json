@@ -1,0 +1,620 @@
+{
+  "schema": "kvhawk.dynamometer.phase1_multihop_code_32.v1",
+  "corpus": "5-pack real code cartridges (138.49M unique tokens, 429,774 blocks) \u2014 strict zero leakage vs Gate A/B/D & stitch-v1 training banks",
+  "n_queries": 32,
+  "zero_leakage_verified_against": [
+    "gate_a_code_1b_suite.json",
+    "gate_b_qa_1b_suite.json",
+    "gate_d_kvlayer_override_suite.json",
+    "dataset/blocks_bank.json",
+    "dataset_s2/mined_blocks.json"
+  ],
+  "breakdown": {
+    "n_hex": 5,
+    "n_3hop": 1,
+    "by_kind": {
+      "alias_2hop": 12,
+      "alias_3hop": 1,
+      "fn_hex_const_2hop": 5,
+      "fn_ret_2hop": 3,
+      "struct_arr_2hop": 11
+    },
+    "by_shard": {
+      "ai-infra": 10,
+      "databases-core": 19,
+      "linux-core": 3
+    }
+  },
+  "multihop_code_32": [
+    {
+      "id": "MH32_01_ai-infra",
+      "kind": "fn_hex_const_2hop",
+      "hops_required": 2,
+      "is_hex": true,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp",
+      "entry_sym": "ggml_vk_buffer_host_read_direct",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h",
+      "target_sym": "VK_VENDOR_ID_NVIDIA",
+      "sym": "ggml_vk_buffer_host_read_direct",
+      "val": "0x10de",
+      "chain": [
+        "ggml_vk_buffer_host_read_direct",
+        "VK_VENDOR_ID_NVIDIA"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp`, function `ggml_vk_buffer_host_read_direct` references a hex constant macro defined in another file. What exact hex literal value is defined for that constant?"
+    },
+    {
+      "id": "MH32_02_databases-core",
+      "kind": "fn_hex_const_2hop",
+      "hops_required": 2,
+      "is_hex": true,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/replication/logical/logical.c",
+      "entry_sym": "check_output_plugin_libraries",
+      "target_rel_path": "postgres/src/include/utils/guc.h",
+      "target_sym": "GUC_LIST_QUOTE",
+      "sym": "check_output_plugin_libraries",
+      "val": "0x000002",
+      "chain": [
+        "check_output_plugin_libraries",
+        "GUC_LIST_QUOTE"
+      ],
+      "query": "In `postgres/src/backend/replication/logical/logical.c`, function `check_output_plugin_libraries` references a hex constant macro defined in another file. What exact hex literal value is defined for that constant?"
+    },
+    {
+      "id": "MH32_03_databases-core",
+      "kind": "fn_hex_const_2hop",
+      "hops_required": 2,
+      "is_hex": true,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/tsearch/dict_synonym.c",
+      "entry_sym": "findwrd",
+      "target_rel_path": "postgres/src/include/tsearch/ts_public.h",
+      "target_sym": "TSL_PREFIX",
+      "sym": "findwrd",
+      "val": "0x02",
+      "chain": [
+        "findwrd",
+        "TSL_PREFIX"
+      ],
+      "query": "In `postgres/src/backend/tsearch/dict_synonym.c`, function `findwrd` references a hex constant macro defined in another file. What exact hex literal value is defined for that constant?"
+    },
+    {
+      "id": "MH32_04_databases-core",
+      "kind": "fn_hex_const_2hop",
+      "hops_required": 2,
+      "is_hex": true,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/utils/adt/rangetypes.c",
+      "entry_sym": "range_get_typcache",
+      "target_rel_path": "postgres/src/include/utils/typcache.h",
+      "target_sym": "TYPECACHE_RANGE_INFO",
+      "sym": "range_get_typcache",
+      "val": "0x00800",
+      "chain": [
+        "range_get_typcache",
+        "TYPECACHE_RANGE_INFO"
+      ],
+      "query": "In `postgres/src/backend/utils/adt/rangetypes.c`, function `range_get_typcache` references a hex constant macro defined in another file. What exact hex literal value is defined for that constant?"
+    },
+    {
+      "id": "MH32_05_databases-core",
+      "kind": "fn_hex_const_2hop",
+      "hops_required": 2,
+      "is_hex": true,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/utils/sort/sharedtuplestore.c",
+      "entry_sym": "sts_end_parallel_scan",
+      "target_rel_path": "postgres/src/include/utils/sharedtuplestore.h",
+      "target_sym": "SHARED_TUPLESTORE_SINGLE_PASS",
+      "sym": "sts_end_parallel_scan",
+      "val": "0x01",
+      "chain": [
+        "sts_end_parallel_scan",
+        "SHARED_TUPLESTORE_SINGLE_PASS"
+      ],
+      "query": "In `postgres/src/backend/utils/sort/sharedtuplestore.c`, function `sts_end_parallel_scan` references a hex constant macro defined in another file. What exact hex literal value is defined for that constant?"
+    },
+    {
+      "id": "MH32_06_databases-core",
+      "kind": "alias_3hop",
+      "hops_required": 3,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/include/common/scram-common.h",
+      "entry_sym": "SCRAM_MAX_KEY_LEN",
+      "mid_sym": "SCRAM_SHA_256_KEY_LEN",
+      "mid_rel_path": "postgres/src/include/common/scram-common.h",
+      "target_rel_path": "postgres/src/include/common/sha2.h",
+      "target_sym": "PG_SHA256_DIGEST_LENGTH",
+      "sym": "SCRAM_MAX_KEY_LEN",
+      "val": "32",
+      "chain": [
+        "SCRAM_MAX_KEY_LEN",
+        "SCRAM_SHA_256_KEY_LEN",
+        "PG_SHA256_DIGEST_LENGTH"
+      ],
+      "query": "In `postgres/src/include/common/scram-common.h`, macro `SCRAM_MAX_KEY_LEN` aliases a chain of constants defined across headers. What exact literal value does `SCRAM_MAX_KEY_LEN` ultimately resolve to?"
+    },
+    {
+      "id": "MH32_07_ai-infra",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/matmul-ops.h",
+      "entry_sym": "HTP_MM_WEIGHT_TILE_SIZE_Q2_0",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/htp-tensor.h",
+      "target_sym": "HTP_TENSOR_TILE_SIZE_Q2_0",
+      "sym": "HTP_MM_WEIGHT_TILE_SIZE_Q2_0",
+      "val": "576",
+      "chain": [
+        "HTP_MM_WEIGHT_TILE_SIZE_Q2_0",
+        "HTP_TENSOR_TILE_SIZE_Q2_0"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-hexagon/htp/matmul-ops.h`, macro `HTP_MM_WEIGHT_TILE_SIZE_Q2_0` aliases another constant defined in a separate header. What exact literal value does `HTP_MM_WEIGHT_TILE_SIZE_Q2_0` resolve to?"
+    },
+    {
+      "id": "MH32_08_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/storage/smgr/bulk_write.c",
+      "entry_sym": "MAX_PENDING_WRITES",
+      "target_rel_path": "postgres/src/include/access/xlogrecord.h",
+      "target_sym": "XLR_MAX_BLOCK_ID",
+      "sym": "MAX_PENDING_WRITES",
+      "val": "32",
+      "chain": [
+        "MAX_PENDING_WRITES",
+        "XLR_MAX_BLOCK_ID"
+      ],
+      "query": "In `postgres/src/backend/storage/smgr/bulk_write.c`, macro `MAX_PENDING_WRITES` aliases another constant defined in a separate header. What exact literal value does `MAX_PENDING_WRITES` resolve to?"
+    },
+    {
+      "id": "MH32_09_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/storage/smgr/md.c",
+      "entry_sym": "SEGMENT_CHARS",
+      "target_rel_path": "postgres/src/include/common/relpath.h",
+      "target_sym": "OIDCHARS",
+      "sym": "SEGMENT_CHARS",
+      "val": "10",
+      "chain": [
+        "SEGMENT_CHARS",
+        "OIDCHARS"
+      ],
+      "query": "In `postgres/src/backend/storage/smgr/md.c`, macro `SEGMENT_CHARS` aliases another constant defined in a separate header. What exact literal value does `SEGMENT_CHARS` resolve to?"
+    },
+    {
+      "id": "MH32_10_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/utils/adt/ri_triggers.c",
+      "entry_sym": "RI_MAX_NUMKEYS",
+      "target_rel_path": "postgres/src/include/pg_config_manual.h",
+      "target_sym": "INDEX_MAX_KEYS",
+      "sym": "RI_MAX_NUMKEYS",
+      "val": "32",
+      "chain": [
+        "RI_MAX_NUMKEYS",
+        "INDEX_MAX_KEYS"
+      ],
+      "query": "In `postgres/src/backend/utils/adt/ri_triggers.c`, macro `RI_MAX_NUMKEYS` aliases another constant defined in a separate header. What exact literal value does `RI_MAX_NUMKEYS` resolve to?"
+    },
+    {
+      "id": "MH32_11_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/utils/mmgr/portalmem.c",
+      "entry_sym": "MAX_PORTALNAME_LEN",
+      "target_rel_path": "postgres/src/include/pg_config_manual.h",
+      "target_sym": "NAMEDATALEN",
+      "sym": "MAX_PORTALNAME_LEN",
+      "val": "64",
+      "chain": [
+        "MAX_PORTALNAME_LEN",
+        "NAMEDATALEN"
+      ],
+      "query": "In `postgres/src/backend/utils/mmgr/portalmem.c`, macro `MAX_PORTALNAME_LEN` aliases another constant defined in a separate header. What exact literal value does `MAX_PORTALNAME_LEN` resolve to?"
+    },
+    {
+      "id": "MH32_12_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/include/common/checksum_helper.h",
+      "entry_sym": "PG_CHECKSUM_MAX_LENGTH",
+      "target_rel_path": "postgres/src/include/common/sha2.h",
+      "target_sym": "PG_SHA512_DIGEST_LENGTH",
+      "sym": "PG_CHECKSUM_MAX_LENGTH",
+      "val": "64",
+      "chain": [
+        "PG_CHECKSUM_MAX_LENGTH",
+        "PG_SHA512_DIGEST_LENGTH"
+      ],
+      "query": "In `postgres/src/include/common/checksum_helper.h`, macro `PG_CHECKSUM_MAX_LENGTH` aliases another constant defined in a separate header. What exact literal value does `PG_CHECKSUM_MAX_LENGTH` resolve to?"
+    },
+    {
+      "id": "MH32_13_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/include/statistics/statistics.h",
+      "entry_sym": "STATS_MCVLIST_MAX_ITEMS",
+      "target_rel_path": "postgres/src/include/commands/vacuum.h",
+      "target_sym": "MAX_STATISTICS_TARGET",
+      "sym": "STATS_MCVLIST_MAX_ITEMS",
+      "val": "10000",
+      "chain": [
+        "STATS_MCVLIST_MAX_ITEMS",
+        "MAX_STATISTICS_TARGET"
+      ],
+      "query": "In `postgres/src/include/statistics/statistics.h`, macro `STATS_MCVLIST_MAX_ITEMS` aliases another constant defined in a separate header. What exact literal value does `STATS_MCVLIST_MAX_ITEMS` resolve to?"
+    },
+    {
+      "id": "MH32_14_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/include/storage/lwlock.h",
+      "entry_sym": "LWLOCK_PADDED_SIZE",
+      "target_rel_path": "postgres/src/include/pg_config_manual.h",
+      "target_sym": "PG_CACHE_LINE_SIZE",
+      "sym": "LWLOCK_PADDED_SIZE",
+      "val": "128",
+      "chain": [
+        "LWLOCK_PADDED_SIZE",
+        "PG_CACHE_LINE_SIZE"
+      ],
+      "query": "In `postgres/src/include/storage/lwlock.h`, macro `LWLOCK_PADDED_SIZE` aliases another constant defined in a separate header. What exact literal value does `LWLOCK_PADDED_SIZE` resolve to?"
+    },
+    {
+      "id": "MH32_15_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "valkey/src/redismodule.h",
+      "entry_sym": "REDISMODULE_NODE_ID_LEN",
+      "target_rel_path": "valkey/src/valkeymodule.h",
+      "target_sym": "VALKEYMODULE_NODE_ID_LEN",
+      "sym": "REDISMODULE_NODE_ID_LEN",
+      "val": "40",
+      "chain": [
+        "REDISMODULE_NODE_ID_LEN",
+        "VALKEYMODULE_NODE_ID_LEN"
+      ],
+      "query": "In `valkey/src/redismodule.h`, macro `REDISMODULE_NODE_ID_LEN` aliases another constant defined in a separate header. What exact literal value does `REDISMODULE_NODE_ID_LEN` resolve to?"
+    },
+    {
+      "id": "MH32_16_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "valkey/src/redismodule.h",
+      "entry_sym": "REDISMODULE_REPLY_PROMISE",
+      "target_rel_path": "valkey/src/valkeymodule.h",
+      "target_sym": "VALKEYMODULE_REPLY_PROMISE",
+      "sym": "REDISMODULE_REPLY_PROMISE",
+      "val": "12",
+      "chain": [
+        "REDISMODULE_REPLY_PROMISE",
+        "VALKEYMODULE_REPLY_PROMISE"
+      ],
+      "query": "In `valkey/src/redismodule.h`, macro `REDISMODULE_REPLY_PROMISE` aliases another constant defined in a separate header. What exact literal value does `REDISMODULE_REPLY_PROMISE` resolve to?"
+    },
+    {
+      "id": "MH32_17_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "valkey/src/redismodule.h",
+      "entry_sym": "REDISMODULE_EVENT_CONFIG",
+      "target_rel_path": "valkey/src/valkeymodule.h",
+      "target_sym": "VALKEYMODULE_EVENT_CONFIG",
+      "sym": "REDISMODULE_EVENT_CONFIG",
+      "val": "16",
+      "chain": [
+        "REDISMODULE_EVENT_CONFIG",
+        "VALKEYMODULE_EVENT_CONFIG"
+      ],
+      "query": "In `valkey/src/redismodule.h`, macro `REDISMODULE_EVENT_CONFIG` aliases another constant defined in a separate header. What exact literal value does `REDISMODULE_EVENT_CONFIG` resolve to?"
+    },
+    {
+      "id": "MH32_18_databases-core",
+      "kind": "alias_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "valkey/src/redismodule.h",
+      "entry_sym": "REDISMODULE_EVENT_KEY",
+      "target_rel_path": "valkey/src/valkeymodule.h",
+      "target_sym": "VALKEYMODULE_EVENT_KEY",
+      "sym": "REDISMODULE_EVENT_KEY",
+      "val": "17",
+      "chain": [
+        "REDISMODULE_EVENT_KEY",
+        "VALKEYMODULE_EVENT_KEY"
+      ],
+      "query": "In `valkey/src/redismodule.h`, macro `REDISMODULE_EVENT_KEY` aliases another constant defined in a separate header. What exact literal value does `REDISMODULE_EVENT_KEY` resolve to?"
+    },
+    {
+      "id": "MH32_19_ai-infra",
+      "kind": "fn_ret_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/dma-queue.c",
+      "entry_sym": "dma_queue_alignof",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/hex-common.h",
+      "target_sym": "HEX_L2_LINE_SIZE",
+      "sym": "dma_queue_alignof",
+      "val": "128",
+      "chain": [
+        "dma_queue_alignof",
+        "HEX_L2_LINE_SIZE"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-hexagon/htp/dma-queue.c`, function `dma_queue_alignof` returns a constant macro defined in another header. What exact literal value is defined for that returned constant?"
+    },
+    {
+      "id": "MH32_20_ai-infra",
+      "kind": "fn_ret_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/hmx-queue.c",
+      "entry_sym": "hmx_queue_alignof",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/hex-common.h",
+      "target_sym": "HEX_L2_LINE_SIZE",
+      "sym": "hmx_queue_alignof",
+      "val": "128",
+      "chain": [
+        "hmx_queue_alignof",
+        "HEX_L2_LINE_SIZE"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-hexagon/htp/hmx-queue.c`, function `hmx_queue_alignof` returns a constant macro defined in another header. What exact literal value is defined for that returned constant?"
+    },
+    {
+      "id": "MH32_21_ai-infra",
+      "kind": "fn_ret_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/src/llama-cparams.cpp",
+      "entry_sym": "llama_max_parallel_sequences",
+      "target_rel_path": "llama.cpp/src/llama-cparams.h",
+      "target_sym": "LLAMA_MAX_SEQ",
+      "sym": "llama_max_parallel_sequences",
+      "val": "256",
+      "chain": [
+        "llama_max_parallel_sequences",
+        "LLAMA_MAX_SEQ"
+      ],
+      "query": "In `llama.cpp/src/llama-cparams.cpp`, function `llama_max_parallel_sequences` returns a constant macro defined in another header. What exact literal value is defined for that returned constant?"
+    },
+    {
+      "id": "MH32_22_ai-infra",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-rpc/ggml-rpc.cpp",
+      "entry_sym": "rpc_msg_hello_req",
+      "field_name": "conn_caps",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-rpc/transport.h",
+      "target_sym": "RPC_CONN_CAPS_SIZE",
+      "sym": "rpc_msg_hello_req",
+      "val": "24",
+      "chain": [
+        "rpc_msg_hello_req",
+        "RPC_CONN_CAPS_SIZE"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-rpc/ggml-rpc.cpp`, struct `rpc_msg_hello_req` declares fixed-size array field `conn_caps` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_23_ai-infra",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-rpc/ggml-rpc.cpp",
+      "entry_sym": "rpc_msg_hello_rsp",
+      "field_name": "conn_caps",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-rpc/transport.h",
+      "target_sym": "RPC_CONN_CAPS_SIZE",
+      "sym": "rpc_msg_hello_rsp",
+      "val": "24",
+      "chain": [
+        "rpc_msg_hello_rsp",
+        "RPC_CONN_CAPS_SIZE"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-rpc/ggml-rpc.cpp`, struct `rpc_msg_hello_rsp` declares fixed-size array field `conn_caps` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_24_ai-infra",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/flash-attn-ops.c",
+      "entry_sym": "hvx_fa_ddr_spad",
+      "field_name": "active_blocks",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/flash-attn-ops.h",
+      "target_sym": "FA_MAX_KV_BLOCKS",
+      "sym": "hvx_fa_ddr_spad",
+      "val": "1024",
+      "chain": [
+        "hvx_fa_ddr_spad",
+        "FA_MAX_KV_BLOCKS"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-hexagon/htp/flash-attn-ops.c`, struct `hvx_fa_ddr_spad` declares fixed-size array field `active_blocks` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_25_ai-infra",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/flash-attn-ops.c",
+      "entry_sym": "hmx_fa_ddr_spad",
+      "field_name": "active_blocks",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-hexagon/htp/flash-attn-ops.h",
+      "target_sym": "FA_MAX_KV_BLOCKS",
+      "sym": "hmx_fa_ddr_spad",
+      "val": "1024",
+      "chain": [
+        "hmx_fa_ddr_spad",
+        "FA_MAX_KV_BLOCKS"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-hexagon/htp/flash-attn-ops.c`, struct `hmx_fa_ddr_spad` declares fixed-size array field `active_blocks` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_26_ai-infra",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "ai-infra",
+      "entry_rel_path": "llama.cpp/ggml/src/ggml-sycl/common.hpp",
+      "entry_sym": "ggml_tensor_extra_gpu",
+      "field_name": "data_device",
+      "target_rel_path": "llama.cpp/ggml/include/ggml-sycl.h",
+      "target_sym": "GGML_SYCL_MAX_DEVICES",
+      "sym": "ggml_tensor_extra_gpu",
+      "val": "48",
+      "chain": [
+        "ggml_tensor_extra_gpu",
+        "GGML_SYCL_MAX_DEVICES"
+      ],
+      "query": "In `llama.cpp/ggml/src/ggml-sycl/common.hpp`, struct `ggml_tensor_extra_gpu` declares fixed-size array field `data_device` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_27_linux-core",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "linux-core",
+      "entry_rel_path": "fs/bcachefs/alloc_foreground.h",
+      "entry_sym": "dev_alloc_list",
+      "field_name": "devs",
+      "target_rel_path": "fs/bcachefs/sb-members_format.h",
+      "target_sym": "BCH_SB_MEMBERS_MAX",
+      "sym": "dev_alloc_list",
+      "val": "64",
+      "chain": [
+        "dev_alloc_list",
+        "BCH_SB_MEMBERS_MAX"
+      ],
+      "query": "In `fs/bcachefs/alloc_foreground.h`, struct `dev_alloc_list` declares fixed-size array field `devs` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_28_linux-core",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "linux-core",
+      "entry_rel_path": "fs/bcachefs/disk_groups_types.h",
+      "entry_sym": "bch_disk_group_cpu",
+      "field_name": "label",
+      "target_rel_path": "fs/bcachefs/disk_groups_format.h",
+      "target_sym": "BCH_SB_LABEL_SIZE",
+      "sym": "bch_disk_group_cpu",
+      "val": "32",
+      "chain": [
+        "bch_disk_group_cpu",
+        "BCH_SB_LABEL_SIZE"
+      ],
+      "query": "In `fs/bcachefs/disk_groups_types.h`, struct `bch_disk_group_cpu` declares fixed-size array field `label` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_29_linux-core",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "linux-core",
+      "entry_rel_path": "fs/bcachefs/alloc_types.h",
+      "entry_sym": "dev_stripe_state",
+      "field_name": "next_alloc",
+      "target_rel_path": "fs/bcachefs/sb-members_format.h",
+      "target_sym": "BCH_SB_MEMBERS_MAX",
+      "sym": "dev_stripe_state",
+      "val": "64",
+      "chain": [
+        "dev_stripe_state",
+        "BCH_SB_MEMBERS_MAX"
+      ],
+      "query": "In `fs/bcachefs/alloc_types.h`, struct `dev_stripe_state` declares fixed-size array field `next_alloc` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_30_databases-core",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/backend/access/heap/rewriteheap.c",
+      "entry_sym": "RewriteMappingFile",
+      "field_name": "path",
+      "target_rel_path": "postgres/src/include/pg_config_manual.h",
+      "target_sym": "MAXPGPATH",
+      "sym": "RewriteMappingFile",
+      "val": "1024",
+      "chain": [
+        "RewriteMappingFile",
+        "MAXPGPATH"
+      ],
+      "query": "In `postgres/src/backend/access/heap/rewriteheap.c`, struct `RewriteMappingFile` declares fixed-size array field `path` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_31_databases-core",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/include/replication/logicalproto.h",
+      "entry_sym": "LogicalRepPreparedTxnData",
+      "field_name": "gid",
+      "target_rel_path": "postgres/src/include/access/xact.h",
+      "target_sym": "GIDSIZE",
+      "sym": "LogicalRepPreparedTxnData",
+      "val": "200",
+      "chain": [
+        "LogicalRepPreparedTxnData",
+        "GIDSIZE"
+      ],
+      "query": "In `postgres/src/include/replication/logicalproto.h`, struct `LogicalRepPreparedTxnData` declares fixed-size array field `gid` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    },
+    {
+      "id": "MH32_32_databases-core",
+      "kind": "struct_arr_2hop",
+      "hops_required": 2,
+      "is_hex": false,
+      "target_shard": "databases-core",
+      "entry_rel_path": "postgres/src/include/access/xlogreader.h",
+      "entry_sym": "WALSegmentContext",
+      "field_name": "ws_dir",
+      "target_rel_path": "postgres/src/include/pg_config_manual.h",
+      "target_sym": "MAXPGPATH",
+      "sym": "WALSegmentContext",
+      "val": "1024",
+      "chain": [
+        "WALSegmentContext",
+        "MAXPGPATH"
+      ],
+      "query": "In `postgres/src/include/access/xlogreader.h`, struct `WALSegmentContext` declares fixed-size array field `ws_dir` using a constant defined in another header. What exact literal value is defined for that array size constant?"
+    }
+  ]
+}

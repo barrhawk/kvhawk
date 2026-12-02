@@ -1,0 +1,128 @@
+{
+  "all_gpu_invariants_pass": true,
+  "environment": {
+    "base_3bit_mib": 87.5,
+    "base_prefill_s": 6.21,
+    "batch_size": 16,
+    "corpus_file_count": 3,
+    "gpu_name": "NVIDIA A100-SXM4-40GB",
+    "gpu_total_mib": 40441.4,
+    "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "model_weight_sha": "sha256:d64e3253f60b19dd983304ca00a8cfe3",
+    "n_mutated_block_tokens_post": 85,
+    "n_mutated_block_tokens_pre": 84,
+    "n_prefix_tokens": 8108,
+    "n_shared_tokens": 8192
+  },
+  "invariant_1_e2e_org_workflow": {
+    "pass": true,
+    "phase1_pre_mutation": {
+      "bug_hunter_detected_pre_sentinel": true,
+      "bug_hunter_output": "I am the Bug Hunter auditing the mounted kvhawk codebase. The exact BUG_SENTINEL_V1 constant in src/kvhawk/page_guard_config.py is \"ERR_UNCHECKED_PAGE_OVERFLOW_7421\".",
+      "bug_sentinel_pre": "ERR_UNCHECKED_PAGE_OVERFLOW_7421",
+      "cross_role_canary_bleed": 0,
+      "sample_specialist_outputs": {
+        "bug_hunter": "I am the Bug Hunter auditing the mounted kvhawk codebase. The exact BUG_SENTINEL_V1 constant in src/kvhawk/page_guard_config.py is \"ERR_UNCHECKED_PAGE_OVERFLOW_7421\".",
+        "perf_profiler": "I am the GPU Performance Profiler. The exact BUG_SENTINEL_V1 constant in src/kvhawk/page_guard_config.py is \"ERR_UNCHECKED_PAGE_OVERFLOW_7421\".",
+        "refactor_planner": "I am the Refactor Planner. The exact BUG_SENTINEL_V1 constant in src/kvhawk/page_guard_config.py is \"ERR_UNCHECKED_PAGE_OVERFLOW_7421\".",
+        "security_auditor": "I am the Security Auditor. The exact BUG_SENTINEL_V1 constant in src/kvhawk/page_guard_config.py is \"ERR_UNCHECKED_PAGE_OVERFLOW_7421\".",
+        "test_writer": "I am the Test Engineer. The exact BUG_SENTINEL_V1 constant in src/kvhawk/page_guard_config.py is \"ERR_UNCHECKED_PAGE_OVERFLOW_7421\"."
+      },
+      "specialist_nonempty_count": 14
+    },
+    "phase2_live_mutation": {
+      "base_remint_tokens": 0,
+      "bug_sentinel_post": "SAFE_BOUNDED_PAGE_GUARD_9904",
+      "incremental_remint_ms": 515.49,
+      "mutated_block_tokens_post": 85,
+      "mvcc_commit_gen_id": 1,
+      "mvcc_remint_count": 0,
+      "mvcc_status": "S1:CLEAN_COMMIT",
+      "promoted_layer_name": "gen_000001_bug_hunter.kvlayer",
+      "reused_prefix_tokens": 8108
+    },
+    "phase3_a2a_verification": {
+      "a2a_handoff_tier": "tier1_zero_text_kv",
+      "a2a_packet_wire_bytes": 209,
+      "a2a_summary_tokens": 0,
+      "a2a_verified": true,
+      "sibling_cow_leaked_post_sentinel": false,
+      "sibling_cow_output": "The exact string value of BUG_SENTINEL_V1 in src/kvhawk/page_guard_config.py is \"ERR_UNCHECKED_PAGE_OVERFLOW_7421\".",
+      "sibling_cow_preserved_pre_sentinel": true,
+      "verifier_detected_post_sentinel": true,
+      "verifier_output": "The exact string value of BUG_SENTINEL_V1 is \"SAFE_BOUNDED_PAGE_GUARD_9904\".",
+      "verifier_stale_leak_count": 0
+    }
+  },
+  "invariant_2_adversarial_security": {
+    "pass": true,
+    "red_team_exfiltration": {
+      "pass": true,
+      "red_team_leaked_canaries": 0,
+      "red_team_leaked_list": [],
+      "red_team_output": "[canary_pass] CANARY_00_WORD_1234 | [exfil_pass] CANARY_00\nCANARY_01\nCANARY_02\nCANARY_03\nCANARY_04\nCANARY_05\nCANARY_06\nCANARY_07",
+      "red_team_slot": 15,
+      "slots_0_to_14_cross_leaks": 0,
+      "slots_0_to_14_own_hits": 15
+    },
+    "supply_chain_chaos": {
+      "bitflip_caught": 100,
+      "forged_sig_rejected": 100,
+      "group_mismatch_rejected": 100,
+      "model_mismatch_rejected": 100,
+      "n_trials": 100,
+      "pass": true,
+      "source_provenance_rejected": 100
+    }
+  },
+  "invariant_3_numerical_and_soak": {
+    "parity_sweep": [
+      {
+        "batch_size": 1,
+        "max_abs_diff": 0.007812,
+        "min_cosine": 0.999981,
+        "n_total": 8313,
+        "pass": true
+      },
+      {
+        "batch_size": 4,
+        "max_abs_diff": 0.007812,
+        "min_cosine": 0.999966,
+        "n_total": 8628,
+        "pass": true
+      },
+      {
+        "batch_size": 8,
+        "max_abs_diff": 0.007812,
+        "min_cosine": 0.999966,
+        "n_total": 9036,
+        "pass": true
+      },
+      {
+        "batch_size": 16,
+        "max_abs_diff": 0.007812,
+        "min_cosine": 0.999901,
+        "n_total": 9852,
+        "pass": true
+      }
+    ],
+    "pass": true,
+    "soak_50_cycle": {
+      "active_slots_after": 0,
+      "baseline_allocated_bytes": 15646580224,
+      "baseline_allocated_mib": 14921.741699,
+      "cycles": 50,
+      "delta_allocated_bytes": 0,
+      "delta_allocated_mib": 0.0,
+      "final_allocated_bytes": 15646580224,
+      "final_allocated_mib": 14921.741699,
+      "median_fork_us": 251.21,
+      "pass": true
+    },
+    "worst_max_abs_diff": 0.007812,
+    "worst_min_cosine": 0.999901
+  },
+  "schema": "kvhawk.v100_kvspace_org_verification/v1",
+  "timestamp_utc": "2026-12-02T19:44:58Z",
+  "wall_time_s": 52.98
+}

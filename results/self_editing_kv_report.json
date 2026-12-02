@@ -1,0 +1,1715 @@
+{
+  "schema": "kvhawk.v041.self_editing_kv_report.v1",
+  "version": "v0.4.1",
+  "branch": "feat/v041-self-editing-kv",
+  "strict_colab_only_zero_modal": true,
+  "modal_used": false,
+  "cu_ledger": {
+    "mission_start_cu": 2390.19,
+    "post_proof2_v1_l4_cu": 2389.86,
+    "post_proof1_part1a_preflight_cu": 2389.49,
+    "post_proof1_full_g4_cu": 2383.14,
+    "post_proof2_v2_l4_cu": 2382.83,
+    "final_cu": 2382.83,
+    "hard_floor_cu": 2378.19,
+    "hard_cap_cu": 12.0,
+    "proof1_ceiling_cu": 8.0,
+    "proof2_ceiling_cu": 4.0,
+    "proof1_g4_cu_spent": 6.72,
+    "proof2_v1_l4_cu_spent": 0.33,
+    "proof2_v2_l4_cu_spent": 0.31,
+    "proof2_l4_cu_spent": 0.64,
+    "total_incremental_cu_spent": 7.36,
+    "remaining_in_cap_cu": 4.64,
+    "within_all_caps": true,
+    "active_sessions_post_run": 0,
+    "usage_rate_post_run": "0.00/hr"
+  },
+  "silicon_proof_1_part1a_sm120_twoptr": {
+    "schema": "kvhawk.v041.twoptr_gpu_bench.v1",
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "compute_capability": "12.0",
+    "sm_arch": "sm_120",
+    "torch_version": "2.14.1+cu130",
+    "triton_version": "3.8.0",
+    "all_passed": true,
+    "geometries": {
+      "gemma4_e2b_d256_g4_kneqv": {
+        "head_dim": 256,
+        "h_kv": 2,
+        "gqa_g": 4,
+        "k_eq_v": false,
+        "single_buffer_verified": true,
+        "n_paged": 2048,
+        "n_active": 1024,
+        "num_splits": 12,
+        "block_n": 64,
+        "modes": {
+          "fp32_dot": {
+            "use_bf16_dot": false,
+            "packed_diff_vs_single_slab_splitk": 0.0,
+            "packed_diff_vs_fp32_ref": 7.5e-08,
+            "hybrid_dense_bf16_diff_vs_ref": 3.815e-06,
+            "packed_kernel_ms": 1.0525,
+            "hybrid_dense_kernel_ms": 1.102,
+            "passed": true
+          },
+          "bf16_dot": {
+            "use_bf16_dot": true,
+            "packed_diff_vs_single_slab_splitk": 0.0,
+            "packed_diff_vs_fp32_ref": 0.000750534,
+            "hybrid_dense_bf16_diff_vs_ref": 0.000488281,
+            "packed_kernel_ms": 1.077,
+            "hybrid_dense_kernel_ms": 1.1061,
+            "passed": true
+          }
+        },
+        "swap_benchmark": {
+          "n_swaps_measured": 2000,
+          "median_swap_ms": 0.00042,
+          "p99_swap_ms": 0.00056,
+          "max_swap_ms": 0.01323,
+          "under_0_1ms_target": true,
+          "pool1_data_ptr_unchanged": true,
+          "post_swap_b_vs_ref_max_diff": 1.19e-07,
+          "post_swap_a_vs_b_diff": 0.138671875,
+          "rollback_exact_diff": 0.0,
+          "passed": true
+        }
+      },
+      "gemma4_26b_d512_g8_keqv": {
+        "head_dim": 512,
+        "h_kv": 2,
+        "gqa_g": 8,
+        "k_eq_v": true,
+        "single_buffer_verified": true,
+        "n_paged": 2048,
+        "n_active": 1024,
+        "num_splits": 12,
+        "block_n": 64,
+        "modes": {
+          "fp32_dot": {
+            "use_bf16_dot": false,
+            "packed_diff_vs_single_slab_splitk": 0.0,
+            "packed_diff_vs_fp32_ref": 2.98e-07,
+            "hybrid_dense_bf16_diff_vs_ref": 6.1035e-05,
+            "packed_kernel_ms": 2.7998,
+            "hybrid_dense_kernel_ms": 3.171,
+            "passed": true
+          },
+          "bf16_dot": {
+            "use_bf16_dot": true,
+            "packed_diff_vs_single_slab_splitk": 0.0,
+            "packed_diff_vs_fp32_ref": 0.005396366,
+            "hybrid_dense_bf16_diff_vs_ref": 0.0078125,
+            "packed_kernel_ms": 1.1642,
+            "hybrid_dense_kernel_ms": 1.1953,
+            "passed": true
+          }
+        },
+        "swap_benchmark": {
+          "n_swaps_measured": 2000,
+          "median_swap_ms": 0.00041,
+          "p99_swap_ms": 0.00051,
+          "max_swap_ms": 0.00096,
+          "under_0_1ms_target": true,
+          "pool1_data_ptr_unchanged": true,
+          "post_swap_b_vs_ref_max_diff": 1.5259e-05,
+          "post_swap_a_vs_b_diff": 0.28515625,
+          "rollback_exact_diff": 0.0,
+          "passed": true
+        }
+      }
+    }
+  },
+  "silicon_proof_1_part1b_arm3": {
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "sm_arch": "sm_120",
+    "model_id": "google/gemma-4-26B-A4B-it",
+    "k_eq_v_mode": true,
+    "tenant_salt_enabled": true,
+    "modules_evaluated": 15,
+    "modules_total": 19,
+    "wall_capped_unrun_modules": [
+      "redis_04_sds_splitargs",
+      "redis_05_rax_crud",
+      "redis_06_rax_iter_seek",
+      "cjson_core"
+    ],
+    "early_stopped_wall_cap": true,
+    "max_wall_s_budget": 2000.0,
+    "elapsed_s": 2010.39,
+    "weight_verification": {
+      "weight_sha_before": "506940fccfbc51fa60eb919bcaf4a64d99bcf51139a281396c6fdac0aee756be",
+      "weight_sha_after": "506940fccfbc51fa60eb919bcaf4a64d99bcf51139a281396c6fdac0aee756be",
+      "weight_sha_match": true,
+      "weight_updates": 0
+    },
+    "unified_19_module_2652_denominator": {
+      "arm1_vanilla_flat": {
+        "forbid_unsafe_compile_passed": 8,
+        "clippy_passed": 5,
+        "pass_at_1": 1,
+        "pass_at_3": 3,
+        "vectors_passed": 531,
+        "vectors_total": 2652,
+        "vector_pass_rate": 0.2002,
+        "median_paged_tokens": 11777.0,
+        "max_peak_vram_gib": 53.409
+      },
+      "arm2_kvhawk_v040": {
+        "forbid_unsafe_compile_passed": 15,
+        "clippy_passed": 6,
+        "pass_at_1": 1,
+        "pass_at_3": 2,
+        "vectors_passed": 567,
+        "vectors_total": 2652,
+        "vector_pass_rate": 0.2138,
+        "median_paged_tokens": 5178.0,
+        "max_peak_vram_gib": 48.359
+      },
+      "arm3_self_editing_v041": {
+        "forbid_unsafe_compile_passed": 15,
+        "clippy_passed": 11,
+        "pass_at_1": 2,
+        "pass_at_3": 4,
+        "vectors_passed": 724,
+        "vectors_total": 2652,
+        "vector_pass_rate": 0.273,
+        "median_paged_tokens": 4070.0,
+        "max_peak_vram_gib": 48.399
+      },
+      "delta_arm3_vs_arm2": {
+        "pass_at_3_delta": 2,
+        "vectors_passed_delta": 157,
+        "vector_pass_rate_delta": 0.0592,
+        "clippy_passed_delta": 5,
+        "compile_passed_delta": 0
+      },
+      "delta_arm3_vs_arm1": {
+        "pass_at_3_delta": 1,
+        "vectors_passed_delta": 193,
+        "vector_pass_rate_delta": 0.0728,
+        "clippy_passed_delta": 6,
+        "compile_passed_delta": 7
+      }
+    },
+    "matched_15_module_1206_head_to_head": {
+      "evaluated_module_ids": [
+        "expat_01_utf8_encode",
+        "expat_02_charref_entity",
+        "expat_03_content_tok",
+        "expat_04_prolog_tok",
+        "expat_05_attr_pos",
+        "expat_06_xmldecl_parse",
+        "lua_01_lstring_hash",
+        "lua_02_lstring_intern",
+        "lua_03_ltable_ops",
+        "lua_04_llex_scanner",
+        "lua_05_lvm_arith",
+        "lua_06_lvm_coerce_cmp",
+        "redis_01_sds_core",
+        "redis_02_sds_slice_trim",
+        "redis_03_sds_split_join"
+      ],
+      "arm1_vanilla_flat": {
+        "n_modules": 15,
+        "forbid_unsafe_compile_passed": 6,
+        "forbid_unsafe_compile_rate": 0.4,
+        "clippy_passed": 4,
+        "clippy_rate": 0.2667,
+        "pass_at_1": 1,
+        "pass_at_1_rate": 0.0667,
+        "pass_at_3": 3,
+        "pass_at_3_rate": 0.2,
+        "vectors_passed": 398,
+        "vectors_total": 1206,
+        "vector_pass_rate": 0.33
+      },
+      "arm2_kvhawk_v040": {
+        "n_modules": 15,
+        "forbid_unsafe_compile_passed": 12,
+        "forbid_unsafe_compile_rate": 0.8,
+        "clippy_passed": 5,
+        "clippy_rate": 0.3333,
+        "pass_at_1": 1,
+        "pass_at_1_rate": 0.0667,
+        "pass_at_3": 2,
+        "pass_at_3_rate": 0.1333,
+        "vectors_passed": 425,
+        "vectors_total": 1206,
+        "vector_pass_rate": 0.3524
+      },
+      "arm3_self_editing_v041": {
+        "n_modules": 15,
+        "forbid_unsafe_compile_passed": 15,
+        "forbid_unsafe_compile_rate": 1.0,
+        "clippy_passed": 11,
+        "clippy_rate": 0.7333,
+        "pass_at_1": 2,
+        "pass_at_1_rate": 0.1333,
+        "pass_at_3": 4,
+        "pass_at_3_rate": 0.2667,
+        "vectors_passed": 724,
+        "vectors_total": 1206,
+        "vector_pass_rate": 0.6003
+      },
+      "delta_arm3_vs_arm2": {
+        "compile_passed_delta": 3,
+        "clippy_passed_delta": 6,
+        "pass_at_1_delta": 1,
+        "pass_at_3_delta": 2,
+        "vectors_passed_delta": 299,
+        "vector_pass_rate_delta": 0.2479
+      },
+      "delta_arm3_vs_arm1": {
+        "compile_passed_delta": 9,
+        "clippy_passed_delta": 7,
+        "pass_at_1_delta": 1,
+        "pass_at_3_delta": 1,
+        "vectors_passed_delta": 326,
+        "vector_pass_rate_delta": 0.2703
+      }
+    },
+    "arm3_full_summary": {
+      "overall": {
+        "n_modules": 19,
+        "forbid_unsafe_compile_passed": 15,
+        "forbid_unsafe_compile_rate": 0.7895,
+        "any_attempt_compile_passed": 15,
+        "any_attempt_compile_rate": 0.7895,
+        "clippy_passed": 11,
+        "clippy_rate": 0.5789,
+        "any_attempt_clippy_passed": 12,
+        "any_attempt_clippy_rate": 0.6316,
+        "any_attempt_100pct_diff": 4,
+        "pass_at_1": 2,
+        "pass_at_1_rate": 0.1053,
+        "pass_at_3": 4,
+        "pass_at_3_rate": 0.2105,
+        "vectors_passed": 724,
+        "vectors_total": 2652,
+        "vector_pass_rate": 0.273,
+        "mean_e2e_s": 105.61,
+        "median_paged_tokens": 4070.0,
+        "max_peak_vram_gib": 48.399,
+        "failure_taxonomy": {
+          "passed": 4,
+          "rust_borrow_idiom_errors": 0,
+          "c_context_semantic_errors": 11,
+          "skipped_wall_cap": 4
+        }
+      },
+      "track_b1_cjson": {
+        "n_modules": 1,
+        "forbid_unsafe_compile_passed": 0,
+        "forbid_unsafe_compile_rate": 0.0,
+        "any_attempt_compile_passed": 0,
+        "any_attempt_compile_rate": 0.0,
+        "clippy_passed": 0,
+        "clippy_rate": 0.0,
+        "any_attempt_clippy_passed": 0,
+        "any_attempt_clippy_rate": 0.0,
+        "any_attempt_100pct_diff": 0,
+        "pass_at_1": 0,
+        "pass_at_1_rate": 0.0,
+        "pass_at_3": 0,
+        "pass_at_3_rate": 0.0,
+        "vectors_passed": 0,
+        "vectors_total": 1206,
+        "vector_pass_rate": 0.0,
+        "mean_e2e_s": 0.0,
+        "median_paged_tokens": 0.0,
+        "max_peak_vram_gib": 0.0,
+        "failure_taxonomy": {
+          "passed": 0,
+          "rust_borrow_idiom_errors": 0,
+          "c_context_semantic_errors": 0
+        }
+      },
+      "track_b2_modules": {
+        "n_modules": 18,
+        "forbid_unsafe_compile_passed": 15,
+        "forbid_unsafe_compile_rate": 0.8333,
+        "any_attempt_compile_passed": 15,
+        "any_attempt_compile_rate": 0.8333,
+        "clippy_passed": 11,
+        "clippy_rate": 0.6111,
+        "any_attempt_clippy_passed": 12,
+        "any_attempt_clippy_rate": 0.6667,
+        "any_attempt_100pct_diff": 4,
+        "pass_at_1": 2,
+        "pass_at_1_rate": 0.1111,
+        "pass_at_3": 4,
+        "pass_at_3_rate": 0.2222,
+        "vectors_passed": 724,
+        "vectors_total": 1446,
+        "vector_pass_rate": 0.5007,
+        "mean_e2e_s": 111.47,
+        "median_paged_tokens": 4073.0,
+        "max_peak_vram_gib": 48.399,
+        "failure_taxonomy": {
+          "passed": 4,
+          "rust_borrow_idiom_errors": 0,
+          "c_context_semantic_errors": 11
+        }
+      },
+      "track_b2_by_repo": {
+        "lua": {
+          "n_modules": 6,
+          "forbid_unsafe_compile_passed": 6,
+          "forbid_unsafe_compile_rate": 1.0,
+          "any_attempt_compile_passed": 6,
+          "any_attempt_compile_rate": 1.0,
+          "clippy_passed": 6,
+          "clippy_rate": 1.0,
+          "any_attempt_clippy_passed": 6,
+          "any_attempt_clippy_rate": 1.0,
+          "any_attempt_100pct_diff": 1,
+          "pass_at_1": 1,
+          "pass_at_1_rate": 0.1667,
+          "pass_at_3": 1,
+          "pass_at_3_rate": 0.1667,
+          "vectors_passed": 380,
+          "vectors_total": 484,
+          "vector_pass_rate": 0.7851,
+          "mean_e2e_s": 150.89,
+          "median_paged_tokens": 4073.0,
+          "max_peak_vram_gib": 48.39,
+          "failure_taxonomy": {
+            "passed": 1,
+            "rust_borrow_idiom_errors": 0,
+            "c_context_semantic_errors": 5
+          }
+        },
+        "redis": {
+          "n_modules": 6,
+          "forbid_unsafe_compile_passed": 3,
+          "forbid_unsafe_compile_rate": 0.5,
+          "any_attempt_compile_passed": 3,
+          "any_attempt_compile_rate": 0.5,
+          "clippy_passed": 2,
+          "clippy_rate": 0.3333,
+          "any_attempt_clippy_passed": 3,
+          "any_attempt_clippy_rate": 0.5,
+          "any_attempt_100pct_diff": 2,
+          "pass_at_1": 0,
+          "pass_at_1_rate": 0.0,
+          "pass_at_3": 2,
+          "pass_at_3_rate": 0.3333,
+          "vectors_passed": 230,
+          "vectors_total": 480,
+          "vector_pass_rate": 0.4792,
+          "mean_e2e_s": 53.66,
+          "median_paged_tokens": 1803.0,
+          "max_peak_vram_gib": 48.399,
+          "failure_taxonomy": {
+            "passed": 2,
+            "rust_borrow_idiom_errors": 0,
+            "c_context_semantic_errors": 1
+          }
+        },
+        "libexpat": {
+          "n_modules": 6,
+          "forbid_unsafe_compile_passed": 6,
+          "forbid_unsafe_compile_rate": 1.0,
+          "any_attempt_compile_passed": 6,
+          "any_attempt_compile_rate": 1.0,
+          "clippy_passed": 3,
+          "clippy_rate": 0.5,
+          "any_attempt_clippy_passed": 3,
+          "any_attempt_clippy_rate": 0.5,
+          "any_attempt_100pct_diff": 1,
+          "pass_at_1": 1,
+          "pass_at_1_rate": 0.1667,
+          "pass_at_3": 1,
+          "pass_at_3_rate": 0.1667,
+          "vectors_passed": 114,
+          "vectors_total": 482,
+          "vector_pass_rate": 0.2365,
+          "mean_e2e_s": 129.88,
+          "median_paged_tokens": 4205.0,
+          "max_peak_vram_gib": 48.392,
+          "failure_taxonomy": {
+            "passed": 1,
+            "rust_borrow_idiom_errors": 0,
+            "c_context_semantic_errors": 5
+          }
+        }
+      }
+    },
+    "self_editing_telemetry": {
+      "kv_invariants_ok": true,
+      "recomputed_tokens": 0,
+      "total_gamma_rejections": 6,
+      "total_beta_rollbacks": 9,
+      "n_regressions_prevented": 1,
+      "regressions_prevented": [
+        {
+          "module_id": "lua_04_llex_scanner",
+          "attempt": 3,
+          "high_water_tuple": [
+            1,
+            1,
+            18,
+            1
+          ],
+          "high_water_diff": "18/80",
+          "regressed_tuple": [
+            1,
+            0,
+            0,
+            0
+          ],
+          "regressed_diff": "0/80",
+          "recomputed_tokens": 0
+        }
+      ],
+      "n_alpha_promotions": 4,
+      "alpha_promotions": [
+        {
+          "module_id": "expat_01_utf8_encode",
+          "repo": "libexpat",
+          "attempt": 1,
+          "entry_id": "exp::expat_01_utf8_encode::1948d0d11943",
+          "entry_hash": "1948d0d11943734493cdcc39be63e76713efb8908a74347302c16ce503a50a19",
+          "n_idioms": 2,
+          "n_contracts": 9
+        },
+        {
+          "module_id": "lua_01_lstring_hash",
+          "repo": "lua",
+          "attempt": 1,
+          "entry_id": "exp::lua_01_lstring_hash::d575e84a938f",
+          "entry_hash": "d575e84a938f53e8bb30710c1cac57f47292248513b9e4f276c026e5377d3e95",
+          "n_idioms": 4,
+          "n_contracts": 9
+        },
+        {
+          "module_id": "redis_01_sds_core",
+          "repo": "redis",
+          "attempt": 2,
+          "entry_id": "exp::redis_01_sds_core::2859cb16f9e1",
+          "entry_hash": "2859cb16f9e1fbb890a834337bd0a244c316307df26f42dbfefe083e4a374dd2",
+          "n_idioms": 6,
+          "n_contracts": 9
+        },
+        {
+          "module_id": "redis_02_sds_slice_trim",
+          "repo": "redis",
+          "attempt": 3,
+          "entry_id": "exp::redis_02_sds_slice_trim::7188b4e0a93f",
+          "entry_hash": "7188b4e0a93fbcd03de0c956046693fb59a919a382de862dd7f7f16683cf00a0",
+          "n_idioms": 6,
+          "n_contracts": 9
+        }
+      ],
+      "kvlayers_committed": [
+        "expat_01_utf8_encode",
+        "lua_01_lstring_hash",
+        "redis_01_sds_core",
+        "redis_02_sds_slice_trim"
+      ],
+      "blackboard_n_entries": 4,
+      "blackboard_sha256": "1506d3a185fb0fed8ce85aea0ab891cc5076ac8cc845a1d8aed0e184041d15f5",
+      "bandit_policy": "discounted_thompson",
+      "bandit_total_updates": 80,
+      "bandit_reward_curve_steps": 40,
+      "bandit_reward_curve_mean": 0.4408,
+      "blackboard_json_sha256": "8cf1eb9f571d467a77e28276ce7a33719b6fe5349b53a9509c2ca1ada45c800c"
+    },
+    "per_module_comparison": [
+      {
+        "module_id": "expat_01_utf8_encode",
+        "repo": "libexpat",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 82,
+        "arm1_diff_passed": 82,
+        "arm1_pass_at_3": true,
+        "arm1_clippy_ok": true,
+        "arm2_diff_passed": 82,
+        "arm2_pass_at_3": true,
+        "arm2_clippy_ok": true,
+        "arm3_diff_passed": 82,
+        "arm3_pass_at_1": true,
+        "arm3_pass_at_3": true,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": true,
+        "delta_arm3_vs_arm2_vectors": 0
+      },
+      {
+        "module_id": "expat_02_charref_entity",
+        "repo": "libexpat",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 17,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 39,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 32,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": false,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 2,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": -7
+      },
+      {
+        "module_id": "expat_03_content_tok",
+        "repo": "libexpat",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 0,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 0,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": false,
+        "arm3_gamma_rejections": 1,
+        "arm3_beta_rollbacks": 1,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 0
+      },
+      {
+        "module_id": "expat_04_prolog_tok",
+        "repo": "libexpat",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 0,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 0,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 2,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 0
+      },
+      {
+        "module_id": "expat_05_attr_pos",
+        "repo": "libexpat",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 0,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 0,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 1,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 0
+      },
+      {
+        "module_id": "expat_06_xmldecl_parse",
+        "repo": "libexpat",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 0,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 0,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": false,
+        "arm3_gamma_rejections": 1,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 0
+      },
+      {
+        "module_id": "lua_01_lstring_hash",
+        "repo": "lua",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 80,
+        "arm1_pass_at_3": true,
+        "arm1_clippy_ok": true,
+        "arm2_diff_passed": 16,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": true,
+        "arm3_diff_passed": 80,
+        "arm3_pass_at_1": true,
+        "arm3_pass_at_3": true,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": true,
+        "delta_arm3_vs_arm2_vectors": 64
+      },
+      {
+        "module_id": "lua_02_lstring_intern",
+        "repo": "lua",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 62,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 5,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 62,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 1,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 57
+      },
+      {
+        "module_id": "lua_03_ltable_ops",
+        "repo": "lua",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 60,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": true,
+        "arm3_diff_passed": 79,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 1,
+        "arm3_beta_rollbacks": 1,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 19
+      },
+      {
+        "module_id": "lua_04_llex_scanner",
+        "repo": "lua",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 0,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 18,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 1,
+        "arm3_beta_rollbacks": 1,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 18
+      },
+      {
+        "module_id": "lua_05_lvm_arith",
+        "repo": "lua",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 83,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 0,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 75,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 2,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 75
+      },
+      {
+        "module_id": "lua_06_lvm_coerce_cmp",
+        "repo": "lua",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 81,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 66,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 66,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 0
+      },
+      {
+        "module_id": "redis_01_sds_core",
+        "repo": "redis",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 80,
+        "arm1_pass_at_3": true,
+        "arm1_clippy_ok": true,
+        "arm2_diff_passed": 80,
+        "arm2_pass_at_3": true,
+        "arm2_clippy_ok": true,
+        "arm3_diff_passed": 80,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": true,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": true,
+        "delta_arm3_vs_arm2_vectors": 0
+      },
+      {
+        "module_id": "redis_02_sds_slice_trim",
+        "repo": "redis",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 77,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": true,
+        "arm2_diff_passed": 77,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": true,
+        "arm3_diff_passed": 80,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": true,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": true,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": true,
+        "delta_arm3_vs_arm2_vectors": 3
+      },
+      {
+        "module_id": "redis_03_sds_split_join",
+        "repo": "redis",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": true,
+        "vectors_total": 80,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 0,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 70,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": true,
+        "arm3_clippy_ok": false,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 70
+      },
+      {
+        "module_id": "redis_04_sds_splitargs",
+        "repo": "redis",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": false,
+        "skipped_reason": "wall_clock_cap_2000s_for_8cu_ceiling",
+        "vectors_total": 80,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 27,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 0,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": false,
+        "arm3_clippy_ok": false,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": -27
+      },
+      {
+        "module_id": "redis_05_rax_crud",
+        "repo": "redis",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": false,
+        "skipped_reason": "wall_clock_cap_2000s_for_8cu_ceiling",
+        "vectors_total": 80,
+        "arm1_diff_passed": 80,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 80,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 0,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": false,
+        "arm3_clippy_ok": false,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": -80
+      },
+      {
+        "module_id": "redis_06_rax_iter_seek",
+        "repo": "redis",
+        "track": "track_b2_modules",
+        "evaluated_in_arm3": false,
+        "skipped_reason": "wall_clock_cap_2000s_for_8cu_ceiling",
+        "vectors_total": 80,
+        "arm1_diff_passed": 53,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": true,
+        "arm2_diff_passed": 35,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": true,
+        "arm3_diff_passed": 0,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": false,
+        "arm3_clippy_ok": false,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": -35
+      },
+      {
+        "module_id": "cjson_core",
+        "repo": "cJSON",
+        "track": "track_b1_cjson",
+        "evaluated_in_arm3": false,
+        "skipped_reason": "wall_clock_cap_2000s_for_8cu_ceiling",
+        "vectors_total": 1206,
+        "arm1_diff_passed": 0,
+        "arm1_pass_at_3": false,
+        "arm1_clippy_ok": false,
+        "arm2_diff_passed": 0,
+        "arm2_pass_at_3": false,
+        "arm2_clippy_ok": false,
+        "arm3_diff_passed": 0,
+        "arm3_pass_at_1": false,
+        "arm3_pass_at_3": false,
+        "arm3_compile_ok": false,
+        "arm3_clippy_ok": false,
+        "arm3_gamma_rejections": 0,
+        "arm3_beta_rollbacks": 0,
+        "arm3_alpha_promoted": false,
+        "delta_arm3_vs_arm2_vectors": 0
+      }
+    ]
+  },
+  "silicon_proof_2_l4_hop_probe": {
+    "gpu": "NVIDIA L4 (24 GB, sm_89)",
+    "model_id": "google/gemma-4-E2B-it",
+    "layer_offset": -1,
+    "hidden_size": 1536,
+    "arch": "mlp",
+    "bottleneck": 64,
+    "num_parameters": 101635,
+    "total_trajectories": 2640,
+    "same_domain_absent_targets": true,
+    "train_heldout_symbol_overlap": 0,
+    "train_heldout_text_overlap": 0,
+    "corpus_counts": {
+      "axis_b_heldout": 420,
+      "fineweb_edu": 750,
+      "five_pack": 1050,
+      "kvshare_arena": 420
+    },
+    "readonly_drift_check": {
+      "hook_calls": 1,
+      "max_abs_logit_diff": 0.0,
+      "n_checked": 1,
+      "weight_sha_after": "d152fdf5743194aeccb47c00517f37576c6ce1d734ce92991287ed6b1486df40",
+      "weight_sha_before": "d152fdf5743194aeccb47c00517f37576c6ce1d734ce92991287ed6b1486df40",
+      "weight_sha_match": true
+    },
+    "artifact": {
+      "json_bytes": 535,
+      "json_path": "hop_probe.json",
+      "npz_bytes": 377685,
+      "npz_path": "hop_probe.npz",
+      "total_bytes": 378220,
+      "total_mib": 0.3607
+    },
+    "eval_val": {
+      "cpu_latency_ms": 0.05819,
+      "mean_auroc": 0.941833,
+      "meets_target_auroc": true,
+      "min_auroc": 0.906526,
+      "n_samples": 270,
+      "per_head": {
+        "p_escalate": {
+          "auroc": 0.96044,
+          "brier": 0.089325,
+          "ece": 0.087746,
+          "mean_pred": 0.325651,
+          "pos_rate": 0.318519
+        },
+        "p_hop_flips": {
+          "auroc": 0.906526,
+          "brier": 0.133403,
+          "ece": 0.119792,
+          "mean_pred": 0.330831,
+          "pos_rate": 0.351852
+        },
+        "p_sufficient": {
+          "auroc": 0.958532,
+          "brier": 0.085366,
+          "ece": 0.084391,
+          "mean_pred": 0.32561,
+          "pos_rate": 0.32963
+        }
+      },
+      "routing_accuracy": 0.822222,
+      "routing_counts": {
+        "answer": 85,
+        "escalate": 93,
+        "hop": 92
+      },
+      "routing_policy": {
+        "escalate_threshold": 0.6,
+        "hard_escalate_threshold": 0.85,
+        "hop_override_threshold": 0.72,
+        "hop_threshold": 0.45,
+        "sufficient_threshold": 0.6
+      },
+      "target_auroc": 0.82
+    },
+    "eval_axis_b_heldout": {
+      "cpu_latency_ms": 0.06078,
+      "mean_auroc": 0.820899,
+      "meets_target_auroc": false,
+      "min_auroc": 0.761836,
+      "n_samples": 420,
+      "per_head": {
+        "p_escalate": {
+          "auroc": 0.837594,
+          "brier": 0.269769,
+          "ece": 0.269817,
+          "mean_pred": 0.535743,
+          "pos_rate": 0.280952
+        },
+        "p_hop_flips": {
+          "auroc": 0.761836,
+          "brier": 0.240027,
+          "ece": 0.228434,
+          "mean_pred": 0.180985,
+          "pos_rate": 0.359524
+        },
+        "p_sufficient": {
+          "auroc": 0.863266,
+          "brier": 0.183506,
+          "ece": 0.170581,
+          "mean_pred": 0.25856,
+          "pos_rate": 0.359524
+        }
+      },
+      "routing_accuracy": 0.602381,
+      "routing_counts": {
+        "answer": 102,
+        "escalate": 235,
+        "hop": 83
+      },
+      "routing_policy": {
+        "escalate_threshold": 0.6,
+        "hard_escalate_threshold": 0.85,
+        "hop_override_threshold": 0.72,
+        "hop_threshold": 0.45,
+        "sufficient_threshold": 0.6
+      },
+      "target_auroc": 0.82
+    },
+    "eval_kvshare_arena": {
+      "cpu_latency_ms": 0.06179,
+      "mean_auroc": 0.845915,
+      "meets_target_auroc": false,
+      "min_auroc": 0.762266,
+      "n_samples": 420,
+      "per_head": {
+        "p_escalate": {
+          "auroc": 0.895078,
+          "brier": 0.132239,
+          "ece": 0.116903,
+          "mean_pred": 0.259657,
+          "pos_rate": 0.280952
+        },
+        "p_hop_flips": {
+          "auroc": 0.762266,
+          "brier": 0.29665,
+          "ece": 0.28284,
+          "mean_pred": 0.568623,
+          "pos_rate": 0.359524
+        },
+        "p_sufficient": {
+          "auroc": 0.880401,
+          "brier": 0.170589,
+          "ece": 0.159303,
+          "mean_pred": 0.226765,
+          "pos_rate": 0.359524
+        }
+      },
+      "routing_accuracy": 0.647619,
+      "routing_counts": {
+        "answer": 82,
+        "escalate": 107,
+        "hop": 231
+      },
+      "routing_policy": {
+        "escalate_threshold": 0.6,
+        "hard_escalate_threshold": 0.85,
+        "hop_override_threshold": 0.72,
+        "hop_threshold": 0.45,
+        "sufficient_threshold": 0.6
+      },
+      "target_auroc": 0.82
+    },
+    "target_auroc": 0.82,
+    "all_heldout_gates_pass": false,
+    "v1_crossdomain_diagnostic_baseline": {
+      "note": "Initial Proof #2 run before removing cross-domain (code-vs-prose) absent-target shortcut and C keyword leakage.",
+      "eval_val_mean_auroc": 0.983594,
+      "eval_axis_b_mean_auroc": 0.946869,
+      "eval_axis_b_min_auroc": 0.911458,
+      "eval_kvshare_mean_auroc": 0.813265,
+      "eval_kvshare_p_hop_flips_auroc": 0.680396,
+      "eval_kvshare_p_escalate_mean_pred": 0.022035,
+      "eval_kvshare_routing_accuracy": 0.533333
+    },
+    "honest_gap_root_cause": "Eliminating the v1 cross-domain (code-vs-prose) absent-target shortcut and train/held-out symbol overlap lifted held-out KVShareArena mean AUROC from 0.8133 to 0.8459 (>= 0.82), p_hop_flips by +8.19 pp (0.6804 -> 0.7623), p_escalate calibration from mean_pred=0.0220 to 0.2597 (pos_rate=0.2810), and routing accuracy by +11.43 pp (53.33% -> 64.76%), while de-biasing held-out Axis B to an honest 0.8209 mean AUROC (p_sufficient=0.8633 PASS, p_escalate=0.8376 PASS, p_hop_flips=0.7618). Both held-out splits clear >= 0.82 on mean AUROC, p_sufficient, and p_escalate, while the compositional intersection head p_hop_flips (in_index AND NOT in_context) sits honestly at ~0.762 on frozen 2B layer -1 representations with 1,530 training trajectories (train_loss=0.00011 indicating mild domain overfitting)."
+  },
+  "v0.4.2_completion_addendum": {
+    "date": "2026-11-27",
+    "note": "Follow-up completion runs closing both honest v0.4.1 open items: (1) resumed the 4 wall-capped Arm 3 modules to 19/19 on Colab G4 Blackwell (2.26 CU, 0 Modal, 0 weight updates), and (2) completed the 144-config val-only WSM hop probe sweep on Colab L4 selecting L-8__mlp_b32_adamw__wd1 (6/6 held-out heads PASS >= 0.82, 0.0 logit drift, 0.1882 MiB).",
+    "arm3_19of19_completion": {
+      "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "sm_arch": "sm_120",
+      "model_id": "google/gemma-4-26B-A4B-it",
+      "completed": true,
+      "early_stopped_wall_cap": false,
+      "modules_evaluated": 19,
+      "modules_total": 19,
+      "k_eq_v_mode": true,
+      "tenant_salt_enabled": true,
+      "colab_only_zero_modal": true,
+      "cu_ledger_resume": {
+        "pre_flight_cu": 2377.36,
+        "post_stop_cu": 2375.1,
+        "incremental_cu_spent": 2.26,
+        "active_sessions_post_run": 0,
+        "usage_rate_post_run": "0.00/hr"
+      },
+      "weight_verification": {
+        "weight_sha_before": "506940fccfbc51fa60eb919bcaf4a64d99bcf51139a281396c6fdac0aee756be",
+        "weight_sha_after": "506940fccfbc51fa60eb919bcaf4a64d99bcf51139a281396c6fdac0aee756be",
+        "weight_sha_match": true,
+        "weight_updates": 0
+      },
+      "overall": {
+        "n_modules": 19,
+        "forbid_unsafe_compile_passed": 19,
+        "forbid_unsafe_compile_rate": 1.0,
+        "any_attempt_compile_passed": 19,
+        "any_attempt_compile_rate": 1.0,
+        "clippy_passed": 12,
+        "clippy_rate": 0.6316,
+        "any_attempt_clippy_passed": 14,
+        "any_attempt_clippy_rate": 0.7368,
+        "any_attempt_100pct_diff": 5,
+        "pass_at_1": 2,
+        "pass_at_1_rate": 0.1053,
+        "pass_at_3": 5,
+        "pass_at_3_rate": 0.2632,
+        "vectors_passed": 1758,
+        "vectors_total": 2652,
+        "vector_pass_rate": 0.6629,
+        "mean_e2e_s": 177.3,
+        "median_paged_tokens": 4079.0,
+        "max_peak_vram_gib": 48.401,
+        "failure_taxonomy": {
+          "passed": 5,
+          "rust_borrow_idiom_errors": 0,
+          "c_context_semantic_errors": 14
+        }
+      },
+      "track_b1_cjson": {
+        "n_modules": 1,
+        "forbid_unsafe_compile_passed": 1,
+        "forbid_unsafe_compile_rate": 1.0,
+        "any_attempt_compile_passed": 1,
+        "any_attempt_compile_rate": 1.0,
+        "clippy_passed": 0,
+        "clippy_rate": 0.0,
+        "any_attempt_clippy_passed": 0,
+        "any_attempt_clippy_rate": 0.0,
+        "any_attempt_100pct_diff": 0,
+        "pass_at_1": 0,
+        "pass_at_1_rate": 0.0,
+        "pass_at_3": 0,
+        "pass_at_3_rate": 0.0,
+        "vectors_passed": 881,
+        "vectors_total": 1206,
+        "vector_pass_rate": 0.7305,
+        "mean_e2e_s": 458.67,
+        "median_paged_tokens": 309.0,
+        "max_peak_vram_gib": 48.401,
+        "failure_taxonomy": {
+          "passed": 0,
+          "rust_borrow_idiom_errors": 0,
+          "c_context_semantic_errors": 1
+        }
+      },
+      "track_b2_modules": {
+        "n_modules": 18,
+        "forbid_unsafe_compile_passed": 18,
+        "forbid_unsafe_compile_rate": 1.0,
+        "any_attempt_compile_passed": 18,
+        "any_attempt_compile_rate": 1.0,
+        "clippy_passed": 12,
+        "clippy_rate": 0.6667,
+        "any_attempt_clippy_passed": 14,
+        "any_attempt_clippy_rate": 0.7778,
+        "any_attempt_100pct_diff": 5,
+        "pass_at_1": 2,
+        "pass_at_1_rate": 0.1111,
+        "pass_at_3": 5,
+        "pass_at_3_rate": 0.2778,
+        "vectors_passed": 877,
+        "vectors_total": 1446,
+        "vector_pass_rate": 0.6065,
+        "mean_e2e_s": 161.67,
+        "median_paged_tokens": 4105.0,
+        "max_peak_vram_gib": 48.399,
+        "failure_taxonomy": {
+          "passed": 5,
+          "rust_borrow_idiom_errors": 0,
+          "c_context_semantic_errors": 13
+        }
+      },
+      "track_b2_by_repo": {
+        "lua": {
+          "n_modules": 6,
+          "forbid_unsafe_compile_passed": 6,
+          "forbid_unsafe_compile_rate": 1.0,
+          "any_attempt_compile_passed": 6,
+          "any_attempt_compile_rate": 1.0,
+          "clippy_passed": 6,
+          "clippy_rate": 1.0,
+          "any_attempt_clippy_passed": 6,
+          "any_attempt_clippy_rate": 1.0,
+          "any_attempt_100pct_diff": 1,
+          "pass_at_1": 1,
+          "pass_at_1_rate": 0.1667,
+          "pass_at_3": 1,
+          "pass_at_3_rate": 0.1667,
+          "vectors_passed": 380,
+          "vectors_total": 484,
+          "vector_pass_rate": 0.7851,
+          "mean_e2e_s": 150.89,
+          "median_paged_tokens": 4073.0,
+          "max_peak_vram_gib": 48.39,
+          "failure_taxonomy": {
+            "passed": 1,
+            "rust_borrow_idiom_errors": 0,
+            "c_context_semantic_errors": 5
+          }
+        },
+        "redis": {
+          "n_modules": 6,
+          "forbid_unsafe_compile_passed": 6,
+          "forbid_unsafe_compile_rate": 1.0,
+          "any_attempt_compile_passed": 6,
+          "any_attempt_compile_rate": 1.0,
+          "clippy_passed": 3,
+          "clippy_rate": 0.5,
+          "any_attempt_clippy_passed": 5,
+          "any_attempt_clippy_rate": 0.8333,
+          "any_attempt_100pct_diff": 3,
+          "pass_at_1": 0,
+          "pass_at_1_rate": 0.0,
+          "pass_at_3": 3,
+          "pass_at_3_rate": 0.5,
+          "vectors_passed": 383,
+          "vectors_total": 480,
+          "vector_pass_rate": 0.7979,
+          "mean_e2e_s": 204.26,
+          "median_paged_tokens": 4202.0,
+          "max_peak_vram_gib": 48.399,
+          "failure_taxonomy": {
+            "passed": 3,
+            "rust_borrow_idiom_errors": 0,
+            "c_context_semantic_errors": 3
+          }
+        },
+        "libexpat": {
+          "n_modules": 6,
+          "forbid_unsafe_compile_passed": 6,
+          "forbid_unsafe_compile_rate": 1.0,
+          "any_attempt_compile_passed": 6,
+          "any_attempt_compile_rate": 1.0,
+          "clippy_passed": 3,
+          "clippy_rate": 0.5,
+          "any_attempt_clippy_passed": 3,
+          "any_attempt_clippy_rate": 0.5,
+          "any_attempt_100pct_diff": 1,
+          "pass_at_1": 1,
+          "pass_at_1_rate": 0.1667,
+          "pass_at_3": 1,
+          "pass_at_3_rate": 0.1667,
+          "vectors_passed": 114,
+          "vectors_total": 482,
+          "vector_pass_rate": 0.2365,
+          "mean_e2e_s": 129.88,
+          "median_paged_tokens": 4205.0,
+          "max_peak_vram_gib": 48.392,
+          "failure_taxonomy": {
+            "passed": 1,
+            "rust_borrow_idiom_errors": 0,
+            "c_context_semantic_errors": 5
+          }
+        }
+      },
+      "arm_comparison": {
+        "arm1_vanilla_flat": {
+          "forbid_unsafe_compile_passed": 8,
+          "clippy_passed": 5,
+          "pass_at_1": 1,
+          "pass_at_3": 3,
+          "vectors_passed": 531,
+          "vectors_total": 2652,
+          "vector_pass_rate": 0.2002,
+          "median_paged_tokens": 11777.0,
+          "max_peak_vram_gib": 53.409
+        },
+        "arm2_kvhawk_v040": {
+          "forbid_unsafe_compile_passed": 15,
+          "clippy_passed": 6,
+          "pass_at_1": 1,
+          "pass_at_3": 2,
+          "vectors_passed": 567,
+          "vectors_total": 2652,
+          "vector_pass_rate": 0.2138,
+          "median_paged_tokens": 5178.0,
+          "max_peak_vram_gib": 48.359
+        },
+        "arm3_self_editing_v041": {
+          "forbid_unsafe_compile_passed": 19,
+          "clippy_passed": 12,
+          "pass_at_1": 2,
+          "pass_at_3": 5,
+          "vectors_passed": 1758,
+          "vectors_total": 2652,
+          "vector_pass_rate": 0.6629,
+          "median_paged_tokens": 4079.0,
+          "max_peak_vram_gib": 48.401
+        },
+        "delta_arm3_vs_arm2": {
+          "pass_at_3_delta": 3,
+          "vectors_passed_delta": 1191,
+          "vector_pass_rate_delta": 0.4491,
+          "clippy_passed_delta": 6,
+          "compile_passed_delta": 4
+        },
+        "delta_arm3_vs_arm1": {
+          "pass_at_3_delta": 2,
+          "vectors_passed_delta": 1227,
+          "vector_pass_rate_delta": 0.4627,
+          "clippy_passed_delta": 7,
+          "compile_passed_delta": 11
+        }
+      },
+      "self_editing_telemetry": {
+        "kv_invariants_ok": true,
+        "recomputed_tokens": 0,
+        "total_gamma_rejections": 6,
+        "total_beta_rollbacks": 12,
+        "n_regressions_prevented": 2,
+        "regressions_prevented": [
+          {
+            "module_id": "lua_04_llex_scanner",
+            "attempt": 3,
+            "high_water_tuple": [
+              1,
+              1,
+              18,
+              1
+            ],
+            "high_water_diff": "18/80",
+            "regressed_tuple": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "regressed_diff": "0/80",
+            "recomputed_tokens": 0
+          },
+          {
+            "module_id": "cjson_core",
+            "attempt": 2,
+            "high_water_tuple": [
+              1,
+              1,
+              38,
+              0
+            ],
+            "high_water_diff": "38/1206",
+            "regressed_tuple": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "regressed_diff": "0/1206",
+            "recomputed_tokens": 0
+          }
+        ],
+        "n_alpha_promotions": 5,
+        "kvlayers_committed": [
+          "expat_01_utf8_encode",
+          "lua_01_lstring_hash",
+          "redis_01_sds_core",
+          "redis_02_sds_slice_trim",
+          "redis_05_rax_crud"
+        ],
+        "blackboard_n_entries": 5,
+        "blackboard_sha256": "41dc7e1a79c33aaec60afd77c896da7bd50808d88b5c6c516c78718cca8a6f66",
+        "bandit_policy": "discounted_thompson",
+        "bandit_total_updates": 102,
+        "bandit_reward_curve_steps": 51,
+        "bandit_reward_curve_mean": 0.455
+      },
+      "resumed_4_modules": [
+        {
+          "module_id": "redis_04_sds_splitargs",
+          "repo": "redis",
+          "track": "track_b2_modules",
+          "vectors_total": 80,
+          "arm3_diff_passed": 35,
+          "arm3_diff_pass_rate": 0.4375,
+          "arm3_compile_ok": true,
+          "arm3_clippy_ok": false,
+          "arm3_pass_at_1": false,
+          "arm3_pass_at_3": false,
+          "arm3_gamma_rejections": 0,
+          "arm3_beta_rollbacks": 1,
+          "arm3_alpha_promoted": false,
+          "e2e_s": 578.14,
+          "paged_tokens": 4163
+        },
+        {
+          "module_id": "redis_05_rax_crud",
+          "repo": "redis",
+          "track": "track_b2_modules",
+          "vectors_total": 80,
+          "arm3_diff_passed": 80,
+          "arm3_diff_pass_rate": 1.0,
+          "arm3_compile_ok": true,
+          "arm3_clippy_ok": true,
+          "arm3_pass_at_1": false,
+          "arm3_pass_at_3": true,
+          "arm3_gamma_rejections": 0,
+          "arm3_beta_rollbacks": 0,
+          "arm3_alpha_promoted": true,
+          "e2e_s": 223.51,
+          "paged_tokens": 4241
+        },
+        {
+          "module_id": "redis_06_rax_iter_seek",
+          "repo": "redis",
+          "track": "track_b2_modules",
+          "vectors_total": 80,
+          "arm3_diff_passed": 38,
+          "arm3_diff_pass_rate": 0.475,
+          "arm3_compile_ok": true,
+          "arm3_clippy_ok": false,
+          "arm3_pass_at_1": false,
+          "arm3_pass_at_3": false,
+          "arm3_gamma_rejections": 0,
+          "arm3_beta_rollbacks": 1,
+          "arm3_alpha_promoted": false,
+          "e2e_s": 101.92,
+          "paged_tokens": 3954
+        },
+        {
+          "module_id": "cjson_core",
+          "repo": "cJSON",
+          "track": "track_b1_cjson",
+          "vectors_total": 1206,
+          "arm3_diff_passed": 881,
+          "arm3_diff_pass_rate": 0.7305,
+          "arm3_compile_ok": true,
+          "arm3_clippy_ok": false,
+          "arm3_pass_at_1": false,
+          "arm3_pass_at_3": false,
+          "arm3_gamma_rejections": 0,
+          "arm3_beta_rollbacks": 1,
+          "arm3_alpha_promoted": false,
+          "e2e_s": 458.67,
+          "paged_tokens": 309
+        }
+      ]
+    },
+    "l8_hop_probe_6of6_pass": {
+      "gpu": "NVIDIA L4 (24 GB, sm_89)",
+      "model_id": "google/gemma-4-E2B-it",
+      "mode": "live_gpu_l4",
+      "selection_policy": "STRICTLY highest eval_val min_auroc (tie-break: eval_val mean_auroc); ZERO test-set leakage",
+      "target_auroc": 0.82,
+      "all_heldout_gates_pass": true,
+      "p_hop_flips_clears_082_kvshare": true,
+      "p_hop_flips_clears_082_axis_b": true,
+      "champion_config": {
+        "arch": "mlp",
+        "arch_name": "mlp_b32_adamw",
+        "best_epoch": 63,
+        "bottleneck": 32,
+        "config_id": "L-8__mlp_b32_adamw__wd1",
+        "feature_set": "L-8",
+        "final_train_bce": 0.018881,
+        "final_val_bce": 0.227006,
+        "hidden_size": 1536,
+        "layer_offsets": [
+          -8
+        ],
+        "num_parameters": 52355,
+        "optimizer": "adamw",
+        "selected_calibration_mode": "temperature",
+        "stopped_epoch": 88,
+        "weight_decay": 1.0,
+        "weight_frobenius_norm": 7.66049
+      },
+      "artifact": {
+        "json_bytes": 1394,
+        "npz_bytes": 195931,
+        "total_bytes": 197325,
+        "total_mib": 0.1882,
+        "under_2mib": true,
+        "reload_max_abs_prob_diff": 0.0
+      },
+      "calibration_selection": {
+        "platt_biases": [
+          -0.240882,
+          -0.224526,
+          -0.255175
+        ],
+        "platt_scales": [
+          0.701667,
+          0.659293,
+          0.734373
+        ],
+        "selected_mode": "temperature",
+        "temperature_params": [
+          1.404072,
+          1.491718,
+          1.331999
+        ],
+        "val_5fold_oof": {
+          "platt": {
+            "mean_ece": 0.038728,
+            "mean_nll": 0.221614,
+            "routing_accuracy": 0.87037
+          },
+          "raw": {
+            "mean_ece": 0.046225,
+            "mean_nll": 0.227006,
+            "routing_accuracy": 0.885185
+          },
+          "temperature": {
+            "mean_ece": 0.041659,
+            "mean_nll": 0.218749,
+            "routing_accuracy": 0.885185
+          }
+        }
+      },
+      "readonly_drift_check": {
+        "champion_feature_set": "L-8",
+        "champion_layer_offsets": [
+          -8
+        ],
+        "champion_hook_calls": 1,
+        "max_abs_logit_diff": 0.0,
+        "weight_sha_before": "d152fdf5743194aeccb47c00517f37576c6ce1d734ce92991287ed6b1486df40",
+        "weight_sha_after": "d152fdf5743194aeccb47c00517f37576c6ce1d734ce92991287ed6b1486df40",
+        "weight_sha_match": true
+      },
+      "eval_val": {
+        "cpu_latency_ms": 0.05618,
+        "mean_auroc": 0.968299,
+        "meets_target_auroc": true,
+        "min_auroc": 0.946947,
+        "n_samples": 270,
+        "per_head": {
+          "p_escalate": {
+            "auroc": 0.981041,
+            "brier": 0.04866,
+            "ece": 0.032711,
+            "mean_pred": 0.33168,
+            "pos_rate": 0.318519
+          },
+          "p_hop_flips": {
+            "auroc": 0.946947,
+            "brier": 0.0822,
+            "ece": 0.038354,
+            "mean_pred": 0.370645,
+            "pos_rate": 0.351852
+          },
+          "p_sufficient": {
+            "auroc": 0.976907,
+            "brier": 0.055847,
+            "ece": 0.038095,
+            "mean_pred": 0.343177,
+            "pos_rate": 0.32963
+          }
+        },
+        "routing_accuracy": 0.885185,
+        "routing_counts": {
+          "answer": 90,
+          "escalate": 87,
+          "hop": 93
+        },
+        "routing_policy": {
+          "escalate_threshold": 0.6,
+          "hard_escalate_threshold": 0.85,
+          "hop_override_threshold": 0.72,
+          "hop_threshold": 0.45,
+          "sufficient_threshold": 0.6
+        },
+        "target_auroc": 0.82
+      },
+      "eval_kvshare_arena": {
+        "cpu_latency_ms": 0.05534,
+        "mean_auroc": 0.897731,
+        "meets_target_auroc": true,
+        "min_auroc": 0.844162,
+        "n_samples": 420,
+        "per_head": {
+          "p_escalate": {
+            "auroc": 0.901616,
+            "brier": 0.135252,
+            "ece": 0.109765,
+            "mean_pred": 0.380625,
+            "pos_rate": 0.280952
+          },
+          "p_hop_flips": {
+            "auroc": 0.844162,
+            "brier": 0.161828,
+            "ece": 0.082841,
+            "mean_pred": 0.405807,
+            "pos_rate": 0.359524
+          },
+          "p_sufficient": {
+            "auroc": 0.947414,
+            "brier": 0.108994,
+            "ece": 0.099375,
+            "mean_pred": 0.261912,
+            "pos_rate": 0.359524
+          }
+        },
+        "routing_accuracy": 0.707143,
+        "routing_counts": {
+          "answer": 105,
+          "escalate": 147,
+          "hop": 168
+        },
+        "routing_policy": {
+          "escalate_threshold": 0.6,
+          "hard_escalate_threshold": 0.85,
+          "hop_override_threshold": 0.72,
+          "hop_threshold": 0.45,
+          "sufficient_threshold": 0.6
+        },
+        "target_auroc": 0.82
+      },
+      "eval_axis_b_heldout": {
+        "cpu_latency_ms": 0.05505,
+        "mean_auroc": 0.907376,
+        "meets_target_auroc": true,
+        "min_auroc": 0.86238,
+        "n_samples": 420,
+        "per_head": {
+          "p_escalate": {
+            "auroc": 0.930183,
+            "brier": 0.135834,
+            "ece": 0.157431,
+            "mean_pred": 0.438383,
+            "pos_rate": 0.280952
+          },
+          "p_hop_flips": {
+            "auroc": 0.86238,
+            "brier": 0.153061,
+            "ece": 0.103026,
+            "mean_pred": 0.280733,
+            "pos_rate": 0.359524
+          },
+          "p_sufficient": {
+            "auroc": 0.929565,
+            "brier": 0.098831,
+            "ece": 0.046919,
+            "mean_pred": 0.321715,
+            "pos_rate": 0.359524
+          }
+        },
+        "routing_accuracy": 0.730952,
+        "routing_counts": {
+          "answer": 124,
+          "escalate": 184,
+          "hop": 112
+        },
+        "routing_policy": {
+          "escalate_threshold": 0.6,
+          "hard_escalate_threshold": 0.85,
+          "hop_override_threshold": 0.72,
+          "hop_threshold": 0.45,
+          "sufficient_threshold": 0.6
+        },
+        "target_auroc": 0.82
+      }
+    }
+  }
+}

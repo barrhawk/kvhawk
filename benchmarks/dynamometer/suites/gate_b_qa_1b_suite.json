@@ -1,0 +1,71 @@
+{
+  "schema": "kvhawk.dynamometer.gate_b_qa_1b.v1",
+  "corpus": "1.02B unique code tokens -> top-64 blocks (~31K tokens) -> exact constant decode",
+  "n_queries": 8,
+  "qa_1b_needles": [
+    {
+      "id": "QA_ai-infra_0",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/common.cuh",
+      "sym": "GGML_CUDA_CC_BLACKWELL",
+      "val": "1200",
+      "query": "In `llama.cpp/ggml/src/ggml-cuda/common.cuh`, what exact literal value is defined for `GGML_CUDA_CC_BLACKWELL`?"
+    },
+    {
+      "id": "QA_ai-infra_1",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/im2col.cu",
+      "sym": "MAX_GRIDDIM_Y",
+      "val": "65535",
+      "query": "In `llama.cpp/ggml/src/ggml-cuda/im2col.cu`, what exact literal value is defined for `MAX_GRIDDIM_Y`?"
+    },
+    {
+      "id": "QA_databases-core_0",
+      "target_shard": "databases-core",
+      "target_rel_path": "postgres/src/backend/storage/ipc/dsm_impl.c",
+      "sym": "ZBUFFER_SIZE",
+      "val": "8192",
+      "query": "In `postgres/src/backend/storage/ipc/dsm_impl.c`, what exact literal value is defined for `ZBUFFER_SIZE`?"
+    },
+    {
+      "id": "QA_databases-core_1",
+      "target_shard": "databases-core",
+      "target_rel_path": "postgres/src/backend/utils/adt/varlena.c",
+      "sym": "TEXT_FORMAT_FLAG_MINUS",
+      "val": "0x0001",
+      "query": "In `postgres/src/backend/utils/adt/varlena.c`, what exact literal value is defined for `TEXT_FORMAT_FLAG_MINUS`?"
+    },
+    {
+      "id": "QA_linux-core_0",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/partitions/ldm.h",
+      "sym": "MAGIC_VMDB",
+      "val": "0x564D4442",
+      "query": "In `block/partitions/ldm.h`, what exact literal value is defined for `MAGIC_VMDB`?"
+    },
+    {
+      "id": "QA_linux-core_1",
+      "target_shard": "linux-core",
+      "target_rel_path": "fs/afs/afs.h",
+      "sym": "AFS_MAXCELLNAME",
+      "val": "256",
+      "query": "In `fs/afs/afs.h`, what exact literal value is defined for `AFS_MAXCELLNAME`?"
+    },
+    {
+      "id": "QA_polyglot-stdlib_0",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Include/internal/pycore_opcode_utils.h",
+      "sym": "MAKE_FUNCTION_DEFAULTS",
+      "val": "0x01",
+      "query": "In `cpython/Include/internal/pycore_opcode_utils.h`, what exact literal value is defined for `MAKE_FUNCTION_DEFAULTS`?"
+    },
+    {
+      "id": "QA_polyglot-stdlib_1",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Lib/idlelib/parenmatch.py",
+      "sym": "CHECK_DELAY",
+      "val": "100",
+      "query": "In `cpython/Lib/idlelib/parenmatch.py`, what exact literal value is defined for `CHECK_DELAY`?"
+    }
+  ]
+}

@@ -1,0 +1,317 @@
+{
+  "phase": "serve",
+  "env": {
+    "gpu": "NVIDIA L4",
+    "vram_total_gib": 22.03,
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "transformers": "5.22.1",
+    "triton": "3.8.0"
+  },
+  "model_load_s": 154.93,
+  "verify_ms": 173.8,
+  "mount_ms": 73.3,
+  "header_sink_ms": 3868.6,
+  "triton_warmup_ms": 2146.9,
+  "warmup_detail": {
+    "k_eq_v_mode": true,
+    "k_codec_mode": "pure3b_lloyd_max",
+    "keep_hdr_bf16": true,
+    "total_warmup_ms": 2134.59
+  },
+  "paged_tokens": 29743,
+  "live_tail_tokens": 523,
+  "header_tokens": 45,
+  "context_tokens_total": 30311,
+  "cache_allocated_mib_3bit": 282.7,
+  "questions": [
+    {
+      "id": 0,
+      "kind": "def",
+      "question": "In which file is `KVImageStore` defined? Name the file.",
+      "answer_3bit": "The file `KVImageStore` is defined in `_NOT_FOUND_IN_EXCERPTS`. (Note: The provided code snippet shows its usage in `_NOT_FOUND_IN_EXCERPTS`, but the definition",
+      "pass_3bit": false,
+      "page_in_ms": 22.27,
+      "h2d_ms": 4.84,
+      "fused_rope_repack_ms": 17.43,
+      "live_prefill_tokens": 563,
+      "live_prefill_ms": 683.0,
+      "first_tok_ms": 38.12,
+      "ttft_3bit_ms": 743.4,
+      "decode_tok_s_3bit": 7.73,
+      "gen_tokens_3bit": 48,
+      "peak_vram_3bit_gib": 14.694,
+      "kv_cache_active_mib_3bit": 241.99,
+      "first_token_3bit": 818,
+      "truth": [
+        "images.py:262"
+      ],
+      "answer_bf16": "`KVImageStore` is defined in the `images.py` file.",
+      "pass_bf16": true,
+      "ttft_bf16_ms": 17745.5,
+      "full_prefill_tokens": 30351,
+      "bf16_chunk": 1024,
+      "decode_tok_s_bf16": 9.1,
+      "peak_vram_bf16_gib": 15.937,
+      "same_full_answer": false,
+      "parity": {
+        "first_token_match": false,
+        "top5_overlap": 3,
+        "logit_cosine": 0.89746,
+        "max_abs_logit_diff": 16.3799,
+        "kl_bf16_to_3bit": 1.7548
+      }
+    },
+    {
+      "id": 1,
+      "kind": "def",
+      "question": "In which file is `BlockJackMACGuard` defined? Name the file.",
+      "answer_3bit": "The file `BlockJackMACGuard` is not defined in the provided text; it is only mentioned in the source code.",
+      "pass_3bit": false,
+      "page_in_ms": 23.52,
+      "h2d_ms": 6.13,
+      "fused_rope_repack_ms": 17.39,
+      "live_prefill_tokens": 564,
+      "live_prefill_ms": 677.0,
+      "first_tok_ms": 4.76,
+      "ttft_3bit_ms": 705.3,
+      "decode_tok_s_3bit": 7.85,
+      "gen_tokens_3bit": 26,
+      "peak_vram_3bit_gib": 14.697,
+      "kv_cache_active_mib_3bit": 237.48,
+      "first_token_3bit": 818,
+      "truth": [
+        "kv_block_guard.py:236"
+      ],
+      "answer_bf16": "`BlockJackMACGuard` is defined in the `kv_block_guard.py` file.",
+      "pass_bf16": true,
+      "ttft_bf16_ms": 17609.6,
+      "full_prefill_tokens": 30352,
+      "bf16_chunk": 1024,
+      "decode_tok_s_bf16": 9.17,
+      "peak_vram_bf16_gib": 15.937,
+      "same_full_answer": false,
+      "parity": {
+        "first_token_match": false,
+        "top5_overlap": 3,
+        "logit_cosine": 0.92263,
+        "max_abs_logit_diff": 15.2171,
+        "kl_bf16_to_3bit": 0.85515
+      }
+    },
+    {
+      "id": 2,
+      "kind": "def",
+      "question": "In which file is `SymbolGraphIndex` defined? Name the file.",
+      "answer_3bit": "The file `SymbolGraphIndex` is defined in `ops.py`.",
+      "pass_3bit": false,
+      "page_in_ms": 23.49,
+      "h2d_ms": 6.13,
+      "fused_rope_repack_ms": 17.36,
+      "live_prefill_tokens": 563,
+      "live_prefill_ms": 678.0,
+      "first_tok_ms": 4.77,
+      "ttft_3bit_ms": 706.3,
+      "decode_tok_s_3bit": 7.83,
+      "gen_tokens_3bit": 16,
+      "peak_vram_3bit_gib": 14.694,
+      "kv_cache_active_mib_3bit": 235.12,
+      "first_token_3bit": 818,
+      "truth": [
+        "symbol_graph.py:537"
+      ],
+      "answer_bf16": "`SymbolGraphIndex` is defined in the `symbol_graph.py` file.",
+      "pass_bf16": true,
+      "ttft_bf16_ms": 17394.0,
+      "full_prefill_tokens": 30351,
+      "bf16_chunk": 1024,
+      "decode_tok_s_bf16": 9.02,
+      "peak_vram_bf16_gib": 15.937,
+      "same_full_answer": false,
+      "parity": {
+        "first_token_match": false,
+        "top5_overlap": 4,
+        "logit_cosine": 0.89611,
+        "max_abs_logit_diff": 15.214,
+        "kl_bf16_to_3bit": 0.62443
+      }
+    },
+    {
+      "id": 3,
+      "kind": "callers",
+      "question": "Name one function in the excerpts that calls `verify_image`, and its file.",
+      "answer_3bit": "The function `_parse_mcp_config_entry` (implied by the context of the provided code block) calls `verify_image`, but based on the provided text, the function `_parse_mcp_config",
+      "pass_3bit": false,
+      "page_in_ms": 23.49,
+      "h2d_ms": 6.11,
+      "fused_rope_repack_ms": 17.38,
+      "live_prefill_tokens": 565,
+      "live_prefill_ms": 687.0,
+      "first_tok_ms": 4.78,
+      "ttft_3bit_ms": 715.3,
+      "decode_tok_s_3bit": 7.82,
+      "gen_tokens_3bit": 48,
+      "peak_vram_3bit_gib": 14.698,
+      "kv_cache_active_mib_3bit": 242.42,
+      "first_token_3bit": 818,
+      "truth": [
+        "cli.py:411 main",
+        "images.py:637 export_image",
+        "images.py:728 import_image",
+        "images.py:856 push_image",
+        "images.py:1033 pull_image",
+        "workspace.py:5007 mount_image"
+      ],
+      "answer_bf16": "The function `export_image` in `images.py` calls `verify_image`.",
+      "pass_bf16": true,
+      "ttft_bf16_ms": 17352.7,
+      "full_prefill_tokens": 30353,
+      "bf16_chunk": 1024,
+      "decode_tok_s_bf16": 8.9,
+      "peak_vram_bf16_gib": 15.937,
+      "same_full_answer": false,
+      "parity": {
+        "first_token_match": true,
+        "top5_overlap": 2,
+        "logit_cosine": 0.7648,
+        "max_abs_logit_diff": 18.6605,
+        "kl_bf16_to_3bit": 1.12718
+      }
+    }
+  ],
+  "ablations": {
+    "fullprefill_pure3b": {
+      "setup_ms": 32321.8,
+      "rows": [
+        {
+          "id": 0,
+          "answer": "`KVImageStore` is defined in the `images.py` file.",
+          "pass": true,
+          "ttft_ms": 190.7,
+          "first_token_match": true,
+          "logit_cosine": 0.99612
+        },
+        {
+          "id": 1,
+          "answer": "`BlockJackMACGuard` is defined in the `kv_block_guard.py` file.",
+          "pass": true,
+          "ttft_ms": 184.4,
+          "first_token_match": true,
+          "logit_cosine": 0.99291
+        },
+        {
+          "id": 2,
+          "answer": "`SymbolGraphIndex` is defined in the `symbol_graph.py` file.",
+          "pass": true,
+          "ttft_ms": 187.5,
+          "first_token_match": true,
+          "logit_cosine": 0.99362
+        },
+        {
+          "id": 3,
+          "answer": "The function `import_image` in `images.py` calls `verify_image`.",
+          "pass": true,
+          "ttft_ms": 185.4,
+          "first_token_match": true,
+          "logit_cosine": 0.9947
+        }
+      ],
+      "pass": 4,
+      "n": 4
+    },
+    "paged_pure3b": {
+      "setup_ms": 2627.1,
+      "rows": [
+        {
+          "id": 0,
+          "answer": "The file `KVImageStore` is defined in `_NOT_FOUND_FILE_NAME_IN_EXCERPTS`.\n\n(Note: While the provided text contains the class definition, the file name is not explicitly stated in the",
+          "pass": false,
+          "ttft_ms": 702.5,
+          "first_token_match": false,
+          "logit_cosine": 0.8949
+        },
+        {
+          "id": 1,
+          "answer": "The file `BlockJackMACGuard` is not defined in the provided text; it is mentioned in the source code of `_ALL_FILES_LIST_NOT_FOUND` (implied by the context of the snippet).\n\nWait",
+          "pass": false,
+          "ttft_ms": 695.0,
+          "first_token_match": false,
+          "logit_cosine": 0.92528
+        },
+        {
+          "id": 2,
+          "answer": "The file `SymbolGraphIndex` is defined in `ops.py`.",
+          "pass": false,
+          "ttft_ms": 701.9,
+          "first_token_match": false,
+          "logit_cosine": 0.91617
+        },
+        {
+          "id": 3,
+          "answer": "The function `_load_with_error_handling` (implied by the context of the `_load_dir_rules` block) calls `verify_image`, but based on the provided text, the function `_load",
+          "pass": false,
+          "ttft_ms": 704.5,
+          "first_token_match": true,
+          "logit_cosine": 0.76176
+        }
+      ],
+      "pass": 0,
+      "n": 4
+    },
+    "paged_bf16live_2bqjl": {
+      "setup_ms": 16129.4,
+      "rows": [
+        {
+          "id": 0,
+          "answer": "The file `KVImageStore` is defined in `native_ingest.py`.",
+          "pass": false,
+          "ttft_ms": 879.2,
+          "first_token_match": false,
+          "logit_cosine": 0.9152
+        },
+        {
+          "id": 1,
+          "answer": "`BlockJackMACGuard` is defined in the file `ops.py`.",
+          "pass": false,
+          "ttft_ms": 871.3,
+          "first_token_match": true,
+          "logit_cosine": 0.94584
+        },
+        {
+          "id": 2,
+          "answer": "The file `SymbolGraphIndex` is defined in `_ALL_FILES_NOT_PROVIDED` (it is not explicitly defined in the provided snippets, but the snippet shows it is part of the `_ALL_FILES_NOT_",
+          "pass": false,
+          "ttft_ms": 877.2,
+          "first_token_match": false,
+          "logit_cosine": 0.9175
+        },
+        {
+          "id": 3,
+          "answer": "The function `_load_with_error_handling` (implied by the context of the provided code block) calls `verify_image` in `native_ingest.py`.",
+          "pass": false,
+          "ttft_ms": 879.3,
+          "first_token_match": true,
+          "logit_cosine": 0.83877
+        }
+      ],
+      "pass": 0,
+      "n": 4
+    }
+  },
+  "max_new_tokens": 48,
+  "bf16_chunk": 1024,
+  "bf16_error": null,
+  "pass_3bit": 0,
+  "pass_bf16": 4,
+  "n_questions": 4,
+  "first_token_match": 1,
+  "page_in_ms_p50": 23.49,
+  "ttft_3bit_ms_p50": 710.8,
+  "ttft_bf16_ms_p50": 17501.8,
+  "decode_tok_s_3bit_p50": 7.83,
+  "decode_tok_s_bf16_p50": 9.06,
+  "peak_vram_3bit_gib_max": 14.698,
+  "peak_vram_bf16_gib_max": 15.937,
+  "ttft_speedup": 24.62,
+  "peak_vram_ratio_bf16_over_3bit": 1.084
+}

@@ -1,0 +1,19 @@
+==========================================================================
+WARMED FULL-BLOCK IN-PLACE GIT-PATCH DEMO (24,033 unseen Linux blks, Router v4, local NVMe)
+==========================================================================
+File       : security/integrity/ima/ima.h
+Symbol     : IMA_VERITY_REQUIRED
+Sentinel   : HAWK_UNMEMORIZABLE_SENTINEL_K9X4M2
+Block Len  : base=511 tok -> patched=511 tok (in-place edit)
+--- a/security/integrity/ima/ima.h
++++ b/security/integrity/ima/ima.h
+-#define IMA_VERITY_REQUIRED 0x80000000   [base_blk=8107]
++#define IMA_VERITY_REQUIRED 0x9f4a7c21d83b   [patch_blk=24033]
+
+[1] PRE-PATCH QUERY  | search=4.25ms | top4=[8107, 7678, 8411, 17733] | cold_disk=0.76ms page_in=13.29ms gen=1027.53ms
+    -> pred='0x80000000' (expected='0x80000000' | em=True sub=True)
+[2] GIT-PATCH COMMIT | tombstone_ms=0.0032 | l0_l14_encode_ms=30.63 | append_ms=10.336 | cold_pread_ms=0.129 | total_patch_commit_ms=41.06
+[3] POST-PATCH QUERY | search=4.435ms | top4=[24033, 6773, 7678, 8046] | ASSERT tombstoned_old_bid_absent_from_top4=PASS (8107 not in [24033, 6773, 7678, 8046]) | patch_blk_hit=True
+    -> cold_pread_ms=0.129 (594804B delta) | full_top4_cold_disk=0.68ms page_in=12.93ms gen=1431.86ms
+    -> pred='0x9f4a7c21d83b' (expected='0x9f4a7c21d83b' | em=True sub=True stale_v1_leak=False)
+==========================================================================

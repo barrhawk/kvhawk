@@ -1,0 +1,18 @@
+==========================================================================
+LIVE 1-BLOCK GIT-PATCH TOMBSTONE DEMO (1,166,433 blks / 596,047,056 tok HOT)
+==========================================================================
+File       : drivers/net/ethernet/broadcom/tg3.h
+Symbol     : GRCMBOX_INTERRUPT_1
+Sentinel   : HAWK_UNMEMORIZABLE_SENTINEL_K9X4M2
+--- a/drivers/net/ethernet/broadcom/tg3.h
++++ b/drivers/net/ethernet/broadcom/tg3.h
+-#define GRCMBOX_INTERRUPT_1 0x00005808   [base_blk=709202]
++#define GRCMBOX_INTERRUPT_1 0x9f4a7c21d83b   [patch_blk=1166433]
+
+[1] PRE-PATCH QUERY  | search=16.908ms | top4=[709202, 121370, 620259, 130152] | disk=4.32ms page_in=15.5ms gen=1140.52ms
+    -> pred='0x00005808' (expected='0x00005808' | em=True sub=True)
+[2] GIT-PATCH COMMIT | tombstone_ms=0.002 | l0_l14_encode_ms=48.8 | append_ms=13.033 | pread_ms=0.141 | total_patch_commit_ms=61.94
+[3] POST-PATCH QUERY | search=16.201ms | top4=[1166433, 121370, 620259, 130152] | ASSERT tombstoned_old_bid_absent_from_top4=PASS (709202 not in [1166433, 121370, 620259, 130152]) | patch_blk_hit=True
+    -> pread_ms=0.141 (124548B delta) | full_top4_disk=3.94ms page_in=13.7ms gen=13982.4ms
+    -> pred='0x9f4a7c21d83b' (expected='0x9f4a7c21d83b' | em=True sub=True stale_v1_leak=False)
+==========================================================================

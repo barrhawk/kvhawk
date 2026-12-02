@@ -1,0 +1,269 @@
+% KVHawk Whitepaper Bibliography (paper/references.bib)
+% Strictly verified foundational references and 2026 arXiv citations from KVHawk research.
+
+@inproceedings{dao2022flashattention,
+  title     = {{FlashAttention}: Fast and Memory-Efficient Exact Attention with {IO}-Awareness},
+  author    = {Dao, Tri and Fu, Daniel Y. and Ermon, Stefano and Rudra, Atri and R{\'e}, Christopher},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2022},
+  eprint    = {2205.14135},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG}
+}
+
+@inproceedings{dao2024flashattention2,
+  title     = {{FlashAttention-2}: Faster Attention with Better Parallelism and Work Partitioning},
+  author    = {Dao, Tri},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2024},
+  eprint    = {2307.08691},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG}
+}
+
+@inproceedings{kwon2023vllm,
+  title     = {Efficient Memory Management for Large Language Model Serving with {PagedAttention}},
+  author    = {Kwon, Woosuk and Li, Zhuohan and Zhuang, Siyuan and Sheng, Ying and Zheng, Lianmin and Yu, Cody Hao and Gonzalez, Joseph E. and Zhang, Hao and Stoica, Ion},
+  booktitle = {Proceedings of the 29th Symposium on Operating Systems Principles (SOSP)},
+  year      = {2023},
+  eprint    = {2309.06180},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG}
+}
+
+@article{su2024roformer,
+  title     = {{RoFormer}: Enhanced Transformer with Rotary Position Embedding},
+  author    = {Su, Jianlin and Ahmed, Murtadha and Lu, Yu and Pan, Shengfeng and Bo, Wen and Liu, Yunfeng},
+  journal   = {Neurocomputing},
+  volume    = {568},
+  pages     = {127063},
+  year      = {2024},
+  eprint    = {2104.09864},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CL}
+}
+
+@inproceedings{xiao2024streamingllm,
+  title     = {Efficient Streaming Language Models with Attention Sinks},
+  author    = {Xiao, Guangxuan and Tian, Yuandong and Chen, Beidi and Han, Song and Lewis, Mike},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2024},
+  eprint    = {2309.17453},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CL}
+}
+
+@misc{bai2024longbenchv2,
+  title     = {{LongBench v2}: Towards Deeper Understanding and Reasoning on Realistic Long-Context Multitasks},
+  author    = {Bai, Yushi and Tu, Shangqing and Zhang, Jiajie and Peng, Hao and Wang, Xiaozhi and Lv, Xin and Zheng, Shulin and Xu, Jiazheng and Chen, Lei and Dong, Yuxiao and Tang, Jie and Li, Juanzi},
+  year      = {2024},
+  howpublished = {THUDM/LongBench-v2 Benchmark and Technical Report},
+  eprint    = {2412.15204},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CL},
+  url       = {https://huggingface.co/datasets/THUDM/LongBench-v2}
+}
+
+@misc{zandieh2025turboquant,
+  title     = {{TurboQuant}: Online Vector Quantization with Near-Optimal Distortion Rate},
+  author    = {Zandieh, Amir and Daliri, Majid and Hadian, Majid and Mirrokni, Vahab},
+  year      = {2025},
+  note      = {Randomized orthogonal rotation + Lloyd-Max and QJL KV quantization framework}
+}
+
+@misc{gemma4_2026,
+  title     = {{Gemma 4} Open Model Family (\texttt{gemma-4-E2B-it} and \texttt{gemma-4-26B-A4B-it})},
+  author    = {{Google DeepMind}},
+  year      = {2026},
+  howpublished = {Hugging Face Model Releases},
+  note      = {Hybrid sliding/global attention with partial RoPE (\texttt{rot\_dim=128}, \texttt{head\_dim=512}) and shared global \texttt{K==V} projections on 26B-A4B MoE}
+}
+
+@misc{rfc6962,
+  title     = {Certificate Transparency},
+  author    = {Laurie, Ben and Langley, Adam and Kasper, Emilia},
+  howpublished = {IETF RFC 6962},
+  year      = {2013}
+}
+
+% --- Verified 2026 Research Papers Anchoring KVHawk's Architecture ---
+
+@article{lowram2026,
+  title     = {{LowRAM}: Pure 3-Bit {Lloyd-Max} {KV} Quantization and Softmax Variance Analysis of 1-Bit {QJL}},
+  author    = {{LowRAM Authors}},
+  journal   = {arXiv preprint arXiv:2611.07025},
+  year      = {2026},
+  eprint    = {2611.07025},
+  archivePrefix = {arXiv}
+}
+
+@article{models_take_notes2026,
+  title     = {Models Take Notes at Prefill: Delimiter-Anchored Representations and Salient Override Errata},
+  author    = {{Models Take Notes Authors}},
+  journal   = {arXiv preprint arXiv:2606.17107},
+  year      = {2026},
+  eprint    = {2606.17107},
+  archivePrefix = {arXiv}
+}
+
+@article{gemma4_keqv2026,
+  title     = {Single-Row {K=V} Global Attention Geometry and Memory-Optimal Caching for {Gemma 4}},
+  author    = {{Gemma-4 K=V Analysis Authors}},
+  journal   = {arXiv preprint arXiv:2611.23035},
+  year      = {2026},
+  eprint    = {2611.23035},
+  archivePrefix = {arXiv}
+}
+
+@article{gmtp2026,
+  title     = {{G-MTP}: Generalized Multi-Token Prediction and Speculative Acceleration},
+  author    = {{G-MTP Authors}},
+  journal   = {arXiv preprint arXiv:2611.25813},
+  year      = {2026},
+  eprint    = {2611.25813},
+  archivePrefix = {arXiv}
+}
+
+@article{fast4bit_hopper2026,
+  title     = {Fast 4-Bit {Hopper} {KV} Cache Kernels with Attention-Sink Precision Protection},
+  author    = {{Fast 4-bit Hopper KV Authors}},
+  journal   = {arXiv preprint arXiv:2611.30027},
+  year      = {2026},
+  eprint    = {2611.30027},
+  archivePrefix = {arXiv}
+}
+
+@article{fca2026,
+  title     = {{FCA}: Factorized Context Attention for Parallel Multi-Span Reasoning},
+  author    = {{FCA Authors}},
+  journal   = {arXiv preprint arXiv:2611.32423},
+  year      = {2026},
+  eprint    = {2611.32423},
+  archivePrefix = {arXiv}
+}
+
+@article{pace2026,
+  title     = {{PACE}: Analyzing and Bounding Rotary Coordinate Drift in Long-Context Positional Encoding},
+  author    = {{PACE Authors}},
+  journal   = {arXiv preprint arXiv:2611.10240},
+  year      = {2026},
+  eprint    = {2611.10240},
+  archivePrefix = {arXiv}
+}
+
+@article{mid_depth_scorers2026,
+  title     = {Mid-Depth Representation Scorers for Read-Only Introspection in Frozen Transformers},
+  author    = {{Mid-Depth Scorers Authors}},
+  journal   = {arXiv preprint arXiv:2611.02230},
+  year      = {2026},
+  eprint    = {2611.02230},
+  archivePrefix = {arXiv}
+}
+
+@article{blockjack2026,
+  title     = {{BlockJack}: Block-Table Hijacking and Multi-Tenant {KV} Cache Attacks in Paged {LLM} Serving},
+  author    = {{BlockJack Authors}},
+  journal   = {arXiv preprint arXiv:2611.25945},
+  year      = {2026},
+  eprint    = {2611.25945},
+  archivePrefix = {arXiv}
+}
+
+@article{triplekv2026,
+  title     = {{TripleKV}: Three-Tier Hierarchical {KV} Cache Management for Long-Horizon Inference},
+  author    = {{TripleKV Authors}},
+  journal   = {arXiv preprint arXiv:2611.25112},
+  year      = {2026},
+  eprint    = {2611.25112},
+  archivePrefix = {arXiv}
+}
+
+@article{refinekv2026,
+  title     = {{RefineKV}: Progressive Precision Refinement for Compressed {KV} Caches},
+  author    = {{RefineKV Authors}},
+  journal   = {arXiv preprint arXiv:2611.28171},
+  year      = {2026},
+  eprint    = {2611.28171},
+  archivePrefix = {arXiv}
+}
+
+@article{self_wsp2026,
+  title     = {{Self-WSP}: Self-Supervised Working-Set Prediction for Dynamic Context Paging},
+  author    = {{Self-WSP Authors}},
+  journal   = {arXiv preprint arXiv:2611.28833},
+  year      = {2026},
+  eprint    = {2611.28833},
+  archivePrefix = {arXiv}
+}
+
+@article{nooa2026,
+  title     = {Letting Models Manage Their Own Context: Where We Stand},
+  author    = {{NVIDIA Research}},
+  journal   = {arXiv preprint arXiv:2611.34147},
+  year      = {2026},
+  eprint    = {2611.34147},
+  archivePrefix = {arXiv}
+}
+
+@article{galahadkv2026,
+  title     = {{galahad-kv}: Persistent {NVMe} {KV} Cache Offloading for {Gemma 4}},
+  author    = {{galahad-kv Authors}},
+  journal   = {arXiv preprint arXiv:2610.10845},
+  year      = {2026},
+  eprint    = {2610.10845},
+  archivePrefix = {arXiv}
+}
+
+@article{hijackkv2026,
+  title     = {{HijackKV}: Cross-Tenant {KV} Cache Poisoning and Prefix Hijacking in Shared Serving},
+  author    = {{HijackKV Authors}},
+  journal   = {arXiv preprint arXiv:2607.19957},
+  year      = {2026},
+  eprint    = {2607.19957},
+  archivePrefix = {arXiv}
+}
+
+@article{kvsharearena2026,
+  title     = {{KVShareArena}: Benchmarking Training-Free {KV} Cache Reuse Across Tasks},
+  author    = {{KVShareArena Authors}},
+  journal   = {arXiv preprint arXiv:2609.10266},
+  year      = {2026},
+  eprint    = {2609.10266},
+  archivePrefix = {arXiv}
+}
+
+@article{yakv2026,
+  title     = {{YAKV}: Analyzing Low-Rank Key {SVD} Failure Modes on Structured Extraction},
+  author    = {{YAKV Authors}},
+  journal   = {arXiv preprint arXiv:2604.08426},
+  year      = {2026},
+  eprint    = {2604.08426},
+  archivePrefix = {arXiv}
+}
+
+@article{anchorkv2026,
+  title     = {{AnchorKV}: Zero-Eviction Sub-Byte Residual {KV} Compression},
+  author    = {{AnchorKV Authors}},
+  journal   = {arXiv preprint arXiv:2608.02901},
+  year      = {2026},
+  eprint    = {2608.02901},
+  archivePrefix = {arXiv}
+}
+
+@article{cachelink2026,
+  title     = {{CacheLink}: Cross-Checkpoint Functional {KV} Cache Handoff},
+  author    = {{CacheLink Authors}},
+  journal   = {arXiv preprint arXiv:2610.15509},
+  year      = {2026},
+  eprint    = {2610.15509},
+  archivePrefix = {arXiv}
+}
+
+@article{cross_model_kv2026,
+  title     = {Cross-Model {KV} Cache Transfer and Sparse Selective Recomputation for Heterogeneous {LLM} Escalation},
+  author    = {{Cross-Model KV Authors}},
+  journal   = {arXiv preprint arXiv:2608.03893},
+  year      = {2026},
+  eprint    = {2608.03893},
+  archivePrefix = {arXiv}
+}

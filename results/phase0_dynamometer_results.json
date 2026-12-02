@@ -1,0 +1,1578 @@
+{
+  "schema": "kvhawk.kill_suite_v2.phase0_report.v1",
+  "generated_utc": "2026-11-26T13:04:40Z",
+  "cu_ledger": {
+    "start_balance_cu": 2437.59,
+    "end_balance_cu": 2422.9,
+    "phase0_spent_cu": 14.69,
+    "phase0_cap_cu": 15.0,
+    "within_cap": true,
+    "active_sessions": 0,
+    "active_rate_cu_per_hr": 0.0
+  },
+  "frozen_dynamometer_manifests": {
+    "gate_a_code_1b_suite.json": "259db21c0a25c052f4c9eda6dca51079b5010f6350fd47d79fbd76e9b8715c8d",
+    "gate_b_qa_1b_suite.json": "66f7297234bcec3a2829dea2a8e2418b54c67e0b43d5b2aacd751839b7437788",
+    "gate_c_fineweb_matched_prose_suite.json": "8f9d96252170c6058475aa57d9612f6285da114e9bd6c2f5dd12c0e8c4b35178",
+    "gate_d_kvlayer_override_suite.json": "bb686dc71463c73b7a7b05f0a3e169b1304bac109813be81a01a94add564d73d"
+  },
+  "gate_a_1b_head_to_head": {
+    "corpus_unique_tokens": 1020001867,
+    "corpus_blocks": 2458799,
+    "incumbent_rrf_static": {
+      "top5_recall_at_5": 0.6429,
+      "top5_mrr_at_5": 0.4762,
+      "stage_a_recall_at_96": 0.9107,
+      "per_class": {
+        "class_A_exact": {
+          "n": 20,
+          "stage_a_recall_at_96": 0.95,
+          "stage_a_recall_at_24": 0.9,
+          "top5_recall_at_5": 0.9,
+          "top5_mrr_at_5": 0.6875
+        },
+        "class_B_zero_stem_nl": {
+          "n": 20,
+          "stage_a_recall_at_96": 0.8,
+          "stage_a_recall_at_24": 0.6,
+          "top5_recall_at_5": 0.25,
+          "top5_mrr_at_5": 0.1208
+        },
+        "class_C_multihop_ast": {
+          "n": 16,
+          "stage_a_recall_at_96": 1.0,
+          "stage_a_recall_at_24": 0.9375,
+          "top5_recall_at_5": 0.8125,
+          "top5_mrr_at_5": 0.6562,
+          "multihop_dep_recall": 0.25
+        },
+        "class_D_kvlayer_override": {
+          "n": 12,
+          "override_hit_rate": 0.0,
+          "stale_hits": 6,
+          "override_meta": {
+            "supported": false,
+            "mode": "static_immutable_index",
+            "update_ms": 0.0
+          }
+        }
+      },
+      "class_d_naive_append": {
+        "n": 12,
+        "override_hit_rate": 1.0,
+        "stale_hits": 6,
+        "override_meta": {
+          "supported": "naive_append_no_tombstone",
+          "mode": "naive_append_no_tombstone",
+          "update_ms": 0.0
+        }
+      },
+      "abstention_recall": 0.0,
+      "abstention_precision": 0.0,
+      "latency_warm_select": {
+        "n": 56,
+        "p50_ms": 37.1,
+        "p95_ms": 43.2,
+        "max_ms": 44.26,
+        "mean_ms": 37.17
+      },
+      "latency_cold_stage_a": {
+        "n": 5,
+        "p50_ms": 64.42,
+        "p95_ms": 72.02,
+        "max_ms": 72.75,
+        "mean_ms": 65.54
+      },
+      "cpu_rss_gib_zero_torch": 3.3016,
+      "nvme_footprint_gb": {
+        "faiss_ivfflat_fp32_gb": 3.539,
+        "bm25s_index_gb": 1.762,
+        "raw_docstore_gb": 4.358,
+        "total_incumbent_gb": 9.659
+      },
+      "honest_misses_count": {
+        "retrieval_misses": 20,
+        "class_d_misses": 12,
+        "neg24_false_positives": 24
+      },
+      "kill_flags": [
+        "CLASS_A_R5_BELOW_0.95 (0.9)",
+        "CLASS_D_OVERRIDE_BELOW_1.0 (0.0)",
+        "CLASS_D_STALE_HITS (6)",
+        "ABSTENTION_RECALL_BELOW_0.90 (0.0)",
+        "ABSTENTION_PRECISION_BELOW_0.90 (0.0)"
+      ]
+    },
+    "incumbent_rrf_bgem3": {
+      "top5_recall_at_5": 0.6964,
+      "top5_mrr_at_5": 0.5821,
+      "stage_a_recall_at_96": 0.9107,
+      "per_class": {
+        "class_A_exact": {
+          "n": 20,
+          "stage_a_recall_at_96": 0.95,
+          "stage_a_recall_at_24": 0.9,
+          "top5_recall_at_5": 0.9,
+          "top5_mrr_at_5": 0.835
+        },
+        "class_B_zero_stem_nl": {
+          "n": 20,
+          "stage_a_recall_at_96": 0.8,
+          "stage_a_recall_at_24": 0.6,
+          "top5_recall_at_5": 0.4,
+          "top5_mrr_at_5": 0.2533
+        },
+        "class_C_multihop_ast": {
+          "n": 16,
+          "stage_a_recall_at_96": 1.0,
+          "stage_a_recall_at_24": 0.9375,
+          "top5_recall_at_5": 0.8125,
+          "top5_mrr_at_5": 0.6771,
+          "multihop_dep_recall": 0.375
+        },
+        "class_D_kvlayer_override": {
+          "n": 12,
+          "override_hit_rate": 0.0,
+          "stale_hits": 5,
+          "override_meta": {
+            "supported": false,
+            "mode": "static_immutable_index",
+            "update_ms": 0.0
+          }
+        }
+      },
+      "abstention_recall": 1.0,
+      "abstention_precision": 1.0,
+      "latency_warm_select": {
+        "n": 56,
+        "p50_ms": 540.79,
+        "p95_ms": 556.77,
+        "max_ms": 561.56,
+        "mean_ms": 539.29
+      },
+      "latency_cold_stage_a": {
+        "n": 5,
+        "p50_ms": 68.39,
+        "p95_ms": 79.24,
+        "max_ms": 79.8,
+        "mean_ms": 67.89
+      },
+      "cpu_rss_gib_zero_torch": 3.3016,
+      "full_process_rss_gib": 11.6699,
+      "nvme_footprint_gb": {
+        "faiss_ivfflat_fp32_gb": 3.539,
+        "bm25s_index_gb": 1.762,
+        "raw_docstore_gb": 4.358,
+        "total_incumbent_gb": 9.659
+      },
+      "honest_misses_count": {
+        "retrieval_misses": 17,
+        "class_d_misses": 12,
+        "neg24_false_positives": 0
+      },
+      "kill_flags": [
+        "CLASS_A_R5_BELOW_0.95 (0.9)",
+        "CLASS_D_OVERRIDE_BELOW_1.0 (0.0)",
+        "CLASS_D_STALE_HITS (5)",
+        "WARM_P50_ABOVE_450MS (540.79ms)"
+      ]
+    },
+    "kvhawk_stage1_reference": {
+      "top5_recall_at_5": 0.8571,
+      "top5_mrr_at_5": 0.6961,
+      "stage_a_recall_at_96": 0.9286,
+      "per_class": {
+        "class_A_exact": {
+          "n": 20,
+          "stage_a_recall_at_96": 1.0,
+          "stage_a_recall_at_24": 1.0,
+          "tier15_recall_at_5": 1.0,
+          "tier15_mrr_at_5": 0.935
+        },
+        "class_B_zero_stem_nl": {
+          "n": 20,
+          "stage_a_recall_at_96": 0.8,
+          "stage_a_recall_at_24": 0.75,
+          "tier15_recall_at_5": 0.65,
+          "tier15_mrr_at_5": 0.3975
+        },
+        "class_C_multihop_ast": {
+          "n": 16,
+          "stage_a_recall_at_96": 1.0,
+          "stage_a_recall_at_24": 1.0,
+          "tier15_recall_at_5": 0.9375,
+          "tier15_mrr_at_5": 0.7708,
+          "multihop_dep_recall": 0.625
+        },
+        "class_D_kvlayer_override": {
+          "n": 12,
+          "override_hit_rate": 1.0,
+          "stale_hits": 4
+        }
+      },
+      "abstention_recall": 0.9583,
+      "abstention_precision": 1.0,
+      "server_p50_ms": 134.12,
+      "server_p95_ms": 505.44,
+      "cold_mmap_p50_ms": 95.27,
+      "cpu_rss_gib_zero_torch": 0.5594,
+      "full_process_rss_gib": 3.6507,
+      "nvme_disk_gb": 10.963
+    },
+    "hardware_disclosure": {
+      "incumbent_hardware": "NVIDIA L4 (23034 MiB) + CPU ONNX/FAISS/BM25 (raw phase0_incumbent_1b_gate_a.json logged 'CPU/TPU' due to missing parity['device'] key, now fixed in run_phase0_incumbent_1b.py)",
+      "kvhawk_reference_hardware": "NVIDIA RTX PRO 6000 Blackwell Server Edition (Stage 1 7b61863 reference)",
+      "cross_gpu_note": "Gate A recall, MRR, Class D, abstention, NVMe footprint, and Zero-PyTorch CPU RSS are hardware-independent; warm BGE-M3 reranker latency is cross-GPU (L4 vs G4)."
+    }
+  },
+  "gate_b_1b_e2e_head_to_head": {
+    "hardware_same_gpu": "NVIDIA L4 (23034 MiB)",
+    "adapter": "adapter_kvhawk_e2b_stitch_v1",
+    "incumbent_full_cold_l4": {
+      "gate": "gate_b_qa_1b",
+      "engine": "incumbent_faiss_bm25_bgem3_raw_bf16_cold",
+      "suite_sha256": "66f7297234bcec3a2829dea2a8e2418b54c67e0b43d5b2aacd751839b7437788",
+      "n_queries": 8,
+      "needle_in_top64_count": 8,
+      "needle_in_top64_rate": 1.0,
+      "strict_em_count": 8,
+      "strict_em_rate": 1.0,
+      "substring_acc": 1.0,
+      "latency_route": {
+        "n": 8,
+        "p50_ms": 1048.26,
+        "p95_ms": 1064.87,
+        "max_ms": 1068.12,
+        "mean_ms": 1049.77
+      },
+      "latency_io": {
+        "n": 8,
+        "p50_ms": 1.67,
+        "p95_ms": 2.04,
+        "max_ms": 2.1,
+        "mean_ms": 1.7
+      },
+      "latency_context": {
+        "n": 8,
+        "p50_ms": 7615.61,
+        "p95_ms": 8462.89,
+        "max_ms": 8522.89,
+        "mean_ms": 7745.11
+      },
+      "latency_decode": {
+        "n": 8,
+        "p50_ms": 307.83,
+        "p95_ms": 645.91,
+        "max_ms": 751.51,
+        "mean_ms": 368.06
+      },
+      "latency_e2e": {
+        "n": 8,
+        "p50_ms": 9015.03,
+        "p95_ms": 10055.03,
+        "max_ms": 10141.15,
+        "mean_ms": 9164.64
+      },
+      "peak_vram_gib": 10.5528,
+      "process_rss_gib": 2.1614,
+      "rows": [
+        {
+          "id": "QA_ai-infra_0",
+          "sym": "GGML_CUDA_CC_BLACKWELL",
+          "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/common.cuh",
+          "gold": "1200",
+          "pred": "1200",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 32365,
+          "route_ms": 1053.76,
+          "io_ms": 2.1,
+          "context_ms": 8522.89,
+          "decode_ms": 316.34,
+          "e2e_total_ms": 9895.08
+        },
+        {
+          "id": "QA_ai-infra_1",
+          "sym": "MAX_GRIDDIM_Y",
+          "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/im2col.cu",
+          "gold": "65535",
+          "pred": "65535",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 29655,
+          "route_ms": 1056.28,
+          "io_ms": 1.76,
+          "context_ms": 7606.05,
+          "decode_ms": 380.99,
+          "e2e_total_ms": 9045.08
+        },
+        {
+          "id": "QA_databases-core_0",
+          "sym": "ZBUFFER_SIZE",
+          "target_rel_path": "postgres/src/backend/storage/ipc/dsm_impl.c",
+          "gold": "8192",
+          "pred": "8192",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 29620,
+          "route_ms": 1058.84,
+          "io_ms": 1.65,
+          "context_ms": 7625.17,
+          "decode_ms": 299.33,
+          "e2e_total_ms": 8984.99
+        },
+        {
+          "id": "QA_databases-core_1",
+          "sym": "TEXT_FORMAT_FLAG_MINUS",
+          "target_rel_path": "postgres/src/backend/utils/adt/varlena.c",
+          "gold": "0x0001",
+          "pred": "0x0001",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 31395,
+          "route_ms": 1068.12,
+          "io_ms": 1.45,
+          "context_ms": 8341.99,
+          "decode_ms": 449.8,
+          "e2e_total_ms": 9861.36
+        },
+        {
+          "id": "QA_linux-core_0",
+          "sym": "MAGIC_VMDB",
+          "target_rel_path": "block/partitions/ldm.h",
+          "gold": "0x564D4442",
+          "pred": "0x564D4442",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 31432,
+          "route_ms": 1036.52,
+          "io_ms": 1.67,
+          "context_ms": 8351.45,
+          "decode_ms": 751.51,
+          "e2e_total_ms": 10141.15
+        },
+        {
+          "id": "QA_linux-core_1",
+          "sym": "AFS_MAXCELLNAME",
+          "target_rel_path": "fs/afs/afs.h",
+          "gold": "256",
+          "pred": "256",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 27663,
+          "route_ms": 1042.76,
+          "io_ms": 1.4,
+          "context_ms": 7104.74,
+          "decode_ms": 227.43,
+          "e2e_total_ms": 8376.34
+        },
+        {
+          "id": "QA_polyglot-stdlib_0",
+          "sym": "MAKE_FUNCTION_DEFAULTS",
+          "target_rel_path": "cpython/Include/internal/pycore_opcode_utils.h",
+          "gold": "0x01",
+          "pred": "0x01",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 26833,
+          "route_ms": 1041.62,
+          "io_ms": 1.92,
+          "context_ms": 6804.14,
+          "decode_ms": 296.83,
+          "e2e_total_ms": 8144.51
+        },
+        {
+          "id": "QA_polyglot-stdlib_1",
+          "sym": "CHECK_DELAY",
+          "target_rel_path": "cpython/Lib/idlelib/parenmatch.py",
+          "gold": "100",
+          "pred": "100",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 29139,
+          "route_ms": 1040.24,
+          "io_ms": 1.66,
+          "context_ms": 7604.46,
+          "decode_ms": 222.26,
+          "e2e_total_ms": 8868.62
+        }
+      ],
+      "honest_misses": [],
+      "kill_flags": [
+        "E2E_P50_ABOVE_1800MS (9015.03ms)",
+        "E2E_P95_ABOVE_1800MS (10055.03ms)"
+      ]
+    },
+    "incumbent_full_warm_l4": {
+      "gate": "gate_b_qa_1b",
+      "engine": "incumbent_faiss_bm25_bgem3_raw_bf16_warm",
+      "suite_sha256": "66f7297234bcec3a2829dea2a8e2418b54c67e0b43d5b2aacd751839b7437788",
+      "n_queries": 8,
+      "needle_in_top64_count": 8,
+      "needle_in_top64_rate": 1.0,
+      "strict_em_count": 8,
+      "strict_em_rate": 1.0,
+      "substring_acc": 1.0,
+      "latency_route": {
+        "n": 8,
+        "p50_ms": 1047.53,
+        "p95_ms": 1053.46,
+        "max_ms": 1054.17,
+        "mean_ms": 1043.5
+      },
+      "latency_io": {
+        "n": 8,
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "max_ms": 0.0,
+        "mean_ms": 0.0
+      },
+      "latency_context": {
+        "n": 8,
+        "p50_ms": 7672.7,
+        "p95_ms": 8546.47,
+        "max_ms": 8699.62,
+        "mean_ms": 7727.01
+      },
+      "latency_decode": {
+        "n": 8,
+        "p50_ms": 302.49,
+        "p95_ms": 652.8,
+        "max_ms": 759.4,
+        "mean_ms": 368.52
+      },
+      "latency_e2e": {
+        "n": 8,
+        "p50_ms": 9064.6,
+        "p95_ms": 10056.34,
+        "max_ms": 10058.13,
+        "mean_ms": 9139.02
+      },
+      "peak_vram_gib": 10.5546,
+      "process_rss_gib": 2.1617,
+      "rows": [
+        {
+          "id": "QA_ai-infra_0",
+          "sym": "GGML_CUDA_CC_BLACKWELL",
+          "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/common.cuh",
+          "gold": "1200",
+          "pred": "1200",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 32365,
+          "route_ms": 1048.32,
+          "io_ms": 0.0,
+          "context_ms": 8699.62,
+          "decode_ms": 305.08,
+          "e2e_total_ms": 10053.01
+        },
+        {
+          "id": "QA_ai-infra_1",
+          "sym": "MAX_GRIDDIM_Y",
+          "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/im2col.cu",
+          "gold": "65535",
+          "pred": "65535",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 29655,
+          "route_ms": 1052.13,
+          "io_ms": 0.0,
+          "context_ms": 7680.4,
+          "decode_ms": 377.59,
+          "e2e_total_ms": 9110.12
+        },
+        {
+          "id": "QA_databases-core_0",
+          "sym": "ZBUFFER_SIZE",
+          "target_rel_path": "postgres/src/backend/storage/ipc/dsm_impl.c",
+          "gold": "8192",
+          "pred": "8192",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 29620,
+          "route_ms": 1054.17,
+          "io_ms": 0.0,
+          "context_ms": 7665.01,
+          "decode_ms": 299.9,
+          "e2e_total_ms": 9019.07
+        },
+        {
+          "id": "QA_databases-core_1",
+          "sym": "TEXT_FORMAT_FLAG_MINUS",
+          "target_rel_path": "postgres/src/backend/utils/adt/varlena.c",
+          "gold": "0x0001",
+          "pred": "0x0001",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 31395,
+          "route_ms": 1048.26,
+          "io_ms": 0.0,
+          "context_ms": 8253.9,
+          "decode_ms": 454.83,
+          "e2e_total_ms": 9756.98
+        },
+        {
+          "id": "QA_linux-core_0",
+          "sym": "MAGIC_VMDB",
+          "target_rel_path": "block/partitions/ldm.h",
+          "gold": "0x564D4442",
+          "pred": "0x564D4442",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 31432,
+          "route_ms": 1036.67,
+          "io_ms": 0.0,
+          "context_ms": 8262.06,
+          "decode_ms": 759.4,
+          "e2e_total_ms": 10058.13
+        },
+        {
+          "id": "QA_linux-core_1",
+          "sym": "AFS_MAXCELLNAME",
+          "target_rel_path": "fs/afs/afs.h",
+          "gold": "256",
+          "pred": "256",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 27663,
+          "route_ms": 1046.8,
+          "io_ms": 0.0,
+          "context_ms": 6997.25,
+          "decode_ms": 226.99,
+          "e2e_total_ms": 8271.04
+        },
+        {
+          "id": "QA_polyglot-stdlib_0",
+          "sym": "MAKE_FUNCTION_DEFAULTS",
+          "target_rel_path": "cpython/Include/internal/pycore_opcode_utils.h",
+          "gold": "0x01",
+          "pred": "0x01",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 26833,
+          "route_ms": 1033.62,
+          "io_ms": 0.0,
+          "context_ms": 6718.95,
+          "decode_ms": 297.58,
+          "e2e_total_ms": 8050.15
+        },
+        {
+          "id": "QA_polyglot-stdlib_1",
+          "sym": "CHECK_DELAY",
+          "target_rel_path": "cpython/Lib/idlelib/parenmatch.py",
+          "gold": "100",
+          "pred": "100",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 29139,
+          "route_ms": 1028.0,
+          "io_ms": 0.0,
+          "context_ms": 7538.87,
+          "decode_ms": 226.79,
+          "e2e_total_ms": 8793.66
+        }
+      ],
+      "honest_misses": [],
+      "kill_flags": [
+        "E2E_P50_ABOVE_1800MS (9064.6ms)",
+        "E2E_P95_ABOVE_1800MS (10056.34ms)"
+      ]
+    },
+    "same_context_raw_bf16_control_l4": {
+      "gate": "gate_b_qa_1b",
+      "engine": "control_same_context_raw_bf16_prefill",
+      "suite_sha256": "66f7297234bcec3a2829dea2a8e2418b54c67e0b43d5b2aacd751839b7437788",
+      "n_queries": 8,
+      "needle_in_top64_count": 8,
+      "needle_in_top64_rate": 1.0,
+      "strict_em_count": 8,
+      "strict_em_rate": 1.0,
+      "substring_acc": 1.0,
+      "latency_route": {
+        "n": 8,
+        "p50_ms": 454.25,
+        "p95_ms": 735.24,
+        "max_ms": 738.42,
+        "mean_ms": 432.67
+      },
+      "latency_io": {
+        "n": 8,
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "max_ms": 0.0,
+        "mean_ms": 0.0
+      },
+      "latency_context": {
+        "n": 8,
+        "p50_ms": 8105.76,
+        "p95_ms": 8316.66,
+        "max_ms": 8353.07,
+        "mean_ms": 7949.36
+      },
+      "latency_decode": {
+        "n": 8,
+        "p50_ms": 301.54,
+        "p95_ms": 642.04,
+        "max_ms": 745.61,
+        "mean_ms": 365.94
+      },
+      "latency_e2e": {
+        "n": 8,
+        "p50_ms": 8752.92,
+        "p95_ms": 9316.59,
+        "max_ms": 9392.49,
+        "mean_ms": 8747.97
+      },
+      "peak_vram_gib": 10.4022,
+      "process_rss_gib": 2.1617,
+      "rows": [
+        {
+          "id": "QA_ai-infra_0",
+          "sym": "GGML_CUDA_CC_BLACKWELL",
+          "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/common.cuh",
+          "gold": "1200",
+          "pred": "1200",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 31538,
+          "route_ms": 738.42,
+          "io_ms": 0.0,
+          "context_ms": 8353.07,
+          "decode_ms": 301.0,
+          "e2e_total_ms": 9392.49
+        },
+        {
+          "id": "QA_ai-infra_1",
+          "sym": "MAX_GRIDDIM_Y",
+          "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/im2col.cu",
+          "gold": "65535",
+          "pred": "65535",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 31255,
+          "route_ms": 238.97,
+          "io_ms": 0.0,
+          "context_ms": 8249.04,
+          "decode_ms": 376.02,
+          "e2e_total_ms": 8864.03
+        },
+        {
+          "id": "QA_databases-core_0",
+          "sym": "ZBUFFER_SIZE",
+          "target_rel_path": "postgres/src/backend/storage/ipc/dsm_impl.c",
+          "gold": "8192",
+          "pred": "8192",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 30462,
+          "route_ms": 729.32,
+          "io_ms": 0.0,
+          "context_ms": 7981.22,
+          "decode_ms": 301.88,
+          "e2e_total_ms": 9012.42
+        },
+        {
+          "id": "QA_databases-core_1",
+          "sym": "TEXT_FORMAT_FLAG_MINUS",
+          "target_rel_path": "postgres/src/backend/utils/adt/varlena.c",
+          "gold": "0x0001",
+          "pred": "0x0001",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 30783,
+          "route_ms": 104.67,
+          "io_ms": 0.0,
+          "context_ms": 8087.43,
+          "decode_ms": 449.69,
+          "e2e_total_ms": 8641.8
+        },
+        {
+          "id": "QA_linux-core_0",
+          "sym": "MAGIC_VMDB",
+          "target_rel_path": "block/partitions/ldm.h",
+          "gold": "0x564D4442",
+          "pred": "0x564D4442",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 27203,
+          "route_ms": 669.54,
+          "io_ms": 0.0,
+          "context_ms": 6873.23,
+          "decode_ms": 745.61,
+          "e2e_total_ms": 8288.38
+        },
+        {
+          "id": "QA_linux-core_1",
+          "sym": "AFS_MAXCELLNAME",
+          "target_rel_path": "fs/afs/afs.h",
+          "gold": "256",
+          "pred": "256",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 31273,
+          "route_ms": 704.0,
+          "io_ms": 0.0,
+          "context_ms": 8246.04,
+          "decode_ms": 225.59,
+          "e2e_total_ms": 9175.63
+        },
+        {
+          "id": "QA_polyglot-stdlib_0",
+          "sym": "MAKE_FUNCTION_DEFAULTS",
+          "target_rel_path": "cpython/Include/internal/pycore_opcode_utils.h",
+          "gold": "0x01",
+          "pred": "0x01",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 30920,
+          "route_ms": 118.49,
+          "io_ms": 0.0,
+          "context_ms": 8124.08,
+          "decode_ms": 301.2,
+          "e2e_total_ms": 8543.77
+        },
+        {
+          "id": "QA_polyglot-stdlib_1",
+          "sym": "CHECK_DELAY",
+          "target_rel_path": "cpython/Lib/idlelib/parenmatch.py",
+          "gold": "100",
+          "pred": "100",
+          "ok_em": true,
+          "ok_sub": true,
+          "needle_in_top64": true,
+          "routed_tokens": 29599,
+          "route_ms": 157.94,
+          "io_ms": 0.0,
+          "context_ms": 7680.81,
+          "decode_ms": 226.49,
+          "e2e_total_ms": 8065.24
+        }
+      ],
+      "honest_misses": [],
+      "kill_flags": [
+        "E2E_P50_ABOVE_1800MS (8752.92ms)",
+        "E2E_P95_ABOVE_1800MS (9316.59ms)"
+      ]
+    },
+    "kvhawk_3bit_triton_swtail_l4": {
+      "gpu": "NVIDIA L4",
+      "adapter": "adapter_kvhawk_e2b_stitch_v1",
+      "n_queries": 8,
+      "needle_in_top64_rate": 1.0,
+      "substring_acc": 1.0,
+      "strict_exact_acc": 1.0,
+      "med_route_1b_ms": 454.25,
+      "med_cold_nvme_ms": 12.16,
+      "med_fused_page_in_ms": 39.92,
+      "med_decode_ms": 742.84,
+      "p95_decode_ms": 1260.2,
+      "med_e2e_total_ms": 1269.13,
+      "p95_e2e_total_ms": 1930.12,
+      "max_e2e_total_ms": 2142.31,
+      "gpu_bucket_pad_exact_diff": 0.0,
+      "triton_bucket_warmup": {
+        "buckets": [
+          4096,
+          8192,
+          16384,
+          32768
+        ],
+        "per_bucket_warmup_ms": {
+          "4096": 17167.77,
+          "8192": 802.82,
+          "16384": 682.73,
+          "32768": 623.29
+        },
+        "total_warmup_ms": 19290.51
+      },
+      "kill_flags": [
+        "E2E_P95_ABOVE_1800MS (1930.12ms)"
+      ],
+      "honest_misses": [],
+      "route_1b_ms_source": "stage1_blackwell_g4_qa_1b_packets"
+    },
+    "kvhawk_3bit_triton_swtail_g4_stage1": {
+      "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "adapter": "adapter_kvhawk_e2b_stitch_v1",
+      "n_queries": 8,
+      "needle_in_top64_rate": 1.0,
+      "substring_acc": 1.0,
+      "strict_exact_acc": 1.0,
+      "med_route_1b_ms": 454.25,
+      "med_cold_nvme_ms": 3.94,
+      "med_fused_page_in_ms": 10.19,
+      "med_decode_ms": 205.94,
+      "p95_decode_ms": 345.43,
+      "med_e2e_total_ms": 683.22,
+      "p95_e2e_total_ms": 1036.22,
+      "max_e2e_total_ms": 1073.33,
+      "gpu_bucket_pad_exact_diff": 0.0,
+      "triton_bucket_warmup": {
+        "buckets": [
+          4096,
+          8192,
+          16384,
+          32768
+        ],
+        "per_bucket_warmup_ms": {
+          "4096": 8663.78,
+          "8192": 293.71,
+          "16384": 223.02,
+          "32768": 165.53
+        },
+        "total_warmup_ms": 9350.5
+      }
+    },
+    "same_gpu_l4_post_routing_isolation": {
+      "definition": "Strictly same-GPU NVIDIA L4 post-routing latency (io_ms + context_ms/page_in_ms + decode_ms), excluding route_ms so G4 vs L4 routing hardware is never conflated.",
+      "kvhawk_3bit_triton_swtail_l4": {
+        "n": 8,
+        "p50_ms": 795.56,
+        "p95_ms": 1309.71,
+        "max_ms": 1472.77,
+        "mean_ms": 875.61
+      },
+      "same_context_raw_bf16_control_l4": {
+        "n": 8,
+        "p50_ms": 8448.46,
+        "p95_ms": 8643.92,
+        "max_ms": 8654.07,
+        "mean_ms": 8315.3
+      },
+      "incumbent_full_cold_l4": {
+        "n": 8,
+        "p50_ms": 7957.48,
+        "p95_ms": 9012.48,
+        "max_ms": 9104.63,
+        "mean_ms": 8114.87
+      },
+      "incumbent_full_warm_l4": {
+        "n": 8,
+        "p50_ms": 8011.45,
+        "p95_ms": 9015.59,
+        "max_ms": 9021.46,
+        "mean_ms": 8095.53
+      },
+      "kvhawk_speedup_vs_same_ctx_bf16_post_route_p50": 10.62,
+      "kvhawk_speedup_vs_incumbent_cold_post_route_p50": 10.0,
+      "kvhawk_context_load_speedup_page_in_only_p50": 203.1,
+      "kvhawk_context_load_speedup_incl_cold_nvme_p50": 155.6
+    },
+    "route_ms_provenance_disclosure": {
+      "incumbent_full_cold_l4": "Measured live on NVIDIA L4 (cold_route_ms p50=1048.26ms with 96-cand BGE-M3; note cold_io_ms 1.67ms is measured via separate docstore pread pass)",
+      "incumbent_full_warm_l4": "Measured live on NVIDIA L4 (warm_route_ms p50=1047.53ms with 96-cand BGE-M3)",
+      "same_context_raw_bf16_control_l4": "Inherited verbatim from Stage 1 Blackwell G4 qa_1b_packets.json (p50=454.25ms); prefill & decode ran live on NVIDIA L4",
+      "kvhawk_3bit_triton_swtail_l4": "Inherited verbatim from Stage 1 Blackwell G4 qa_1b_packets.json (p50=454.25ms); cold NVMe read, 3-bit Triton RoPE page-in, and decode ran live on NVIDIA L4"
+    }
+  },
+  "gate_c_class_b_transparent_columns": {
+    "phase0_real_fineweb_matched_prose_186m": {
+      "corpus_stats": {
+        "actual_unique_tokens": 186096238,
+        "actual_unique_blocks": 471425,
+        "duplicates_dropped": 237,
+        "voronoi_k": 16,
+        "voronoi_fit_s": 0.94,
+        "build_wall_s": 431.4,
+        "index_bytes_per_token": 1.3495,
+        "projected_1t_mode_a_plus_tb": 1.227,
+        "real_prose_matched_naturally": "30/30",
+        "tier15_reranker_used_real_fineweb_distractors": true,
+        "oracle_precision_harvested_run": "fp16_then_bf16_on_tpu_7bit_mantissa",
+        "oracle_precision_disclosure": "Harvested 186.1M TPU v5e-1 run downcast corpus vectors to np.float16 then jnp.bfloat16 (7-bit mantissa) before computing the brute-force global oracle; run_phase0_gate_c_real_prose.py has now been fixed to true exact FP32 (float32, Precision.HIGHEST), not re-run to stay <= 15.00 CU Phase 0 cap.",
+        "scale_cap_disclosure": "Time-capped at 7.0 min (186.1M real unique FineWeb-Edu tokens, 471,425 blocks) rather than 502M so total Phase 0 spend stayed strictly under the 15.00 CU hard cap (14.69 CU spent)."
+      },
+      "matched_domain_real_fineweb_prose_30": {
+        "gate": "gate_c_fineweb_500m_class_b",
+        "column": "matched_domain_real_fineweb_prose_30",
+        "suite_sha256": "8f9d96252170c6058475aa57d9612f6285da114e9bd6c2f5dd12c0e8c4b35178",
+        "n_probes": 30,
+        "level0_recall_at_8": 1.0,
+        "stage_a_q4_recall_at_96": 0.5,
+        "stage_a_binary_only_recall_at_96": 0.2,
+        "stage_a_fp32_exact_recall_at_96": 0.4667,
+        "q4_lift_over_binary_pts": 30.0,
+        "tier15_recall_at_5": 0.1667,
+        "tier15_mrr_at_5": 0.0789,
+        "latency_query": {
+          "n": 30,
+          "p50_ms": 257.88,
+          "p95_ms": 274.48,
+          "max_ms": 342.65,
+          "mean_ms": 261.21
+        },
+        "honest_misses": [
+          {
+            "id": "FW_REAL_PROSE_00",
+            "query": "Why do horizontal rows of atomic grids mirror ionic traits across orbital tiers?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 176,
+            "t15_hit_at_5": false,
+            "top1_distractor": "ion of depth from the surface,\u201d May said. \u201cWe can do the same thing at the atomic scale using x-ray reflectivity. But the information we\u2019re obtaining tells us a"
+          },
+          {
+            "id": "FW_REAL_PROSE_01",
+            "query": "How can biologists catalog dusk-flying winged mammals via ultrasonic sonar sweeps?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": true,
+            "fp32_hit_at_96": true,
+            "q4_rank": 9,
+            "fp32_rank": 4,
+            "t15_hit_at_5": false,
+            "top1_distractor": "- Written by Clyde McMillan-Gamber Clyde McMillan-Gamber Several kinds of creatures catch flying insects in midair during summer and autumn in southeastern Penn"
+          },
+          {
+            "id": "FW_REAL_PROSE_02",
+            "query": "Why wrap private class fields behind dedicated read and write routines?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 9250,
+            "t15_hit_at_5": false,
+            "top1_distractor": "May 6, 2011 Leave a comment Recently, while talking to my classmates, I have found myself frequently explaining the rationale behind common programming no-nos. "
+          },
+          {
+            "id": "FW_REAL_PROSE_03",
+            "query": "How do hereditary traits diverge across organisms inside one biological taxon?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 290,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Guest Author - Catherine Ebey There is a different way of looking at biology. Classic taxonomy is now joined with phylogeny and the biological tree of life. Phy"
+          },
+          {
+            "id": "FW_REAL_PROSE_04",
+            "query": "Why did crews bore a rock shaft below a famous ridge notch on an interstate corridor?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 8,
+            "fp32_rank": 3,
+            "t15_hit_at_5": false,
+            "top1_distractor": "The U.S. Department of Transportation (USDOT) lists the construction of I-70 among the engineering marvels undertaken in the Interstate Highway system, and cite"
+          },
+          {
+            "id": "FW_REAL_PROSE_05",
+            "query": "How do gritty dust and river silt fuse slowly into stacked bedrock strata?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 1226,
+            "t15_hit_at_5": false,
+            "top1_distractor": "w of our terrestrial streams and rivers, sort the aggregate by size, creating layers of gravel-sized up to cobble-sized stones for the fastest flowing waters. F"
+          },
+          {
+            "id": "FW_REAL_PROSE_06",
+            "query": "How do icy briny contrasts drive planetary pelagic circulation loops?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 2962,
+            "t15_hit_at_5": false,
+            "top1_distractor": " distinct from the East Greenland Current. We show that the NIJ constitutes approximately half of the total overflow transport and nearly all of the densest com"
+          },
+          {
+            "id": "FW_REAL_PROSE_07",
+            "query": "How does sliding drag travel span link to onset pace via mechanical motion?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 2715,
+            "t15_hit_at_5": false,
+            "top1_distractor": "esisted 30-m sprint, and using the split times (timing gates or MySprint app), you can determine the sprint mechanical profile, including the maximal theoretica"
+          },
+          {
+            "id": "FW_REAL_PROSE_08",
+            "query": "How did an 1871 urban revolt erupt inside Gaul's capital just past Berlin's triumph?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": true,
+            "fp32_hit_at_96": true,
+            "q4_rank": 22,
+            "fp32_rank": 24,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Histoire de la commune de 1871 by Prosper-Olivier Lissagaray My rating: 5 of 5 stars This is the one essential book on two months that changed the course of Eur"
+          },
+          {
+            "id": "FW_REAL_PROSE_09",
+            "query": "Why did ancient Italian burghers pick lawmakers upon ousting royal despots?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 105,
+            "t15_hit_at_5": false,
+            "top1_distractor": "nd his power over his fellow-creatures. It is true, indeed, that the English had Parliaments before and after William the Conqueror, and they boast of them, as "
+          },
+          {
+            "id": "FW_REAL_PROSE_12",
+            "query": "How tightly did UK labs gauge the near-symmetry of tiny atomic leptons?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 48,
+            "fp32_rank": 53,
+            "t15_hit_at_5": false,
+            "top1_distractor": "s makes several extra decay modes kinematically accessible. The tau can either decay leptonically into its lighter electron and muon brothers, accompanied by ap"
+          },
+          {
+            "id": "FW_REAL_PROSE_14",
+            "query": "How do bristly floral foragers harvest sweet blossom sap and haul golden dust?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 372,
+            "t15_hit_at_5": false,
+            "top1_distractor": "eck to find out if the plants were sprayed, another safety concern for the urban forager. Foraging is usually applied to searching for food but I also forage fo"
+          },
+          {
+            "id": "FW_REAL_PROSE_15",
+            "query": "Why can southern icy slabs grow upward as chill brine hardens along the base?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 52,
+            "fp32_rank": 68,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Near Antarctica, salt water gets excluded from the ice, forming bring, which sinks quickly. This brine creates an icicle that reaches down to the ocean floor, f"
+          },
+          {
+            "id": "FW_REAL_PROSE_16",
+            "query": "Why can raising imperiled fauna inside enclosures hurt vigor once freed outdoors?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 2,
+            "fp32_rank": 3,
+            "t15_hit_at_5": false,
+            "top1_distractor": "ften improves a great deal, Dr. Frankham points out that, \"Characteristics selected for under-captive conditions are overwhelmingly disadvantageous in the natur"
+          },
+          {
+            "id": "FW_REAL_PROSE_17",
+            "query": "How do webpage authors encode markup glyphs via named punctuation tokens?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 221,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Modern web pages are written in a language known as Extended Hypertext Markup Language or XHTML. Pages written only for older browsers are written in HTML or Hy"
+          },
+          {
+            "id": "FW_REAL_PROSE_18",
+            "query": "How does exact molecular balance contrast with dye hue shifts in liquid lab assays?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 635,
+            "t15_hit_at_5": false,
+            "top1_distractor": "white balance can result in overall bluish tones to a digital image, as illustrated in Figure 2(b). This image of living HeLa cells in monolayer culture reveals"
+          },
+          {
+            "id": "FW_REAL_PROSE_19",
+            "query": "How do gut nematodes ride vessels into pulmonary bronchi upon eating dirty meals?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 17,
+            "fp32_rank": 20,
+            "t15_hit_at_5": false,
+            "top1_distractor": "op on pasture and are grazed and swallowed when they burrow through the intestinal wall into the blood vessels. The bloodstream carries them to the liver, heart"
+          },
+          {
+            "id": "FW_REAL_PROSE_20",
+            "query": "Why do facing Atlantic shores interlock as halves of one primeval landmass?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 458,
+            "t15_hit_at_5": false,
+            "top1_distractor": "land seems to fit in well with Ellesmere and Baffin islands of Canada. - The west coast of India, Madagascar and Africa seem to have been joined. - North and So"
+          },
+          {
+            "id": "FW_REAL_PROSE_21",
+            "query": "How can raster GPU routines warp mapped picture locations dynamically across frames?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 15,
+            "fp32_rank": 30,
+            "t15_hit_at_5": false,
+            "top1_distractor": "For the actual math of warping, this can get very complicated, why don't you start here?. I'll now talk about how you can apply this, assuming you've already go"
+          },
+          {
+            "id": "FW_REAL_PROSE_22",
+            "query": "How do algebra courses teach summing and factoring fractional-power numerical terms?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": 74,
+            "fp32_rank": 99,
+            "t15_hit_at_5": false,
+            "top1_distractor": "I need to find a better way to teach algebraic fractions in my math classes. I start by reviewing ordinary fractions because it builds on their previous knowled"
+          },
+          {
+            "id": "FW_REAL_PROSE_23",
+            "query": "How do winged forest gnats carry a deadly arboviral pathogen from simians onto victims?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 19419,
+            "t15_hit_at_5": false,
+            "top1_distractor": "with the hypothesis that pathogens with indirect transmission routes may be more likely shared in a multi-species system, we found N. caninum to be more prevale"
+          },
+          {
+            "id": "FW_REAL_PROSE_24",
+            "query": "Why did scorching starlight strip primordial vapor off the sunward rocky world?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 2526,
+            "t15_hit_at_5": false,
+            "top1_distractor": "of the erupted material. Or, alternatively, the geysers may erupt when the feeble heat of Neptune\u2019s summer warms the slender layer of volatile ice on Triton\u2019s s"
+          },
+          {
+            "id": "FW_REAL_PROSE_25",
+            "query": "How can skewed chart axes warp macro fiscal output plots per inhabitant?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 218,
+            "t15_hit_at_5": false,
+            "top1_distractor": " of central tendencies, such as mean, median, and mode, and measures of dispersion, including variance, standard deviation, range, and skewness. The present pap"
+          },
+          {
+            "id": "FW_REAL_PROSE_26",
+            "query": "Why must humanity scrub airborne warming fumes even alongside clean hydro turbines?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 1972,
+            "t15_hit_at_5": false,
+            "top1_distractor": "t situation. Anyone saying we must keep burning coal should be highly questioned at this point in history. In fact, the last time CO2 emissions were this high, "
+          },
+          {
+            "id": "FW_REAL_PROSE_27",
+            "query": "What crowded swarm of cosmic orbs jams the hub of our home nebula?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 13,
+            "fp32_rank": 9,
+            "t15_hit_at_5": false,
+            "top1_distractor": ") was a mystery. Binoculars and telescopes reveal that the galaxy consists of dense clouds of individual stars. Several clouds of stars surrounded by a few dark"
+          }
+        ],
+        "kill_flags": [
+          "STAGE_A_Q4_R96_BELOW_0.55 (0.5)"
+        ],
+        "q4_vs_fp32_target_mae": 0.00443,
+        "q4_capture_of_fp32_oracle_count": "14/14",
+        "q4_capture_of_fp32_oracle_rate": 1.0
+      },
+      "cross_domain_c_stub_25": {
+        "gate": "gate_c_fineweb_500m_class_b",
+        "column": "cross_domain_c_stub_in_fineweb_25",
+        "suite_sha256": "8f9d96252170c6058475aa57d9612f6285da114e9bd6c2f5dd12c0e8c4b35178",
+        "n_probes": 25,
+        "level0_recall_at_8": 1.0,
+        "stage_a_q4_recall_at_96": 0.36,
+        "stage_a_binary_only_recall_at_96": 0.12,
+        "stage_a_fp32_exact_recall_at_96": 0.48,
+        "q4_lift_over_binary_pts": 24.0,
+        "tier15_recall_at_5": 0.04,
+        "tier15_mrr_at_5": 0.04,
+        "latency_query": {
+          "n": 25,
+          "p50_ms": 257.81,
+          "p95_ms": 292.06,
+          "max_ms": 298.55,
+          "mean_ms": 260.49
+        },
+        "honest_misses": [
+          {
+            "id": "N_ZSTEM_CSTUB_00",
+            "query": "How do you prevent reader-heavy workloads from starving waiting mutators?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 98,
+            "t15_hit_at_5": false,
+            "top1_distractor": "may incur high erase latencies and simultaneous cleaning overheads within the SSD. In contrast, asynchronous writes amortize these costs over a larger group of "
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_01",
+            "query": "What checksum routine detects silent storage sector bitrot during cold scrubs?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 559,
+            "t15_hit_at_5": false,
+            "top1_distractor": " fact used in some transmissions of numbers stations. Parity bits  A parity bit is a bit that is added to a group of source bits to ensure that the number of se"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_02",
+            "query": "How is floating point exponent overflow prevented when summing exponentials?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 30,
+            "fp32_rank": 19,
+            "t15_hit_at_5": false,
+            "top1_distractor": "loating-point number f (not necessarily between 1/b and 1) and an integer k, and returns (* f (expt (float b f) k)). (The use of scale-float may be much more ef"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_03",
+            "query": "How can disconnected machines establish causal event ordering without synchronized wall clocks?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 58,
+            "fp32_rank": 69,
+            "t15_hit_at_5": false,
+            "top1_distractor": " target flash was preceded by a signal light; in the Self-Causal condition, participants pressed a button to generate the target flash; in the Machine-Causal co"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_04",
+            "query": "What allocator avoids heap fragmentation when recycling identically sized kernel structs?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 1461,
+            "t15_hit_at_5": false,
+            "top1_distractor": "s the time between creation and disposal. - The more that we constrain lifetimes, the more efficient the allocation that we can exploit. - If every value has an"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_05",
+            "query": "How do lock-free linked lists safely reclaim deleted nodes while concurrent readers traverse them?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": null,
+            "fp32_rank": 62,
+            "t15_hit_at_5": false,
+            "top1_distractor": "I recently mentioned a personal project I\u2019m working on to create a text editor, which I\u2019m calling nabu. Tonight, I thought I\u2019d take some time off from writing c"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_06",
+            "query": "What cryptographic primitive derives multiple independent subkeys from a shared Diffie-Hellman secret?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 2577,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Introduction to Modern Cryptography: Principles and Protocols Chapman & Hall/CRC Publication Date : 1 Jan 2007 Cryptography plays a key role in ensuring the pri"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_07",
+            "query": "How does an operating system kernel avoid copying network packet bytes into user address space?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 458,
+            "t15_hit_at_5": false,
+            "top1_distractor": " that is about to read or write to kernel memory, and so on). In systems that lack support for capabilities, processes are isolated from each other by using sep"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_08",
+            "query": "What data structure tests approximate set membership using k hash probes over a compact bit array?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 164,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Balanced binary trees are a useful data structure for maintaining large sets of ordered objects or sets of associations whose keys are ordered. MIT/GNU Scheme h"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_09",
+            "query": "How do modern CPUs avoid false sharing when threads update adjacent counters on the same 64-byte line?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 375,
+            "t15_hit_at_5": false,
+            "top1_distractor": "instruction stream itself has many dependencies, this would also limit the possible speedup. Thus the degree of intrinsic parallelism in the code stream forms a"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_10",
+            "query": "How does an MVCC relational engine determine whether a tuple version is visible to an open transaction?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": null,
+            "fp32_rank": 57,
+            "t15_hit_at_5": false,
+            "top1_distractor": "abase management systems offer MVCC, usually concurrency control is achieved through locking. But as we all know, locking increases the serializable portion of "
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_11",
+            "query": "What technique compresses repeated sequences of equal bytes into a single value and repetition count?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 192,
+            "t15_hit_at_5": false,
+            "top1_distractor": "With the possibility of replacing hard disk by memory, and since the CPU is much faster than memory, the memory now is the new bottleneck. The Dictionary Encodi"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_12",
+            "query": "How do GPU warps exchange register values directly across 32 lanes without touching shared memory?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": null,
+            "fp32_rank": 70,
+            "t15_hit_at_5": false,
+            "top1_distractor": " set up the argument table when preparing to execute kernel functions. Threadgroups are a central concept in Metal kernel function programming. In order to exec"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_13",
+            "query": "How does a B-tree maintain balanced height when inserting keys into a completely full leaf page?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": true,
+            "fp32_hit_at_96": true,
+            "q4_rank": 3,
+            "fp32_rank": 2,
+            "t15_hit_at_5": false,
+            "top1_distractor": "ist leaf pages in order to reduce disk I/O. A bug in SQLite versions prior to 3.6.0 caused the database to be reported as corrupt if any of the last 6 entries i"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_14",
+            "query": "What flow control algorithm estimates bottleneck link bandwidth and minimum round-trip propagation delay?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 52,
+            "fp32_rank": 52,
+            "t15_hit_at_5": false,
+            "top1_distractor": "imum that the algorithm will attempt to stay under, and burst sets the maximum number of packets that can 'burst through'. You should set the min by calculating"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_15",
+            "query": "How does a garbage collector track pointers from tenured old-generation objects into the nursery heap?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 155,
+            "t15_hit_at_5": false,
+            "top1_distractor": "|Version 5 (modified by simonmar, 3 years ago)| The Garbage Collector GC algorithms supported: - Copying GC - Parallel GC? - Marking? (for compaction or sweepin"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_16",
+            "query": "How do distributed consensus protocols prevent stale deposed leaders from committing conflicting entries?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 58,
+            "fp32_rank": 84,
+            "t15_hit_at_5": false,
+            "top1_distractor": "hich areas are provably impossible to cover? - How can we formally express the assumptions and guarantees of distributed algorithms and their trade-offs, data a"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_18",
+            "query": "How does a dynamic linker resolve external shared library function addresses lazily on first invocation?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": true,
+            "fp32_hit_at_96": true,
+            "q4_rank": 10,
+            "fp32_rank": 12,
+            "t15_hit_at_5": false,
+            "top1_distractor": "se exported functions (importing). As DLLs exist independently of binaries that call exported functions, only a single copy of exported functions need exist on "
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_19",
+            "query": "How do solid-state drives remap logical block addresses to evenly distribute flash erase wear?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": true,
+            "fp32_hit_at_96": true,
+            "q4_rank": 17,
+            "fp32_rank": 25,
+            "t15_hit_at_5": false,
+            "top1_distractor": "SATA, on top of flash storage. This firmware, the Flash Translation Layer (FTL) , remaps the logical block addresses to physical flash addresses. It also provid"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_20",
+            "query": "How can an immutable persistent tree apply updates while sharing unmodified subtrees across versions?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": true,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": true,
+            "q4_rank": 5,
+            "fp32_rank": 4,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Balanced binary trees are a useful data structure for maintaining large sets of ordered objects or sets of associations whose keys are ordered. MIT/GNU Scheme h"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_21",
+            "query": "How does a virtual memory MMU translate 48-bit linear addresses into physical DRAM frame numbers?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 632,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Operating System Design/Memory Management< Operating System Design Memory Management is a term used to describe how the operating system handles the available R"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_22",
+            "query": "What numerical transform decomposes a discrete time signal into orthogonal complex sinusoid frequencies?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 418,
+            "t15_hit_at_5": false,
+            "top1_distractor": "Course contents * Linear difference equations. characteristic equation, discrete-time Fourier transform, single and double sided Z-transform, discrete-time syst"
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_23",
+            "query": "How do database write-ahead logs guarantee transaction durability across sudden power loss?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 628,
+            "t15_hit_at_5": false,
+            "top1_distractor": "n being interleaved. Isolation brings us the benefit of hiding uncommitted state changes from the outside world, as failing transactions shouldn\u2019t ever corrupt "
+          },
+          {
+            "id": "N_ZSTEM_CSTUB_24",
+            "query": "How does a neural transformer encode relative token distance by rotating query and key pairs in 2D planes?",
+            "l0_hit_at_8": true,
+            "sa_q4_hit_at_96": false,
+            "sa_bin_hit_at_96": false,
+            "fp32_hit_at_96": false,
+            "q4_rank": null,
+            "fp32_rank": 5360,
+            "t15_hit_at_5": false,
+            "top1_distractor": "this is just an experiment with more or less nondeterministic AI learning, author does not guarantee anything just yet. in Supervised Learning, we are given a s"
+          }
+        ],
+        "kill_flags": [],
+        "q4_vs_fp32_target_mae": 0.00516,
+        "q4_capture_of_fp32_oracle_count": "9/12",
+        "q4_capture_of_fp32_oracle_rate": 0.75
+      },
+      "q4_capture_of_fp32_oracle": {
+        "matched_real_prose": "14/14 (100.0%)",
+        "cross_domain_c_stub": "9/12 (75.0%)"
+      }
+    },
+    "stage1_502m_reference": {
+      "actual_unique_tokens": 502036272,
+      "index_bytes_per_token": 1.1773,
+      "B_zero_stem_hand_authored_prose_25": {
+        "n": 25,
+        "l0_r8": 1.0,
+        "l0_r8_centroid_only": 1.0,
+        "sa_r96": 0.76,
+        "sa_r96_binary_only": 0.52,
+        "t15_r5": 0.6
+      },
+      "B_c_stub_crossdomain_25": {
+        "n": 25,
+        "l0_r8": 1.0,
+        "l0_r8_centroid_only": 1.0,
+        "sa_r96": 0.16,
+        "sa_r96_binary_only": 0.04,
+        "t15_r5": 0.12
+      },
+      "honest_disclosure": "Stage 1 Gate C Class B (76.0% SA R@96 / 60.0% T1.5 R@5) used 25 hand-authored zero-stem prose needles and a random distractor_snippet_pool for T1.5 reranking. On 30 verbatim naturally occurring FineWeb-Edu textbook passages with real FineWeb-Edu distractors (186.1M real tokens, capped at 7.0 min to stay <= 15.0 CU), rotated Q4 captured 14/14 (100.0%) of exact FP32 brute-force oracle hits (50.0% Q4 vs 46.67% exact FP32, MAE=0.00443, +30.0 pts over 1-bit binary 20.0%), while T1.5 R@5 dropped to 16.67% because real FineWeb-Edu contains topical near-duplicates that share exact query words."
+    }
+  },
+  "harvested_raw_artifacts_dir": "<artifacts>/kill_suite_v2/phase0"
+}

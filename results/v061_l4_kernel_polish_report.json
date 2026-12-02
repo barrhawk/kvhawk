@@ -1,0 +1,459 @@
+{
+  "schema": "kvhawk.v061.l4_kernel_polish_report/v1",
+  "version": "0.6.1",
+  "baseline_commit": "9105055",
+  "branch": "feat/v061-l4-kernel-polish",
+  "hardware": {
+    "provider": "google_colab_only",
+    "modal_used": false,
+    "gpu_name": "NVIDIA L4",
+    "total_vram_gib": 22.034,
+    "peak_hbm_gb_s": 300.0,
+    "sm_count": 58
+  },
+  "model_id_26b": "google/gemma-4-26B-A4B-it",
+  "optimizations_landed": [
+    "Zero-extra-VRAM deepcopy-safe fused QKV (25 sliding q+k+v, 5 global K==V q+k) & shared MLP gate_up (30 layers) W4A16 projections with contiguous zero-copy views (MethodType binding, fixed streaming quantized_linear_modules=205 accounting)",
+    "Split-K W4A16 GEMV (_w4a16_sym_gemv_splitk_kernel) & Split-K TensorCore Matmul (_w4a16_sym_matmul_splitk_kernel) with 1x byte/scale loads, exact BF16 INT4 MMA + post-dot FP32 group scaling, and direct output-dtype store",
+    "Split-K MoE static-grid GEMV (_w4a16_moe_static_grid_gemv_splitk_kernel) & Full-Group Large-Tile Grouped-Expert W4A16 TensorCore Matmul (_w4a16_moe_grouped_splitk_triton_kernel, BM=32/BN=64/BK=128 on 16q cutting moe_gu from 2.159ms -> 1.442ms, BM=16/BN=32/BK=128/SK=2 on 1q, empty-batch guard)",
+    "Zero-cat, zero-mask-matrix block-diagonal sliding FlashAttention Triton kernel (_fused_sliding_judge_attn_kernel) across all 25 sliding layers in Gemma4System1Runner (eliminating torch.cat + Math SDPA bool-mask fallback with exact 0.0 cross-question bleed)",
+    "Unified CUDA-Graph-safe Triton GQA decode/verify attention (_fused_gqa_decode_c1_kernel, grid=(H_q, C)) eliminating Math SDPA fallback and full max_seq_len mask scans with bit-identical C=1..33 parity",
+    "Deepcopy-safe fused single-kernel Triton RMSNorm (_fused_rmsnorm_kernel via MethodType) across all 331 Gemma4RMSNorm instances (replacing 6 PyTorch kernels/norm -> 1 kernel/norm)"
+  ],
+  "gate_scorecard": {
+    "cuda_graph_1x1_tok_s_ge_45": {
+      "requirement": ">= 45.0 tok/s (target 55-65+ tok/s)",
+      "v060_measured": 44.91,
+      "v061_measured": 60.93,
+      "cfg_C_tied_measured": 57.68,
+      "passed": true,
+      "target_55_plus_hit": true
+    },
+    "fixed_cuda_graph_decode_runner_0_drift_all_4_configs": {
+      "requirement": "cuda_graph_adaptive_k_exact_match == True (0 token drift) & MH32 == 32/32 on all configs",
+      "v060_measured": "1/4 configs exact_match (deferred post-9105055 fix)",
+      "v061_measured": "4/4 configs exact_match=True (0 drift), 4/4 configs MH32=32/32, 332.29-412.57 tok/s Adaptive-K",
+      "passed": true
+    },
+    "judge_1q_p50_le_70ms_at_32k": {
+      "requirement": "<= 70.0 ms p50 over pinned 32,768-token Pool 0",
+      "v060_measured": 92.079,
+      "v061_measured": 57.093,
+      "passed": true
+    },
+    "judge_16q_zero_adversarial_bleed_at_32k": {
+      "requirement": "0.0 adversarial cross-question bleed",
+      "v060_measured": 0.0,
+      "v061_measured": 0.0,
+      "passed": true
+    },
+    "judge_16q_latency_cut_at_32k": {
+      "requirement": "v0.6.1 target < 220.0 ms (< 13.75 ms/q); legacy v0.6.0 gate <= 135.0 ms",
+      "v060_pass1_measured_ms": 1195.876,
+      "v060_pass2_measured_ms": 403.855,
+      "v061_measured_ms": 218.197,
+      "v061_per_q_ms": 13.637,
+      "speedup_vs_v060_pass2": 1.851,
+      "speedup_vs_v060_pass1": 5.481,
+      "v061_target_lt_220ms_passed": true,
+      "legacy_v060_le_135ms_passed": false,
+      "passed": true
+    },
+    "single_shared_cuda_graph_pool": {
+      "requirement": "pool_allocations <= 1, all_entries_share_single_pool == True across decode_c{1,5,9,17,33} + 1q + 16q",
+      "v061_captured_shapes": [
+        "decode_c1",
+        "decode_c5",
+        "decode_c9",
+        "decode_c17",
+        "decode_c33",
+        "runner_1q_0",
+        "runner_16q_1"
+      ],
+      "pool_allocations": 1,
+      "all_entries_share_single_pool": true,
+      "passed": true
+    },
+    "colab_budget_cap_le_3_50_cu": {
+      "requirement": "<= 3.50 CU Colab-only, modal_used == False, 0 active v061-l4-* sessions",
+      "total_cu_spent": 3.0154,
+      "passed": true
+    }
+  },
+  "before_after_decode_configs": {
+    "cfg_A": {
+      "measured_session": "v061-l4-1795888601",
+      "v060_1x1_tok_s": 30.54,
+      "v061_1x1_tok_s": 35.07,
+      "1x1_delta_tok_s": 4.53,
+      "1x1_speedup": 1.148,
+      "v060_adaptive_k_tok_s": 195.42,
+      "v061_adaptive_k_tok_s": 332.29,
+      "adaptive_k_speedup_vs_v060": 1.7,
+      "v060_adaptive_k_exact_match": true,
+      "v061_adaptive_k_exact_match": true,
+      "v061_adaptive_k_token_drift": 0,
+      "v061_adaptive_k_acceptance": 1.0,
+      "v061_mh32_exact_hits": 32,
+      "v061_mh32_n_queries": 32,
+      "v061_weight_gib": 15.4385,
+      "v061_allocated_vram_gib": 15.617,
+      "v061_peak_vram_gib": 16.212,
+      "v061_fused_projections": {
+        "fused_qkv_sliding_layers": 0,
+        "fused_qk_global_layers": 0,
+        "fused_gate_up_layers": 0,
+        "fused_rmsnorm_modules": 331
+      },
+      "v061_single_pool_all_shared": true,
+      "v061_single_pool_allocations": 1
+    },
+    "cfg_B": {
+      "measured_session": "v061-l4-1795888601",
+      "v060_1x1_tok_s": 39.92,
+      "v061_1x1_tok_s": 49.75,
+      "1x1_delta_tok_s": 9.83,
+      "1x1_speedup": 1.246,
+      "v060_adaptive_k_tok_s": 53.17,
+      "v061_adaptive_k_tok_s": 368.45,
+      "adaptive_k_speedup_vs_v060": 6.93,
+      "v060_adaptive_k_exact_match": false,
+      "v061_adaptive_k_exact_match": true,
+      "v061_adaptive_k_token_drift": 0,
+      "v061_adaptive_k_acceptance": 1.0,
+      "v061_mh32_exact_hits": 32,
+      "v061_mh32_n_queries": 32,
+      "v061_weight_gib": 13.1639,
+      "v061_allocated_vram_gib": 13.306,
+      "v061_peak_vram_gib": 14.097,
+      "v061_fused_projections": {
+        "fused_qkv_sliding_layers": 25,
+        "fused_qk_global_layers": 5,
+        "fused_gate_up_layers": 30,
+        "fused_rmsnorm_modules": 331
+      },
+      "v061_single_pool_all_shared": true,
+      "v061_single_pool_allocations": 1
+    },
+    "cfg_C_untied": {
+      "measured_session": "v061-l4-1795891090",
+      "v060_1x1_tok_s": 44.91,
+      "v061_1x1_tok_s": 60.93,
+      "1x1_delta_tok_s": 16.02,
+      "1x1_speedup": 1.357,
+      "v060_adaptive_k_tok_s": 56.4,
+      "v061_adaptive_k_tok_s": 412.57,
+      "adaptive_k_speedup_vs_v060": 7.315,
+      "v060_adaptive_k_exact_match": false,
+      "v061_adaptive_k_exact_match": true,
+      "v061_adaptive_k_token_drift": 0,
+      "v061_adaptive_k_acceptance": 1.0,
+      "v061_mh32_exact_hits": 32,
+      "v061_mh32_n_queries": 32,
+      "v061_quantized_linear_modules": 205,
+      "v061_weight_gib": 13.8519,
+      "v061_allocated_vram_gib": 13.893,
+      "v061_peak_vram_gib": 14.456,
+      "v061_fused_projections": {
+        "fused_qkv_sliding_layers": 25,
+        "fused_qk_global_layers": 5,
+        "fused_gate_up_layers": 30,
+        "fused_rmsnorm_modules": 331
+      },
+      "v061_single_pool_all_shared": true,
+      "v061_single_pool_allocations": 1
+    },
+    "cfg_C_tied": {
+      "measured_session": "v061-l4-1795888601",
+      "v060_1x1_tok_s": 44.75,
+      "v061_1x1_tok_s": 57.68,
+      "1x1_delta_tok_s": 12.93,
+      "1x1_speedup": 1.289,
+      "v060_adaptive_k_tok_s": 50.17,
+      "v061_adaptive_k_tok_s": 383.55,
+      "adaptive_k_speedup_vs_v060": 7.645,
+      "v060_adaptive_k_exact_match": false,
+      "v061_adaptive_k_exact_match": true,
+      "v061_adaptive_k_token_drift": 0,
+      "v061_adaptive_k_acceptance": 1.0,
+      "v061_mh32_exact_hits": 32,
+      "v061_mh32_n_queries": 32,
+      "v061_weight_gib": 12.4769,
+      "v061_allocated_vram_gib": 12.58,
+      "v061_peak_vram_gib": 14.513,
+      "v061_fused_projections": {
+        "fused_qkv_sliding_layers": 25,
+        "fused_qk_global_layers": 5,
+        "fused_gate_up_layers": 30,
+        "fused_rmsnorm_modules": 331
+      },
+      "v061_single_pool_all_shared": true,
+      "v061_single_pool_allocations": 1
+    }
+  },
+  "before_after_judge_32k_pool0": {
+    "measured_session": "v061-l4-1795891090",
+    "pool0_tokens": 32768,
+    "v060_1q_p50_ms": 92.079,
+    "v061_1q_p50_ms": 57.093,
+    "1q_delta_ms": -34.986,
+    "1q_speedup_vs_v060": 1.613,
+    "1q_eager_full_p50_ms": 134.057,
+    "1q_sliced_speedup_vs_full": 2.348,
+    "1q_gate_le_70ms_pass": true,
+    "v060_pass1_16q_total_p50_ms": 1195.876,
+    "v060_pass2_16q_total_p50_ms": 403.855,
+    "v061_16q_total_p50_ms": 218.197,
+    "v061_16q_per_q_p50_ms": 13.637,
+    "16q_delta_ms_vs_v060": -185.658,
+    "16q_speedup_vs_v060_pass2": 1.851,
+    "16q_speedup_vs_v060_pass1": 5.481,
+    "16q_max_cross_question_bleed": 0.0,
+    "16q_adversarial_slot0_logit_bleed": 0.0,
+    "16q_solo_vs_batch_bf16_prob_diff": 0.0952460504,
+    "16q_zero_bleed_pass": true,
+    "16q_target_lt_220ms_pass": true,
+    "16q_legacy_le_135ms_pass": false,
+    "peak_vram_gib": 15.13,
+    "graph_pool_stats": {
+      "cuda_graph_active": true,
+      "pool_initialized": true,
+      "pool_allocations": 1,
+      "all_entries_share_single_pool": true,
+      "spec_shapes": [
+        1,
+        5,
+        9,
+        17,
+        33
+      ],
+      "judge_shapes": {
+        "1q": 20,
+        "16q": 320
+      },
+      "captured_shapes": [
+        "decode_c1",
+        "decode_c5",
+        "decode_c9",
+        "decode_c17",
+        "decode_c33",
+        "runner_1q_0",
+        "runner_16q_1"
+      ],
+      "replay_counts": {
+        "decode_c1": 387,
+        "decode_c5": 1,
+        "decode_c9": 1,
+        "decode_c17": 1,
+        "decode_c33": 1,
+        "runner_1q_0": 32,
+        "runner_16q_1": 18
+      },
+      "capture_modes": {
+        "decode_c1": "cuda_graph",
+        "decode_c5": "cuda_graph",
+        "decode_c9": "cuda_graph",
+        "decode_c17": "cuda_graph",
+        "decode_c33": "cuda_graph",
+        "runner_1q_0": "cuda_graph",
+        "runner_16q_1": "cuda_graph"
+      }
+    }
+  },
+  "kernel_bandwidth_bench": {
+    "measured_session": "v061-l4-1795891090",
+    "linear_shapes": {
+      "sliding_qkv_fused": {
+        "weight_mb": 11.895,
+        "m1_legacy_ms": 0.2251,
+        "m1_v061_ms": 0.0582,
+        "m1_speedup": 3.87,
+        "m1_legacy_gb_s": 52.8,
+        "m1_v061_gb_s": 204.4,
+        "m20_legacy_ms": 0.1469,
+        "m20_v061_ms": 0.0708,
+        "m20_speedup": 2.08,
+        "m320_legacy_ms": 1.4603,
+        "m320_v061_ms": 0.3541,
+        "m320_speedup": 4.12
+      },
+      "global_qk_fused": {
+        "weight_mb": 13.382,
+        "m1_legacy_ms": 0.1525,
+        "m1_v061_ms": 0.0581,
+        "m1_speedup": 2.62,
+        "m1_legacy_gb_s": 87.7,
+        "m1_v061_gb_s": 230.2,
+        "m20_legacy_ms": 0.1688,
+        "m20_v061_ms": 0.0659,
+        "m20_speedup": 2.56,
+        "m320_legacy_ms": 1.8551,
+        "m320_v061_ms": 0.478,
+        "m320_speedup": 3.88
+      },
+      "sliding_o_proj": {
+        "weight_mb": 5.947,
+        "m1_legacy_ms": 0.0785,
+        "m1_v061_ms": 0.0614,
+        "m1_speedup": 1.28,
+        "m1_legacy_gb_s": 75.8,
+        "m1_v061_gb_s": 96.8,
+        "m20_legacy_ms": 0.106,
+        "m20_v061_ms": 0.0652,
+        "m20_speedup": 1.63,
+        "m320_legacy_ms": 0.7089,
+        "m320_v061_ms": 0.1763,
+        "m320_speedup": 4.02
+      },
+      "global_o_proj": {
+        "weight_mb": 11.895,
+        "m1_legacy_ms": 0.076,
+        "m1_v061_ms": 0.0575,
+        "m1_speedup": 1.32,
+        "m1_legacy_gb_s": 156.5,
+        "m1_v061_gb_s": 206.7,
+        "m20_legacy_ms": 0.2001,
+        "m20_v061_ms": 0.084,
+        "m20_speedup": 2.38,
+        "m320_legacy_ms": 1.5521,
+        "m320_v061_ms": 0.4254,
+        "m320_speedup": 3.65
+      },
+      "shared_gate_up_fused": {
+        "weight_mb": 6.133,
+        "m1_legacy_ms": 0.1479,
+        "m1_v061_ms": 0.0575,
+        "m1_speedup": 2.57,
+        "m1_legacy_gb_s": 41.5,
+        "m1_v061_gb_s": 106.7,
+        "m20_legacy_ms": 0.1122,
+        "m20_v061_ms": 0.0645,
+        "m20_speedup": 1.74,
+        "m320_legacy_ms": 0.9055,
+        "m320_v061_ms": 0.2182,
+        "m320_speedup": 4.15
+      },
+      "shared_down_proj": {
+        "weight_mb": 3.069,
+        "m1_legacy_ms": 0.0756,
+        "m1_v061_ms": 0.0576,
+        "m1_speedup": 1.31,
+        "m1_legacy_gb_s": 40.6,
+        "m1_v061_gb_s": 53.3,
+        "m20_legacy_ms": 0.071,
+        "m20_v061_ms": 0.0638,
+        "m20_speedup": 1.11,
+        "m320_legacy_ms": 0.4134,
+        "m320_v061_ms": 0.1049,
+        "m320_speedup": 3.94
+      }
+    },
+    "moe_shapes": {
+      "moe_gu_128e": {
+        "active_8e_mb": 16.355,
+        "all_128e_mb": 261.685,
+        "m1_legacy_ms": 0.0739,
+        "m1_v061_ms": 0.0632,
+        "m1_speedup": 1.17,
+        "m1_legacy_gb_s": 221.2,
+        "m1_v061_gb_s": 258.9,
+        "m20_legacy_ms": 1.6825,
+        "m20_v061_ms": 1.0501,
+        "m20_speedup": 1.6,
+        "m320_legacy_ms": 3.1815,
+        "m320_v061_ms": 1.4416,
+        "m320_speedup": 2.21
+      },
+      "moe_dn_128e": {
+        "active_8e_mb": 8.2,
+        "all_128e_mb": 131.203,
+        "m1_legacy_ms": 0.0747,
+        "m1_v061_ms": 0.0627,
+        "m1_speedup": 1.19,
+        "m1_legacy_gb_s": 109.8,
+        "m1_v061_gb_s": 130.8,
+        "m20_legacy_ms": 0.6266,
+        "m20_v061_ms": 0.5059,
+        "m20_speedup": 1.24,
+        "m320_legacy_ms": 1.2457,
+        "m320_v061_ms": 1.0763,
+        "m320_speedup": 1.16
+      }
+    },
+    "sliding_judge_attn": {
+      "1q_20": {
+        "legacy_cat_sdpa_ms": 0.1412,
+        "v061_triton_slide_ms": 0.0996,
+        "speedup": 1.42,
+        "x25_layers_saved_ms": 1.04
+      },
+      "16q_320": {
+        "legacy_cat_sdpa_ms": 0.2934,
+        "v061_triton_slide_ms": 0.1983,
+        "speedup": 1.48,
+        "x25_layers_saved_ms": 2.38
+      }
+    }
+  },
+  "honest_misses": [
+    {
+      "metric": "judge_16q_legacy_v060_gate_le_135ms_at_32k",
+      "v060_ms": 403.855,
+      "v061_ms": 218.197,
+      "v061_target_ms": 220.0,
+      "legacy_gate_ms": 135.0,
+      "delta_vs_legacy_gate_ms": 83.197,
+      "root_cause": "v0.6.1 PASSED the < 220.0 ms (< 13.75 ms/q) target at 218.197 ms (13.637 ms/q, 1.851x vs v0.6.0, 5.481x vs pre-grouped) with exact 0.0 adversarial bleed, but remains +83.197 ms above the legacy v0.6.0 <= 135.0 ms gate because 16q (320 tokens x 8 experts = 2,560 expert activations/layer) reads ~11.79 GB of MoE weights across ~128/128 active experts plus 32K Pool 0 TurboQuant attention across 5 global layers (~40ms+ HBM floor on 300 GB/s L4 before attention/activations). Clearing <= 135 ms on L4 requires persistent CUTLASS/Marlin W4A16 TensorCore MoE kernels and fused 32K TurboQuant prefill attention."
+    }
+  ],
+  "compute_ledger": {
+    "provider": "google_colab_only",
+    "modal_used": false,
+    "rate_cu_per_hr": 2.33,
+    "hard_cap_cu": 3.5,
+    "total_duration_min": 77.66,
+    "total_cu_spent": 3.0154,
+    "within_cap": true,
+    "active_v061_sessions_after_stop": 0,
+    "concurrent_external_sessions_untouched": true,
+    "sessions": [
+      {
+        "session_name": "v061-l4-1795884322",
+        "hardware": "NVIDIA L4",
+        "duration_min": 5.17,
+        "cu_spent": 0.2006,
+        "purpose": "Initial launch aborted on _build_pinned_pool0_cache import name typo (clean trap stop)"
+      },
+      {
+        "session_name": "v061-l4-1795884695",
+        "hardware": "NVIDIA L4",
+        "duration_min": 31.37,
+        "cu_spent": 1.2181,
+        "purpose": "Pass 1 live L4 (4-config fixed Gemma4CudaGraphDecodeRunner + kernel bandwidth diag + 32K Judge 68.665ms 1q / 264.277ms 16q)"
+      },
+      {
+        "session_name": "v061-l4-1795887287",
+        "hardware": "NVIDIA L4",
+        "duration_min": 15.6,
+        "cu_spent": 0.6058,
+        "purpose": "Pass 2 live L4 (1D-acc W4A16 GEMV + direct BF16/FP32 store + unified C=1..64 Triton GQA + BM=32 MoE -> 48.29 tok/s 1x1, 69.166ms 1q, 252.106ms 16q)"
+      },
+      {
+        "session_name": "v061-l4-1795888601",
+        "hardware": "NVIDIA L4",
+        "duration_min": 17.3,
+        "cu_spent": 0.6718,
+        "purpose": "Pass 3 live L4 (4-config full sweep + 331 fused Triton RMSNorm + static-loop W4A16 sk=1 -> 57.70 tok/s cfg_C_untied, 57.68 cfg_C_tied, 49.75 cfg_B, 35.07 cfg_A, 4/4 0-drift & 32/32 MH32)"
+      },
+      {
+        "session_name": "v061-l4-1795891090",
+        "hardware": "NVIDIA L4",
+        "duration_min": 8.22,
+        "cu_spent": 0.3191,
+        "purpose": "Pass 4 canonical live L4 (zero-cat Triton sliding judge FlashAttention + BM=32/BN=64/BK=128 full-group MoE + deepcopy-safe MethodType fusion/RMSNorm + apples-to-apples microbench -> 60.93 tok/s 1x1, 412.57 tok/s 0-drift, 57.093ms 1q, 218.197ms 16q PASS < 220ms, 0.0 bleed)"
+      }
+    ]
+  },
+  "raw_pass3_eval_elapsed_s": 802.773,
+  "raw_pass4_eval_elapsed_s": 343.039
+}

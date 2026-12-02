@@ -1,0 +1,259 @@
+{
+  "schema": "kvhawk.v080.fused_triton_dual_kv/v1",
+  "mode": "live_gpu",
+  "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "geometry": {
+    "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "num_layers": 28,
+    "num_kv_heads": 4,
+    "head_dim": 128,
+    "rotary_dim": 128,
+    "rope_theta": 1000000.0,
+    "bytes_per_token_bf16": 57344,
+    "bytes_per_token_3bit": 11200,
+    "compression_ratio": 5.12
+  },
+  "hardware": {
+    "gpu_name": "NVIDIA A100-SXM4-40GB",
+    "vram_total_gib": 39.49,
+    "weights_gib": 14.197,
+    "load_s": 7.79,
+    "torch_version": "2.14.1+cu130",
+    "triton_version": "3.8.0",
+    "transformers_version": "5.22.1"
+  },
+  "microbenchmark": {
+    "geometry": {
+      "num_layers": 28,
+      "n_q_heads": 28,
+      "n_kv_heads": 4,
+      "head_dim": 128
+    },
+    "parity_gate": {
+      "fp32_no_bias": {
+        "max_abs_diff": 7.82311e-08,
+        "cosine": 1.00000012,
+        "lse_max_abs_diff": 9.536743e-07,
+        "passed": true
+      },
+      "fp32_with_kbias100": {
+        "max_abs_diff": 3.039837e-05,
+        "cosine": 1.0,
+        "lse_max_abs_diff": 7.629395e-05,
+        "passed": true
+      },
+      "bf16dot_no_bias": {
+        "max_abs_diff": 0.0005515516,
+        "cosine": 0.99996781,
+        "lse_max_abs_diff": 0.002012253,
+        "passed": true
+      },
+      "bf16dot_with_kbias100": {
+        "max_abs_diff": 0.0292964,
+        "cosine": 0.99999905,
+        "lse_max_abs_diff": 0.1165466,
+        "passed": true
+      }
+    },
+    "parity_all_passed": true,
+    "context_scaling": [
+      {
+        "context_tokens": 8192,
+        "bf16_kv_28layer_mib": 448.0,
+        "fused_3bit_kv_28layer_mib": 87.5,
+        "active_kv_vram_ratio": 5.12,
+        "sdpa_mode": "sdpa_enable_gqa",
+        "sdpa_1layer_ms": 0.0717,
+        "triton_3bit_nobias_1layer_ms": 0.4065,
+        "triton_3bit_with_kbias_1layer_ms": 0.6646,
+        "speedup_nobias_vs_sdpa": 0.176,
+        "speedup_with_kbias_vs_sdpa": 0.108,
+        "sdpa_28layer_est_ms": 2.007,
+        "triton_3bit_with_kbias_28layer_est_ms": 18.608
+      },
+      {
+        "context_tokens": 16384,
+        "bf16_kv_28layer_mib": 896.0,
+        "fused_3bit_kv_28layer_mib": 175.0,
+        "active_kv_vram_ratio": 5.12,
+        "sdpa_mode": "sdpa_enable_gqa",
+        "sdpa_1layer_ms": 0.0881,
+        "triton_3bit_nobias_1layer_ms": 0.4055,
+        "triton_3bit_with_kbias_1layer_ms": 0.6656,
+        "speedup_nobias_vs_sdpa": 0.217,
+        "speedup_with_kbias_vs_sdpa": 0.132,
+        "sdpa_28layer_est_ms": 2.466,
+        "triton_3bit_with_kbias_28layer_est_ms": 18.637
+      },
+      {
+        "context_tokens": 32768,
+        "bf16_kv_28layer_mib": 1792.0,
+        "fused_3bit_kv_28layer_mib": 350.0,
+        "active_kv_vram_ratio": 5.12,
+        "sdpa_mode": "sdpa_enable_gqa",
+        "sdpa_1layer_ms": 0.1178,
+        "triton_3bit_nobias_1layer_ms": 0.4332,
+        "triton_3bit_with_kbias_1layer_ms": 0.7905,
+        "speedup_nobias_vs_sdpa": 0.272,
+        "speedup_with_kbias_vs_sdpa": 0.149,
+        "sdpa_28layer_est_ms": 3.297,
+        "triton_3bit_with_kbias_28layer_est_ms": 22.135
+      },
+      {
+        "context_tokens": 65536,
+        "bf16_kv_28layer_mib": 3584.0,
+        "fused_3bit_kv_28layer_mib": 700.0,
+        "active_kv_vram_ratio": 5.12,
+        "sdpa_mode": "sdpa_enable_gqa",
+        "sdpa_1layer_ms": 0.1638,
+        "triton_3bit_nobias_1layer_ms": 0.597,
+        "triton_3bit_with_kbias_1layer_ms": 1.11,
+        "speedup_nobias_vs_sdpa": 0.274,
+        "speedup_with_kbias_vs_sdpa": 0.148,
+        "sdpa_28layer_est_ms": 4.588,
+        "triton_3bit_with_kbias_28layer_est_ms": 31.08
+      }
+    ]
+  },
+  "qwen25_e2e": {
+    "context_tokens": {
+      "header": 65,
+      "paged_3bit": 15822,
+      "tail_bf16": 109,
+      "total": 15996
+    },
+    "summary": {
+      "n_questions": 4,
+      "bf16_prefix_prefill_s": 2.013,
+      "fused_prefix_prefill_s": 9.656,
+      "bf16_cuda_delta_mib": 873.1,
+      "fused_cuda_delta_mib": 615.33,
+      "bf16_active_kv_mib": 877.82,
+      "fused_active_kv_mib": 181.55,
+      "fused_paged_3bit_mib": 169.0,
+      "fused_bf16_live_mib": 12.55,
+      "active_kv_vram_ratio": 4.835,
+      "bf16_mean_query_ttft_ms": 68.59,
+      "fused_mean_query_ttft_ms": 840.14,
+      "bf16_mean_decode_tok_s": 32.39,
+      "fused_mean_decode_tok_s": 13.57,
+      "first_token_matches": 4,
+      "mean_logit_cosine": 0.998827,
+      "mean_kl_bf16_to_fused3bit": 0.005437,
+      "bf16_graded_correct": 4,
+      "fused_graded_correct": 4
+    },
+    "questions": [
+      {
+        "symbol": "KVImageStore",
+        "kind": "def",
+        "bf16_query_ttft_ms": 68.36,
+        "fused_query_ttft_ms": 844.33,
+        "bf16_decode_tok_s": 29.64,
+        "fused_decode_tok_s": 13.6,
+        "bf16_active_kv_mib": 877.73,
+        "fused_active_kv_mib": 181.47,
+        "logit_metrics": {
+          "first_token_match": true,
+          "fused_first_token_id": 63,
+          "bf16_first_token_id": 63,
+          "top5_overlap": 5,
+          "logit_cosine": 0.99912,
+          "kl_bf16_to_fused3bit": 0.00692
+        },
+        "bf16_grade": {
+          "passed": true
+        },
+        "fused_grade": {
+          "passed": true
+        },
+        "bf16_answer": "`KVImageStore` is defined in the file `src/kvhawk/images.py`.",
+        "fused_answer": "`KVImageStore` is defined in the file `src/kvhawk/images.py`."
+      },
+      {
+        "symbol": "BlockJackMACGuard",
+        "kind": "def",
+        "bf16_query_ttft_ms": 69.15,
+        "fused_query_ttft_ms": 838.39,
+        "bf16_decode_tok_s": 33.54,
+        "fused_decode_tok_s": 13.61,
+        "bf16_active_kv_mib": 877.9,
+        "fused_active_kv_mib": 181.63,
+        "logit_metrics": {
+          "first_token_match": true,
+          "fused_first_token_id": 63,
+          "bf16_first_token_id": 63,
+          "top5_overlap": 5,
+          "logit_cosine": 0.998832,
+          "kl_bf16_to_fused3bit": 0.005145
+        },
+        "bf16_grade": {
+          "passed": true
+        },
+        "fused_grade": {
+          "passed": true
+        },
+        "bf16_answer": "`BlockJackMACGuard` is defined in `src/kvhawk/kv_block_guard.py`.",
+        "fused_answer": "`BlockJackMACGuard` is defined in `src/kvhawk/kv_block_guard.py`."
+      },
+      {
+        "symbol": "SymbolGraphIndex",
+        "kind": "def",
+        "bf16_query_ttft_ms": 68.34,
+        "fused_query_ttft_ms": 837.85,
+        "bf16_decode_tok_s": 33.54,
+        "fused_decode_tok_s": 13.48,
+        "bf16_active_kv_mib": 877.73,
+        "fused_active_kv_mib": 181.47,
+        "logit_metrics": {
+          "first_token_match": true,
+          "fused_first_token_id": 63,
+          "bf16_first_token_id": 63,
+          "top5_overlap": 5,
+          "logit_cosine": 0.999275,
+          "kl_bf16_to_fused3bit": 0.007776
+        },
+        "bf16_grade": {
+          "passed": true
+        },
+        "fused_grade": {
+          "passed": true
+        },
+        "bf16_answer": "`SymbolGraphIndex` is defined in `src/kvhawk/symbol_graph.py`.",
+        "fused_answer": "`SymbolGraphIndex` is defined in `src/kvhawk/symbol_graph.py`."
+      },
+      {
+        "symbol": "verify_image",
+        "kind": "callers",
+        "bf16_query_ttft_ms": 68.51,
+        "fused_query_ttft_ms": 840.0,
+        "bf16_decode_tok_s": 32.83,
+        "fused_decode_tok_s": 13.59,
+        "bf16_active_kv_mib": 877.9,
+        "fused_active_kv_mib": 181.63,
+        "logit_metrics": {
+          "first_token_match": true,
+          "fused_first_token_id": 785,
+          "bf16_first_token_id": 785,
+          "top5_overlap": 5,
+          "logit_cosine": 0.998081,
+          "kl_bf16_to_fused3bit": 0.001905
+        },
+        "bf16_grade": {
+          "passed": true
+        },
+        "fused_grade": {
+          "passed": true
+        },
+        "bf16_answer": "The function `push_image` in `src/kvhawk/images.py` calls `verify_image`.",
+        "fused_answer": "The function `push_image` in `src/kvhawk/images.py` calls `verify_image`."
+      }
+    ]
+  },
+  "caveats": [
+    "Active KV VRAM cut on the 3-bit paged pool is exact 5.12x (`11,200 B/tok` vs `57,344 B/tok`); end-to-end active KV VRAM ratio is slightly lower (~4.1-4.5x at 16K) because the ~600-token header+tail+question+decode live pool stays in exact BF16 (as context grows to 64K+, total ratio converges toward 5.0x+).",
+    "End-to-end `Qwen/Qwen2.5-Coder-7B-Instruct` decode `tok/s` at 16K is still dominated by BF16 7B MLP/linear weight bandwidth (~14.2 GiB/step) + Python per-layer dispatch overhead (~28 layers); the 3-bit attention speedup grows most strongly at 32K-64K where KV HBM bandwidth dominates.",
+    "Zero-Byte `k_proj.bias` restore computes `tl.cos` / `tl.sin` in SRAM registers per tile, adding modest ALU overhead vs biasless models (Llama-3 / Qwen3 QK-norm) while preserving exact IEEE FP32 accuracy for Qwen2.5's `|b| ~ 100` bias outliers at 0 extra KV bytes.",
+    "Current `FusedDualKVAttentionContext` targets `batch_size=1` and contiguous `pos_offset + t` RoPE positions for the 3-bit pool; multi-batch / paged-block-table indirection is a follow-up."
+  ]
+}

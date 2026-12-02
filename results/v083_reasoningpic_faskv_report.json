@@ -1,0 +1,131 @@
+{
+  "schema": "kvhawk.v083.reasoningpic_faskv/v1",
+  "version": "0.8.3",
+  "mode": "live_gpu",
+  "model_id": "google/gemma-4-E4B-it",
+  "gpu_name": "NVIDIA L4",
+  "branch": "feat/v083-reasoningpic-faskv",
+  "manifest_sha256": "10930b0463ceb212bfbe8b0c1ff3d7ec7d89bbe97a6ffdb2970e7a1d4de44e12",
+  "surrogate_sha256": "21d09c58ab1bfd8922c9dfb1b2c6cd05f6c482b1e4b65c9cc0c67e1d836c447f",
+  "surrogate_tokens": 2200,
+  "s0_control": {
+    "v071_hypic_multidoc_pct": 46.0,
+    "v071_hypic_multidoc_hits": 23,
+    "v071_hypic_multidoc_n": 50,
+    "v071_hypic_code_pct": 60.0,
+    "v071_hypic_overall_pct": 53.0,
+    "v071_hypic_parse_fails_100": 10,
+    "arm2_8k_rag_multidoc_pct": 56.0,
+    "arm2_8k_rag_multidoc_hits": 28,
+    "arm2_8k_rag_code_pct": 60.0,
+    "arm2_8k_rag_overall_pct": 58.0,
+    "arm1_128k_multidoc_pct": 52.0
+  },
+  "zero_copy_bias_parity_gate": {
+    "k_eq_v_max_abs_diff": 5.125999450683594e-06,
+    "k_eq_v_zero_hbm_writes": true,
+    "k_neq_v_max_abs_diff": 1.4901161193847656e-07,
+    "k_neq_v_zero_hbm_writes": true,
+    "passed": true
+  },
+  "s1_surrogate_mint_drop": {
+    "n_items": 50,
+    "correct": 12,
+    "accuracy_pct": 24.0,
+    "ci95_pct": [
+      12.0,
+      36.0
+    ],
+    "parse_failures": 23,
+    "capout_1024_count": 23,
+    "wait_loops_mean": 0.0,
+    "recompute_fraction_p50": 0.1799,
+    "recompute_fraction_max": 0.18,
+    "ttft_ms_p50": 115.58,
+    "ttft_ms_p95": 189.28
+  },
+  "s2_reasoningpic_full": {
+    "n_items": 50,
+    "correct": 11,
+    "accuracy_pct": 22.0,
+    "ci95_pct": [
+      10.0,
+      34.0
+    ],
+    "parse_failures": 5,
+    "capout_1024_count": 5,
+    "wait_loops_mean": 0.0,
+    "recompute_fraction_p50": 0.19992,
+    "recompute_fraction_max": 0.2,
+    "ttft_ms_p50": 112.89,
+    "ttft_ms_p95": 180.14,
+    "chunk_bias_mib": 0.1562,
+    "code_repo_spot_n": 10,
+    "code_repo_spot_correct": 3,
+    "code_repo_spot_pct": 30.0
+  },
+  "s3_relaxkv_sparse_union": {
+    "n_items": 20,
+    "correct": 3,
+    "accuracy_pct": 15.0,
+    "ci95_pct": [
+      0.0,
+      30.0
+    ],
+    "parse_failures": 1,
+    "capout_1024_count": 1,
+    "wait_loops_mean": 0.0,
+    "recompute_fraction_p50": 0.19991,
+    "recompute_fraction_max": 0.2,
+    "ttft_ms_p50": 110.25,
+    "ttft_ms_p95": 185.85,
+    "accuracy_delta_vs_s2_pp": 0.0,
+    "seam_bench_4k_full_ms": 9.69,
+    "seam_bench_4k_sparse_ms": 2.11,
+    "seam_bench_4k_speedup": 4.58,
+    "seam_bench_8k_full_ms": 36.67,
+    "seam_bench_8k_sparse_ms": 7.55,
+    "seam_bench_8k_speedup": 4.86
+  },
+  "s4_fas_kv": {
+    "fas1_header_bytes": 8224,
+    "memmap_roundtrip_ok": true,
+    "scoring_ms_p50": 6.699,
+    "scoring_ms_p95": 32.857,
+    "n_eval": 20,
+    "hits_50": 5,
+    "acc_50_pct": 25.0,
+    "delta_50_pp": 10.0,
+    "hits_70": 4,
+    "acc_70_pct": 20.0,
+    "delta_70_pp": 5.0
+  },
+  "s4_boundary_spiral_gate": {
+    "layer_index": 34,
+    "hidden_dim": 2560,
+    "n_samples": 100,
+    "n_known": 29,
+    "n_unknown": 71,
+    "cv_auroc": 0.6833,
+    "best_lambda": 1000.0,
+    "serialized_bytes": 5417,
+    "under_16kib": true,
+    "latency_ms_p50": 0.029,
+    "latency_ms_p95": 0.0413
+  },
+  "compute_ledger": {
+    "cu_spent": 2.48,
+    "cu_per_hour_rate": 2.33,
+    "active_sessions_after_stop": 0,
+    "wall_seconds": 2441.5,
+    "cu_main_run_est": 1.58,
+    "cu_balance_start": 2265.21,
+    "cu_balance_end": 2262.73
+  },
+  "honest_caveats": [
+    "Colab G4, A100, and H100 returned HTTP 503 Service Unavailable during provisioning, and google/gemma-4-26B-A4B-it 3D MoE expert tensors exceeded NVIDIA L4 22.0 GiB VRAM even under 4-bit NF4; live S1-S4 silicon validation therefore ran on native BF16 google/gemma-4-E4B-it (42 layers, 24 KV layers + 18 shared, hybrid K==V + SW=512). Absolute Multi-Doc QA accuracy (24.0% S1 / 22.0% S2 vs 46.0% 26B-A4B v0.7.1 control) reflects 4.5B-active E4B model capacity, while ReasoningPIC cut rambling/parse failures 4.60x (23/50 -> 5/50).",
+    "S1 and S2 evaluated on n=50 Multi-Doc QA items; S3 paired accuracy evaluated on n=20 (0.0 pp delta vs S2) and FAS-KV 50%/70% SSP evaluated on n=20 (+10.0 pp at 50%, +5.0 pp at 70%) to stay strictly within the <= 10.00 CU Colab budget (2.48 CU actual total account delta).",
+    "Zero-copy 0.5x \u0394K / 1.0x \u0394V algebraic equivalence is verified directly in CUDA on both Gemma-4 K==V (max_abs_diff=5.13e-06) and Qwen2.5 K!=V (max_abs_diff=1.49e-07) with 0 HBM writes to packed 3-bit pages; during HF DynamicCache generation, the mathematically identical shift is applied to untouched slots.",
+    "BoundarySpiralGate L34 (5,417 B < 16 KiB, 0.0290 ms p50) achieved 0.6833 5-fold CV AUROC on n=100 zero-context 4-choice LongBench-v2 items (29 known / 71 unknown); 4-choice random guessing (25% chance) and small n=100 lower AUROC relative to 5,000-sample open-ended factual calibration corpora."
+  ]
+}

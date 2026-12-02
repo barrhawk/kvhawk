@@ -1,0 +1,120 @@
+KVHawk 60-second demo  (kvhawk 0.7.1, python 3.13.16, Tier A + Tier B)
+mount a real repo once -> ask fast, repeatedly -> patch a stale fact live -> reject tampering
+target: snapshot of the installed kvhawk package source (/usr/local/lib/python3.13/dist-packages/kvhawk), demo*.py excluded
+
+[1] Mint: compile kvhawk/ into a verified .kvimage (one-time cold cost)
+    repo   : /tmp/kvhawk_demo_src_r6n52w6m/kvhawk
+    mode   : lexical (Zero-PyTorch CPU; tree-sitter AST chunks + token TLB + symbol graph)
+    minted : 51 files -> 2708 AST/line blocks, 1429 symbols, 4969 graph edges
+    on disk: 10.97 MiB in 10 SHA-256 pinned files (digest 3b4aa611b0e3cbad...)
+    time   : 8.31 s  (cold mint -- paid once per repo state)
+
+[2] Mount: a fresh workspace maps the image from disk (verify SHA-256, zero re-encode)
+    mounted 2708 blocks (832,496 indexed tokens), verified=True, reencoded_files=0
+    time   : 36.1 ms  vs mint 8.31 s  -> 230x cheaper to reuse than to rebuild
+
+[3] Ask: 5 questions x 5 rounds against the mounted store
+    Q  where is KVImageStore defined?               -> images.py:260-262 (rank 1/1)  PASS matches source
+         first 5.56 ms | repeat p50 0.28 ms over 4 repeats
+    Q  where is BlockJackMACGuard defined?          -> kv_block_guard.py:234-236 (rank 1/1)  PASS matches source
+         first 0.52 ms | repeat p50 0.26 ms over 4 repeats
+    Q  where is SymbolGraphIndex defined?           -> symbol_graph.py:535-537 (rank 1/1)  PASS matches source
+         first 0.53 ms | repeat p50 0.26 ms over 4 repeats
+    Q  what calls verify_image()?                   -> 6 callers: KVImageStore::import_image (images.py), OCIRegistryClient::pull_image (images.py), export_image (images.py), main (cli.py) ...  PASS every caller file really mentions it
+         first 3.34 ms | repeat p50 0.70 ms over 4 repeats
+    Q  "where is the layer checksum verified before a kvlayer is stacked"
+         -> workspace.py:5744 load_layer
+         -> kv_context_api.py:967 checkpoint_kvlayer
+         -> mcp_server.py:310
+         (free-text BM25-style lexical ranking; shown, not graded)
+         first 3.46 ms | repeat p50 2.51 ms over 4 repeats
+    => first-ask p50 3.34 ms, repeat-ask p50 0.29 ms (no re-mint; first call pays a one-time lazy symbol-graph warmup)
+
+[4] Errata: .kvlayer renames compute_layer_digest() -> compute_kvlayer_digest() live, then rolls back
+    before : find_symbol(compute_layer_digest) -> layers.py:47; 3 files mention it: layers.py, phase_contract_gate.py, workspace.py
+    commit : +288 blocks, 288 stale blocks tombstoned, layer sha256 1649c0e0ca6302aa...  in 504.8 ms
+    after  : find_symbol(compute_kvlayer_digest) -> layers.py:47 [layer:errata-rename]  PASS served from the errata layer
+    stale  : 0 hits still carry 'compute_layer_digest' across find_symbol + search(top-20) + graph  PASS zero stale leaks
+    rollback: popped 288 blocks, restored 288 in 5.71 ms; find_symbol(compute_layer_digest) -> same block 1359, compute_kvlayer_digest -> 0 hits  PASS original answer restored
+
+[5] Tamper: flip bytes/bits and watch the integrity checks reject them
+    (a) .kvimage : flipped 1 bit at byte 1,647,698 of string_pool.bin on disk
+        verify_image -> KVImage checksum mismatch on 'string_pool.bin'  (33.6 ms full re-hash)  PASS rejected
+        fresh mount  -> PASS refused, nothing mounted
+        byte restored -> verify OK again: True
+    (b) .kvlayer : saved errata layer re-stacked verified in 240.0 ms (no re-encode, answer ok=True); then 1 byte of a stored block's text edited
+        load_layer -> Layer checksum mismatch (12.3 ms)  PASS rejected, stack untouched
+    (c) BlockJack: signed 2708 block-table entries (HMAC-SHA256 + KVGuard shadow) in 435.4 ms; verified lookup p50 5.48 us
+        flipped bit 3 of seq_len on block 937 (the 'KVImageStore' answer) -> block_table_bitflip_or_tamper in 22.7 us  PASS rejected
+        note: on CPU there is no GPU KV slab; data_ptr is a synthetic logical address. This runs the same MAC/invariant code that guards CUDA block tables, not a GPU-memory attack.
+
+[6] Tier B (GPU): 3-bit pre-RoPE paged .kvimage on Gemma-4 26B-A4B vs BF16 full prefill
+    plan   : 74 blocks from 12 files, ~30,313 tokens (est.), 9 answer-bearing blocks, 2 live-tail blocks
+    Q0  In which file is `KVImageStore` defined? Name the file.  (truth: images.py:262)
+    Q1  In which file is `BlockJackMACGuard` defined? Name the file.  (truth: kv_block_guard.py:236)
+    Q2  In which file is `SymbolGraphIndex` defined? Name the file.  (truth: symbol_graph.py:537)
+    Q3  Name one function in the excerpts that calls `verify_image`, and its file.  (truth: cli.py:411 main, images.py:637 export_image, images.py:728 import_image)
+    $ python -m kvhawk.demo_tierb_3bit mint --plan /content/tierb3b/plan.json --out /content/tierb3b/repo.kvimage --json /content/tierb3b/mint.json --segment-tokens 4096 --left-ctx 256   (mint, fresh process)
+      [tierb3] model google/gemma-4-26B-A4B-it W4A16 cfg_C_untied loaded in 160.5s | weights 13.8519 GiB | alloc 13.893 GiB
+      [tierb3] K==V gate: min_layer_mean_cos=0.98264 selected_k_eq_v=True
+      [tierb3] MINT 30,266 tokens / 71 blocks -> 58,716,040 B KV (1940.0 B/tok 3-bit vs 20,480 B/tok BF16 K+V) in 27.66s (model load 160.47s excluded)
+      [tierb3] mint done -> /content/tierb3b/mint.json
+    mint   : 30,266 tokens / 71 blocks / 12 files -> 56.00 MiB 3-bit KV on disk in 27.66 s (+ model load 160.47s, one-time)
+    units  : 8 mint segments (<= 4096 tok each, left_ctx=256 tok behind <bos>; no attention across segments)
+    bytes  : 1940.0 B/tok (3-bit K==V, 5 global layers) vs 20,480 B/tok BF16 K+V (10.56x smaller); K==V gate min cos 0.98264
+    $ python -m kvhawk.demo_tierb_3bit serve --image /content/tierb3b/repo.kvimage --json /content/tierb3b/serve.json --hypic-seam-window 0   (cold restart + serve, fresh process)
+      [tierb3] .kvimage verified: 10 files SHA-256 OK in 175.2 ms
+      [tierb3] model google/gemma-4-26B-A4B-it W4A16 cfg_C_untied loaded in 157.5s | weights 13.8519 GiB | alloc 13.893 GiB
+      [tierb3] CUDAGraph decode captured: mode=cuda_graph in 9179.3 ms
+      [tierb3] cold boot: verify 175 ms, mount 76 ms, header sink 4888 ms, Triton warmup 14.8s, CUDAGraph 9179 ms (cuda_graph); paged 29,743 tok (8 units) + live tail 523 tok
+      [tierb3] Q0 3bit: page-in 22.5 ms, TTFT 727 ms, 32.38 tok/s (CUDAGraph), peak 14.936 GiB, PASS | '`KVImageStore` is defined in the file `images.py`.'
+      [tierb3] CUDAGraph parity gate (Q0): step1 argmax=True, cos=0.999982, max_diff=0.50867, multi-step=16/16 exact=True, eager=7.35 -> CUDAGraph=32.38 tok/s (4.41x) | PASS
+      [tierb3] Q1 3bit: page-in 23.7 ms, TTFT 722 ms, 32.64 tok/s (CUDAGraph), peak 14.938 GiB, PASS | '`BlockJackMACGuard` is defined in the file `kv_block_guard.py`.'
+      [tierb3] Q2 3bit: page-in 24.3 ms, TTFT 735 ms, 32.78 tok/s (CUDAGraph), peak 14.936 GiB, PASS | '`SymbolGraphIndex` is defined in the file `symbol_graph.py`.'
+      [tierb3] Q3 3bit: page-in 25.5 ms, TTFT 753 ms, 32.93 tok/s (CUDAGraph), peak 14.939 GiB, PASS | 'The function `export_image` calls `verify_image` in the file `images.py`.'
+      [tierb3] ablation hypic_w32 Q0: seam 1023 ms, TTFT 1764 ms, 32.38 tok/s, PASS | '`KVImageStore` is defined in the file `images.py`.'
+      [tierb3] ablation hypic_w32 Q1: seam 998 ms, TTFT 1738 ms, 32.51 tok/s, PASS | '`BlockJackMACGuard` is defined in the file `kv_block_guard.py`.'
+      [tierb3] ablation hypic_w32 Q2: seam 999 ms, TTFT 1756 ms, 32.39 tok/s, PASS | '`SymbolGraphIndex` is defined in the file `symbol_graph.py`.'
+      [tierb3] ablation hypic_w32 Q3: seam 998 ms, TTFT 1740 ms, 32.55 tok/s, PASS | 'The function `export_image` calls `verify_image` in the file `images.py`.'
+      [tierb3] Q0 bf16: TTFT 17498 ms, peak 16.989 GiB, PASS, parity {'first_token_match': True, 'top5_overlap': 4, 'logit_cosine': 0.99246, 'max_abs_logit_diff': 4.7863, 'kl_bf16_to_3bit': 0.01564} | '`KVImageStore` is defined in the `images.py` file.'
+      [tierb3] Q1 bf16: TTFT 17235 ms, peak 16.479 GiB, PASS, parity {'first_token_match': True, 'top5_overlap': 4, 'logit_cosine': 0.96869, 'max_abs_logit_diff': 8.3887, 'kl_bf16_to_3bit': 0.03465} | '`BlockJackMACGuard` is defined in the `kv_block_guard.py` file.'
+      [tierb3] Q2 bf16: TTFT 17130 ms, peak 16.48 GiB, PASS, parity {'first_token_match': True, 'top5_overlap': 4, 'logit_cosine': 0.98375, 'max_abs_logit_diff': 6.2412, 'kl_bf16_to_3bit': 0.02119} | '`SymbolGraphIndex` is defined in the `symbol_graph.py` file.'
+      [tierb3] Q3 bf16: TTFT 17168 ms, peak 16.48 GiB, PASS, parity {'first_token_match': True, 'top5_overlap': 5, 'logit_cosine': 0.98197, 'max_abs_logit_diff': 5.1511, 'kl_bf16_to_3bit': 0.24011} | 'The function `export_image` in `images.py` calls `verify_image`.'
+      [tierb3] serve done -> /content/tierb3b/serve.json
+    cold   : model load 157.46s, verify 175.2 ms, mount 76.3 ms, Triton warmup 14.82 s, CUDAGraph 9.18 s (cuda_graph); paged 29,743 tok + live tail 523 tok + header 45 tok
+    Q0  In which file is `KVImageStore` defined? Name the file.
+        3-bit: page-in 22.5 ms | TTFT 726.6 ms | 32.38 tok/s (CUDAGraph) | peak 14.936 GiB | PASS  A: `KVImageStore` is defined in the file `images.py`.
+        BF16 : full prefill 30,351 tok | TTFT 17.50 s | 8.86 tok/s | peak 16.989 GiB | PASS  A: `KVImageStore` is defined in the `images.py` file.
+        parity: first token MATCH, top-5 overlap 4/5, logit cos 0.99246, KL(bf16||3bit) 0.01564
+    Q1  In which file is `BlockJackMACGuard` defined? Name the file.
+        3-bit: page-in 23.7 ms | TTFT 722.5 ms | 32.64 tok/s (CUDAGraph) | peak 14.938 GiB | PASS  A: `BlockJackMACGuard` is defined in the file `kv_block_guard.py`.
+        BF16 : full prefill 30,352 tok | TTFT 17.24 s | 8.95 tok/s | peak 16.479 GiB | PASS  A: `BlockJackMACGuard` is defined in the `kv_block_guard.py` file.
+        parity: first token MATCH, top-5 overlap 4/5, logit cos 0.96869, KL(bf16||3bit) 0.03465
+    Q2  In which file is `SymbolGraphIndex` defined? Name the file.
+        3-bit: page-in 24.3 ms | TTFT 735.2 ms | 32.78 tok/s (CUDAGraph) | peak 14.936 GiB | PASS  A: `SymbolGraphIndex` is defined in the file `symbol_graph.py`.
+        BF16 : full prefill 30,351 tok | TTFT 17.13 s | 8.62 tok/s | peak 16.48 GiB | PASS  A: `SymbolGraphIndex` is defined in the `symbol_graph.py` file.
+        parity: first token MATCH, top-5 overlap 4/5, logit cos 0.98375, KL(bf16||3bit) 0.02119
+    Q3  Name one function in the excerpts that calls `verify_image`, and its file.
+        3-bit: page-in 25.5 ms | TTFT 753.4 ms | 32.93 tok/s (CUDAGraph) | peak 14.939 GiB | PASS  A: The function `export_image` calls `verify_image` in the file `images.py`.
+        BF16 : full prefill 30,353 tok | TTFT 17.17 s | 8.82 tok/s | peak 16.48 GiB | PASS  A: The function `export_image` in `images.py` calls `verify_image`.
+        parity: first token MATCH, top-5 overlap 5/5, logit cos 0.98197, KL(bf16||3bit) 0.24011
+    => TTFT p50 730.9 ms (3-bit page-in + live tail/question prefill) vs 17.20 s (BF16 full prefill) -> 23.54x; decode p50 32.71 tok/s; peak VRAM 14.939 vs 16.989 GiB
+       CUDAGraph parity (Q0): step1 argmax=True, cos=0.999982, multi-step=16/16 (exact=True), eager 7.35 -> CUDAGraph 32.38 tok/s (4.41x) | PASS
+       graded vs source: 3-bit 4/4, BF16 4/4; first-token agreement 4/4
+       Honest scope: K==V single-buffer is Gemma-4-specific (global layers); <= 4096-tok segments minted with left_ctx=256 tok (0% seam recompute); sliding layers only see the live tail.
+
+==============================================================================
+ SUMMARY (Tier A, CPU, zero PyTorch)
+==============================================================================
+  mint (one-time)    :     8.31 s   51 files / 2708 blocks / 10.97 MiB
+  remount from disk  :    36.1 ms   (230x cheaper than re-minting)
+  ask, first / p50   :    3.34 ms / 0.29 ms   answers match source: True
+  errata commit      :   504.8 ms   stale hits = 0, rollback ok = True (5.71 ms)
+  tamper rejected    : image=True  layer=True  blockjack=True (22.7 us)
+  wall clock (steps) :    10.19 s
+  verdict            : ALL CHECKS PASSED
+
+Caveat: the cold mint is a one-time cost; KVHawk is strongest on code repos (symbols, callers, errata) and still trails plain 8K RAG on multi-doc prose (LongBench-v2 Multi-Doc 46% vs 56%).
+Not shown in Tier A: model-backed answers / TTFT (needs --gpu), dense ONNX retrieval (--mode hybrid_cpu, downloads a model).
+  Tier B (3bit): google/gemma-4-26B-A4B-it on NVIDIA L4: TTFT p50 730.9 ms (3-bit paged) vs 17.20 s (BF16 full prefill); graded 4/4 vs 4/4; first-token match 4/4
+total wall clock incl. imports/cleanup: 505.26 s

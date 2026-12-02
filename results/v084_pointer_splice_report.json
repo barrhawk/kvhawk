@@ -1,0 +1,232 @@
+{
+  "schema": "kvhawk.v084.pointer_splice/v1",
+  "mode": "live_gpu",
+  "elapsed_sec": 182.37,
+  "phase0_git_data": {
+    "tokenizer": "google/gemma-4-E2B-it",
+    "n_examples": 120,
+    "total_verbatim_spans": 4533,
+    "min_span_len": 6,
+    "total_copy_tokens": 860614,
+    "total_tgt_tokens": 925807,
+    "copy_token_fraction": 0.9296,
+    "lossless_reconstruction_pct": 100.0
+  },
+  "phase1_stage1_fsm": {
+    "mode": "live_gpu",
+    "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "n_tasks": 10,
+    "search_replace_apply_pct": 0.0,
+    "search_replace_ast_valid_pct": 0.0,
+    "fsm_opcode_apply_pct": 100.0,
+    "fsm_ast_valid_pct": 60.0,
+    "search_replace_avg_tokens": 82.8,
+    "fsm_opcode_avg_tokens": 28.8,
+    "output_token_cut_pct": 65.22,
+    "fsm_oob_violations": 0,
+    "per_task": [
+      {
+        "task_id": "t01_replace_clamp_guard",
+        "op_hint": "REPLACE",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 109,
+        "fsm_apply": true,
+        "fsm_ast_ok": false,
+        "fsm_tokens": 29
+      },
+      {
+        "task_id": "t02_replace_normalize_eps",
+        "op_hint": "REPLACE",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 99,
+        "fsm_apply": true,
+        "fsm_ast_ok": false,
+        "fsm_tokens": 31
+      },
+      {
+        "task_id": "t03_insert_budget_reset",
+        "op_hint": "INSERT",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 102,
+        "fsm_apply": true,
+        "fsm_ast_ok": true,
+        "fsm_tokens": 31
+      },
+      {
+        "task_id": "t04_replace_budget_remaining_clamp",
+        "op_hint": "REPLACE",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 91,
+        "fsm_apply": true,
+        "fsm_ast_ok": false,
+        "fsm_tokens": 30
+      },
+      {
+        "task_id": "t05_replace_ratio_zero_div",
+        "op_hint": "REPLACE",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 74,
+        "fsm_apply": true,
+        "fsm_ast_ok": false,
+        "fsm_tokens": 29
+      },
+      {
+        "task_id": "t06_replace_format_ratio_pct",
+        "op_hint": "REPLACE",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 60,
+        "fsm_apply": true,
+        "fsm_ast_ok": true,
+        "fsm_tokens": 35
+      },
+      {
+        "task_id": "t07_delete_legacy_flag",
+        "op_hint": "DELETE",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 30,
+        "fsm_apply": true,
+        "fsm_ast_ok": true,
+        "fsm_tokens": 12
+      },
+      {
+        "task_id": "t08_insert_retry_max_const",
+        "op_hint": "INSERT",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 47,
+        "fsm_apply": true,
+        "fsm_ast_ok": true,
+        "fsm_tokens": 27
+      },
+      {
+        "task_id": "t09_replace_header_lower",
+        "op_hint": "REPLACE",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 77,
+        "fsm_apply": true,
+        "fsm_ast_ok": true,
+        "fsm_tokens": 39
+      },
+      {
+        "task_id": "t10_splice_duplicate_helper",
+        "op_hint": "SPLICE",
+        "sr_apply": false,
+        "sr_ast_ok": false,
+        "sr_tokens": 139,
+        "fsm_apply": true,
+        "fsm_ast_ok": true,
+        "fsm_tokens": 25
+      }
+    ]
+  },
+  "phase2_stage2_lora": {
+    "mode": "live_gpu",
+    "model": "google/gemma-4-E2B-it",
+    "global_layers": [
+      4,
+      9,
+      14
+    ],
+    "lora_rank": 8,
+    "lora_alpha": 16.0,
+    "target_modules": [
+      "q_proj",
+      "o_proj"
+    ],
+    "lora_params": 270336,
+    "pointer_head_params": 1843720,
+    "total_trainable_params": 2114056,
+    "bf16_mib": 4.032,
+    "kv_proj_trainable_params": 0,
+    "train_examples": 93,
+    "val_examples": 24,
+    "train_steps": 160,
+    "train_sec": 33.1,
+    "loss_start": 26.5254,
+    "loss_end": 9.428,
+    "heldout_copy_spans_eval": 65,
+    "heldout_trigger_acc_pct": 96.15,
+    "heldout_trigger_f1_pct": 44.44,
+    "heldout_start_em_pct": 44.62,
+    "heldout_end_em_pct": 4.62,
+    "heldout_span_em_pct": 4.62,
+    "kvimage_sha256_before": "9a78227ec489e975481d62c9f60473c4146a679f77cf11c2ca14c90738564446",
+    "kvimage_sha256_after": "9a78227ec489e975481d62c9f60473c4146a679f77cf11c2ca14c90738564446",
+    "kvimage_sha256_unchanged": true
+  },
+  "phase3_stage3_kv_splice": {
+    "64": {
+      "span_len": 64,
+      "n_trials": 3,
+      "probe_count": 8,
+      "prefill_flop_cut_x": 8.0,
+      "naive_fcd_mean": 36.904,
+      "reasoning_pic_fcd_mean": 42.328,
+      "naive_first_token_match_pct": 33.33,
+      "first_token_match_pct": 66.67,
+      "fallback_rate_pct": 100.0,
+      "full_prefill_ms": 153.31,
+      "naive_rerope_ms": 79.47,
+      "reasoning_pic_ms": 170.05,
+      "latency_speedup_x": 0.9
+    },
+    "128": {
+      "span_len": 128,
+      "n_trials": 3,
+      "probe_count": 8,
+      "prefill_flop_cut_x": 16.0,
+      "naive_fcd_mean": 18.629,
+      "reasoning_pic_fcd_mean": 16.543,
+      "naive_first_token_match_pct": 66.67,
+      "first_token_match_pct": 66.67,
+      "fallback_rate_pct": 100.0,
+      "full_prefill_ms": 152.59,
+      "naive_rerope_ms": 78.63,
+      "reasoning_pic_ms": 164.9,
+      "latency_speedup_x": 0.93
+    },
+    "256": {
+      "span_len": 256,
+      "n_trials": 3,
+      "probe_count": 16,
+      "prefill_flop_cut_x": 16.0,
+      "naive_fcd_mean": 0.257,
+      "reasoning_pic_fcd_mean": 0.908,
+      "naive_first_token_match_pct": 100.0,
+      "first_token_match_pct": 100.0,
+      "fallback_rate_pct": 0.0,
+      "full_prefill_ms": 155.66,
+      "naive_rerope_ms": 79.82,
+      "reasoning_pic_ms": 168.23,
+      "latency_speedup_x": 0.93
+    },
+    "512": {
+      "span_len": 512,
+      "n_trials": 3,
+      "probe_count": 32,
+      "prefill_flop_cut_x": 16.0,
+      "naive_fcd_mean": 32.161,
+      "reasoning_pic_fcd_mean": 3.5,
+      "naive_first_token_match_pct": 66.67,
+      "first_token_match_pct": 100.0,
+      "fallback_rate_pct": 33.33,
+      "full_prefill_ms": 160.78,
+      "naive_rerope_ms": 82.59,
+      "reasoning_pic_ms": 164.77,
+      "latency_speedup_x": 0.98
+    }
+  },
+  "honest_caveats": [
+    "Phase 1 evaluated n=10 single-file Python refactor tasks with greedy decoding.",
+    "Phase 2 trained for 160 steps on 93 git-mined examples (capped to 320 src / 192 tgt tokens) on a single L4 GPU.",
+    "Phase 3 measures PyTorch eager DynamicCache splice + probe overhead (not fused Triton SRAM scatter), so small spans (L=64/128) reflect Python/RoPE loop overhead while larger spans (L=256/512) show the prefill FLOP cut."
+  ]
+}

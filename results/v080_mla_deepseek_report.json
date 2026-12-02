@@ -1,0 +1,342 @@
+{
+  "schema": "kvhawk.v080.mla_deepseek_v2_lite/v1",
+  "model_id": "deepseek-ai/DeepSeek-V2-Lite-Chat",
+  "hardware": {
+    "gpu_name": "NVIDIA A100-SXM4-40GB",
+    "vram_total_gib": 39.49,
+    "model_load_s": 15.8,
+    "model_weights_gib": 29.26,
+    "peak_vram_gib": 33.397,
+    "used_remote_code": false
+  },
+  "geometry": {
+    "model_id": "deepseek-ai/DeepSeek-V2-Lite-Chat",
+    "num_layers": 27,
+    "num_attention_heads": 16,
+    "kv_lora_rank": 512,
+    "qk_nope_head_dim": 128,
+    "qk_rope_head_dim": 64,
+    "v_head_dim": 128,
+    "k_pe_mode": "3bit",
+    "rope_theta": 10000.0,
+    "rope_interleaved": true,
+    "bytes_per_layer_3bit": 220,
+    "bytes_per_token_3bit": 5940,
+    "bytes_per_token_bf16_mla": 31104,
+    "bytes_per_token_bf16_mha": 276480,
+    "compression_vs_bf16_mla": 5.236364,
+    "compression_vs_bf16_mha": 46.545455,
+    "mla_latent_compression_vs_mha": 8.888889
+  },
+  "unquantized_parity": {
+    "selected_rope_interleaved": 1.0,
+    "unquantized_k_max_abs_diff_l0": 0.0,
+    "unquantized_v_max_abs_diff_l0": 0.0
+  },
+  "prior_rung_references": {
+    "gemma4_26b_keqv": {
+      "model_id": "google/gemma-4-26B-A4B-it",
+      "kv_mode": "K == V single-buffer global layers (5/30 global)",
+      "bytes_per_token_bf16": 20480,
+      "bytes_per_token_3bit": 1940,
+      "compression_ratio": 10.5567
+    },
+    "qwen25_coder_7b_dual_kv": {
+      "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "kv_mode": "K != V Dual-Buffer GQA (28L, 4 KV heads, d=128)",
+      "bytes_per_token_bf16": 57344,
+      "bytes_per_token_3bit": 11200,
+      "compression_ratio": 5.12
+    }
+  },
+  "mla_family_presets": {
+    "deepseek_v3": {
+      "model_id": "deepseek-ai/DeepSeek-V3",
+      "num_layers": 61,
+      "num_attention_heads": 128,
+      "kv_lora_rank": 512,
+      "qk_nope_head_dim": 128,
+      "qk_rope_head_dim": 64,
+      "v_head_dim": 128,
+      "k_pe_mode": "3bit",
+      "rope_theta": 10000.0,
+      "rope_interleaved": true,
+      "bytes_per_layer_3bit": 220,
+      "bytes_per_token_3bit": 13420,
+      "bytes_per_token_bf16_mla": 70272,
+      "bytes_per_token_bf16_mha": 4997120,
+      "compression_vs_bf16_mla": 5.236364,
+      "compression_vs_bf16_mha": 372.363636,
+      "mla_latent_compression_vs_mha": 71.111111
+    },
+    "glm_5_3": {
+      "model_id": "zai-org/GLM-5.3",
+      "num_layers": 78,
+      "num_attention_heads": 64,
+      "kv_lora_rank": 512,
+      "qk_nope_head_dim": 128,
+      "qk_rope_head_dim": 64,
+      "v_head_dim": 128,
+      "k_pe_mode": "3bit",
+      "rope_theta": 1000000.0,
+      "rope_interleaved": true,
+      "bytes_per_layer_3bit": 220,
+      "bytes_per_token_3bit": 17160,
+      "bytes_per_token_bf16_mla": 89856,
+      "bytes_per_token_bf16_mha": 3194880,
+      "compression_vs_bf16_mla": 5.236364,
+      "compression_vs_bf16_mha": 186.181818,
+      "mla_latent_compression_vs_mha": 35.555556
+    }
+  },
+  "context": {
+    "header_tokens": 48,
+    "paged_tokens": 17492,
+    "tail_tokens": 101,
+    "total_context_tokens": 17641,
+    "n_segments": 7,
+    "left_ctx_tokens": 256,
+    "segment_max_tokens": 4096
+  },
+  "mint": {
+    "mint_total_s": 2.484,
+    "mint_tokens": 17492,
+    "mint_tok_per_s": 7042.5,
+    "n_segments": 7,
+    "per_segment_ms": [
+      633.37,
+      253.19,
+      444.88,
+      219.14,
+      403.35,
+      256.21,
+      272.99
+    ],
+    "total_segment_bytes": 103902480,
+    "bytes_per_token_3bit": 5940,
+    "bytes_per_token_bf16_mla": 31104,
+    "bytes_per_token_bf16_mha": 276480,
+    "compression_vs_bf16_mla": 5.2364,
+    "compression_vs_bf16_mha": 46.5455
+  },
+  "cold_open_sha256_verify_ms": 296.75,
+  "pinned_host_preload": {
+    "n_tokens": 17492,
+    "n_layers": 27,
+    "total_bytes": 103902480,
+    "pinned": true,
+    "preload_ms": 152.43
+  },
+  "summary": {
+    "graded_paged": "4/4",
+    "graded_bf16": "3/4",
+    "first_token_match": "4/4",
+    "mean_logit_cosine": 0.989859,
+    "mean_kl_bf16_to_paged": 0.198207,
+    "mean_page_in_ms": 138.13,
+    "mean_blockjack_verify_us": 130.21,
+    "mean_paged_ttft_ms": 398.94,
+    "mean_bf16_ttft_ms": 1217.38,
+    "mean_ttft_speedup": 3.05
+  },
+  "questions": [
+    {
+      "id": 0,
+      "kind": "def",
+      "symbol": "KVImageStore",
+      "question": "In which file is `KVImageStore` defined? Name the file.",
+      "paged_answer": "`KVImageStore` is defined in the file `src/kvhawk/images.py`.",
+      "bf16_answer": "`KVImageStore` is defined in the file `src/kvhawk/images.py`.",
+      "paged_correct": true,
+      "bf16_correct": true,
+      "header_prefill_ms": 113.35,
+      "page_in_ms": 139.63,
+      "page_in_breakdown": {
+        "verify_ms": 0.14,
+        "blockjack_verify_us": 132.16,
+        "sha256_reverified": false,
+        "blockjack_verified": true,
+        "used_pinned_host": true,
+        "disk_io_ms": 0.01,
+        "h2d_dequant_proj_rope_ms": 139.48,
+        "total_page_in_ms": 139.63,
+        "paged_tokens": 17492,
+        "header_len": 48,
+        "total_mounted_tokens": 17540
+      },
+      "tail_prefill_ms": 159.15,
+      "paged_ttft_ms": 412.13,
+      "bf16_ttft_ms": 1217.32,
+      "ttft_speedup": 2.95,
+      "paged_decode_tok_s": 10.6,
+      "bf16_decode_tok_s": 11.0,
+      "first_token_match": true,
+      "top1_bf16": 2030,
+      "top1_paged": 2030,
+      "logit_cosine": 0.989093,
+      "kl_bf16_to_paged": 0.023778
+    },
+    {
+      "id": 1,
+      "kind": "def",
+      "symbol": "BlockJackMACGuard",
+      "question": "In which file is `BlockJackMACGuard` defined? Name the file.",
+      "paged_answer": "`BlockJackMACGuard` is defined in the file `src/kvhawk/kv_block_guard.py`.",
+      "bf16_answer": "`BlockJackMACGuard` is defined in the file `src/kvhawk/kv_block_guard.py`.",
+      "paged_correct": true,
+      "bf16_correct": true,
+      "header_prefill_ms": 114.6,
+      "page_in_ms": 137.41,
+      "page_in_breakdown": {
+        "verify_ms": 0.15,
+        "blockjack_verify_us": 139.28,
+        "sha256_reverified": false,
+        "blockjack_verified": true,
+        "used_pinned_host": true,
+        "disk_io_ms": 0.01,
+        "h2d_dequant_proj_rope_ms": 137.25,
+        "total_page_in_ms": 137.41,
+        "paged_tokens": 17492,
+        "header_len": 48,
+        "total_mounted_tokens": 17540
+      },
+      "tail_prefill_ms": 142.6,
+      "paged_ttft_ms": 394.61,
+      "bf16_ttft_ms": 1218.0,
+      "ttft_speedup": 3.09,
+      "paged_decode_tok_s": 11.2,
+      "bf16_decode_tok_s": 11.2,
+      "first_token_match": true,
+      "top1_bf16": 2030,
+      "top1_paged": 2030,
+      "logit_cosine": 0.990505,
+      "kl_bf16_to_paged": 0.120174
+    },
+    {
+      "id": 2,
+      "kind": "def",
+      "symbol": "SymbolGraphIndex",
+      "question": "In which file is `SymbolGraphIndex` defined? Name the file.",
+      "paged_answer": "`SymbolGraphIndex` is defined in the file `src/kvhawk/symbol_graph.py`.",
+      "bf16_answer": "`SymbolGraphIndex` is defined in the file `src/kvhawk/symbol_graph.py`.",
+      "paged_correct": true,
+      "bf16_correct": true,
+      "header_prefill_ms": 112.55,
+      "page_in_ms": 137.59,
+      "page_in_breakdown": {
+        "verify_ms": 0.13,
+        "blockjack_verify_us": 124.88,
+        "sha256_reverified": false,
+        "blockjack_verified": true,
+        "used_pinned_host": true,
+        "disk_io_ms": 0.0,
+        "h2d_dequant_proj_rope_ms": 137.45,
+        "total_page_in_ms": 137.59,
+        "paged_tokens": 17492,
+        "header_len": 48,
+        "total_mounted_tokens": 17540
+      },
+      "tail_prefill_ms": 141.03,
+      "paged_ttft_ms": 391.16,
+      "bf16_ttft_ms": 1216.67,
+      "ttft_speedup": 3.11,
+      "paged_decode_tok_s": 11.2,
+      "bf16_decode_tok_s": 11.1,
+      "first_token_match": true,
+      "top1_bf16": 2030,
+      "top1_paged": 2030,
+      "logit_cosine": 0.988961,
+      "kl_bf16_to_paged": 0.082842
+    },
+    {
+      "id": 3,
+      "kind": "callers",
+      "symbol": "verify_image",
+      "question": "Name one function in the excerpts that calls `verify_image`, and its file.",
+      "paged_answer": "The function that calls `verify_image` is `export_image` in the file `src/kvhawk/images.py (lines 950-978)`.",
+      "bf16_answer": "The function that calls `verify_image` is `store.verify_image(args.ref)`. It is located in the `images.py` file.",
+      "paged_correct": true,
+      "bf16_correct": false,
+      "header_prefill_ms": 112.59,
+      "page_in_ms": 137.88,
+      "page_in_breakdown": {
+        "verify_ms": 0.13,
+        "blockjack_verify_us": 124.51,
+        "sha256_reverified": false,
+        "blockjack_verified": true,
+        "used_pinned_host": true,
+        "disk_io_ms": 0.0,
+        "h2d_dequant_proj_rope_ms": 137.74,
+        "total_page_in_ms": 137.88,
+        "paged_tokens": 17492,
+        "header_len": 48,
+        "total_mounted_tokens": 17540
+      },
+      "tail_prefill_ms": 147.41,
+      "paged_ttft_ms": 397.88,
+      "bf16_ttft_ms": 1217.53,
+      "ttft_speedup": 3.06,
+      "paged_decode_tok_s": 11.2,
+      "bf16_decode_tok_s": 11.2,
+      "first_token_match": true,
+      "top1_bf16": 429,
+      "top1_paged": 429,
+      "logit_cosine": 0.990878,
+      "kl_bf16_to_paged": 0.566035
+    }
+  ],
+  "kvlayer_swap": {
+    "target_file": "src/kvhawk/images.py",
+    "target_seg_index": 5,
+    "old_symbol": "KVImageStore",
+    "new_symbol": "MLAKVImageStore",
+    "new_generation_id": 2,
+    "segments_reminted": 1,
+    "segments_untouched": 6,
+    "incremental_remint_ms": 274.6,
+    "full_mint_ms": 2484.0,
+    "remint_speedup": 9.05,
+    "checks": [
+      {
+        "check": "new_symbol_file",
+        "prompt": "In which file is `MLAKVImageStore` defined? Name the file.",
+        "answer": "`MLAKVImageStore` is defined in the file `src/kvhawk/images.py`.",
+        "passed": true,
+        "stale_hit": false
+      },
+      {
+        "check": "new_symbol_exact_name",
+        "prompt": "What is the exact class name of the KV image store class defined in `src/kvhawk/images.py`? Name only the class.",
+        "answer": "The class name of the KV image store defined in `src/kvhawk/images.py` is `MLAVKVImageStore`.",
+        "passed": false,
+        "stale_hit": false
+      }
+    ],
+    "all_passed": false,
+    "stale_hits": 0
+  },
+  "blockjack_tamper": {
+    "tenant_id": "tenant-deepseek-v2-lite",
+    "clean_segments_verified": 7,
+    "attacks_tested": 3,
+    "attacks_caught": 3,
+    "all_attacks_caught": true,
+    "attacks": [
+      {
+        "attack": "pointer_1bit_flip",
+        "caught": true,
+        "fault_class": "mac_mismatch"
+      },
+      {
+        "attack": "stale_generation_replay",
+        "caught": true,
+        "fault_class": "mac_mismatch"
+      },
+      {
+        "attack": "cross_tenant_mac_reuse",
+        "caught": true,
+        "fault_class": "mac_mismatch"
+      }
+    ]
+  }
+}

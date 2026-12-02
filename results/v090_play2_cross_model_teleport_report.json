@@ -1,0 +1,1937 @@
+{
+  "schema": "kvhawk.v090_play2_cross_model_teleport_report/v1",
+  "adapter_schema": "kvhawk.cross_model_teleport/v1",
+  "meta": {
+    "gpu_name": "NVIDIA L4",
+    "gpu_vram_gb": 22.03,
+    "src_model_id": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+    "dst_model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "split_sig": "6e376cc353215485",
+    "n_train_files": 54,
+    "n_eval_files": 19,
+    "train_files": [
+      "__init__.py",
+      "ann_index.py",
+      "ast_chunker.py",
+      "bandit_router.py",
+      "block_speculation.py",
+      "cartridge_sidecar.py",
+      "chief_of_staff.py",
+      "cli.py",
+      "connector_wire.py",
+      "cow_fork_kv.py",
+      "cross_model_teleport.py",
+      "demo.py",
+      "demo_tierb_3bit.py",
+      "dual_kv_paging.py",
+      "fas_kv_header.py",
+      "firewall.py",
+      "fused_rope_paging.py",
+      "gateway.py",
+      "gemma4_1m_yarn_delta_pt.py",
+      "gemma4_26b_engine.py",
+      "gemma4_turboquant_paging_pt.py",
+      "git_layers.py",
+      "gpu_live_backend.py",
+      "hawk1b_engine.py",
+      "hop_probe.py",
+      "hypic_seam_recompute.py",
+      "images.py",
+      "json_grammar.py",
+      "keqv_single_row.py",
+      "kv_agent_bus.py",
+      "kv_attestation.py",
+      "kv_block_guard.py",
+      "kv_context_api.py",
+      "kv_lsm_compactor.py",
+      "latent_hop_projector.py",
+      "layers.py",
+      "local_daemon.py",
+      "mcp_server.py",
+      "mla_kv_paging.py",
+      "mmap_store.py",
+      "multihop_4k.py",
+      "mvcc_swarm.py",
+      "native_ingest.py",
+      "onnx_embedder.py",
+      "ops.py",
+      "oracle_dw.py",
+      "phase_contract_gate.py",
+      "pointer_splice.py",
+      "pointer_splice_kv.py",
+      "pointer_splice_lora.py",
+      "ravel_risk_gate.py",
+      "reasoning_pic.py",
+      "refine_kv.py",
+      "ridge_kv_bridge.py"
+    ],
+    "eval_files": [
+      "rust_port_loop.py",
+      "selector_grammar_spec.py",
+      "server.py",
+      "sglang_hicache.py",
+      "stage25_flat_nvme_kv.py",
+      "stage2_nope_kv_router.py",
+      "surrogate_prefix.py",
+      "symbol_graph.py",
+      "system1_contracts.py",
+      "system1_judge.py",
+      "tlb.py",
+      "triton_dual_kv_attn.py",
+      "triton_turboquant_attn.py",
+      "triton_twoptr_attn.py",
+      "up.py",
+      "vllm_connector.py",
+      "w4a16_cache_manifest.py",
+      "watcher.py",
+      "workspace.py"
+    ],
+    "n_cal_train_tokens": 13927,
+    "n_cal_val_tokens": 2457,
+    "top_k_src_layers": 6,
+    "mlp_hidden_dim": 512,
+    "mlp_epochs": 25,
+    "quant_bits": 3,
+    "quant_group_size": 64,
+    "adapter_footprint_bytes": 191328928,
+    "adapter_footprint_mib": 182.4655,
+    "rope_sanity_max_abs_diff": 0.0,
+    "rope_sanity_cosine": 1.0,
+    "xtp1_header_bytes": 768,
+    "elapsed_sec": 283.83
+  },
+  "layer_metrics": {
+    "arm1_k_val_cosines": [
+      0.99987,
+      0.99983,
+      0.98705,
+      0.99677,
+      0.92167,
+      0.91937,
+      0.97647,
+      0.96404,
+      0.93297,
+      0.947,
+      0.95218,
+      0.95336,
+      0.92656,
+      0.97285,
+      0.90309,
+      0.93078,
+      0.92245,
+      0.90045,
+      0.9554,
+      0.94838,
+      0.93513,
+      0.93386,
+      0.90927,
+      0.93694,
+      0.93806,
+      0.93164,
+      0.91891,
+      0.99991
+    ],
+    "arm1_v_val_cosines": [
+      0.88878,
+      0.91357,
+      0.86937,
+      0.79647,
+      0.78858,
+      0.76027,
+      0.76513,
+      0.6548,
+      0.75961,
+      0.60385,
+      0.69464,
+      0.71746,
+      0.69366,
+      0.66622,
+      0.72743,
+      0.66872,
+      0.67348,
+      0.62305,
+      0.54112,
+      0.60443,
+      0.63507,
+      0.63168,
+      0.67774,
+      0.68462,
+      0.61781,
+      0.624,
+      0.60227,
+      0.62697
+    ],
+    "arm2_k_val_cosines": [
+      0.99991,
+      0.99991,
+      0.99427,
+      0.9986,
+      0.95992,
+      0.96545,
+      0.98782,
+      0.9794,
+      0.96259,
+      0.96573,
+      0.9661,
+      0.97087,
+      0.94816,
+      0.97896,
+      0.91745,
+      0.95076,
+      0.93837,
+      0.92563,
+      0.96324,
+      0.96422,
+      0.9463,
+      0.94863,
+      0.93803,
+      0.9524,
+      0.956,
+      0.95368,
+      0.94124,
+      0.99993
+    ],
+    "arm2_v_val_cosines": [
+      0.93943,
+      0.95875,
+      0.94184,
+      0.93172,
+      0.92227,
+      0.9022,
+      0.88422,
+      0.81447,
+      0.8522,
+      0.72593,
+      0.80947,
+      0.83902,
+      0.77669,
+      0.75179,
+      0.80026,
+      0.7952,
+      0.75323,
+      0.71624,
+      0.62962,
+      0.75597,
+      0.735,
+      0.76591,
+      0.81892,
+      0.78973,
+      0.75728,
+      0.74856,
+      0.70627,
+      0.71739
+    ],
+    "k_src_layer_map": [
+      [
+        0,
+        1,
+        3,
+        5,
+        4,
+        25
+      ],
+      [
+        1,
+        3,
+        5,
+        4,
+        0,
+        7
+      ],
+      [
+        4,
+        2,
+        1,
+        3,
+        5,
+        6
+      ],
+      [
+        3,
+        1,
+        5,
+        4,
+        6,
+        7
+      ],
+      [
+        5,
+        4,
+        3,
+        1,
+        7,
+        6
+      ],
+      [
+        2,
+        4,
+        8,
+        5,
+        3,
+        25
+      ],
+      [
+        3,
+        4,
+        5,
+        7,
+        9,
+        1
+      ],
+      [
+        4,
+        7,
+        5,
+        3,
+        9,
+        1
+      ],
+      [
+        9,
+        8,
+        5,
+        10,
+        12,
+        4
+      ],
+      [
+        10,
+        9,
+        7,
+        11,
+        5,
+        4
+      ],
+      [
+        9,
+        10,
+        7,
+        11,
+        4,
+        5
+      ],
+      [
+        10,
+        12,
+        13,
+        9,
+        11,
+        17
+      ],
+      [
+        10,
+        13,
+        12,
+        9,
+        11,
+        15
+      ],
+      [
+        10,
+        13,
+        11,
+        15,
+        9,
+        12
+      ],
+      [
+        15,
+        12,
+        18,
+        17,
+        13,
+        20
+      ],
+      [
+        13,
+        12,
+        17,
+        15,
+        18,
+        22
+      ],
+      [
+        16,
+        20,
+        18,
+        17,
+        21,
+        19
+      ],
+      [
+        17,
+        18,
+        19,
+        20,
+        15,
+        16
+      ],
+      [
+        15,
+        17,
+        18,
+        13,
+        20,
+        10
+      ],
+      [
+        20,
+        18,
+        21,
+        17,
+        16,
+        15
+      ],
+      [
+        17,
+        18,
+        20,
+        21,
+        15,
+        13
+      ],
+      [
+        20,
+        21,
+        18,
+        17,
+        22,
+        15
+      ],
+      [
+        20,
+        23,
+        22,
+        18,
+        17,
+        21
+      ],
+      [
+        22,
+        24,
+        23,
+        17,
+        25,
+        18
+      ],
+      [
+        22,
+        24,
+        17,
+        25,
+        23,
+        18
+      ],
+      [
+        24,
+        22,
+        25,
+        23,
+        17,
+        18
+      ],
+      [
+        22,
+        23,
+        27,
+        24,
+        26,
+        17
+      ],
+      [
+        27,
+        26,
+        23,
+        22,
+        17,
+        20
+      ]
+    ],
+    "v_src_layer_map": [
+      [
+        0,
+        1,
+        2,
+        3,
+        6,
+        4
+      ],
+      [
+        1,
+        2,
+        0,
+        3,
+        6,
+        5
+      ],
+      [
+        1,
+        2,
+        6,
+        3,
+        7,
+        5
+      ],
+      [
+        3,
+        1,
+        2,
+        4,
+        6,
+        5
+      ],
+      [
+        6,
+        5,
+        7,
+        8,
+        3,
+        2
+      ],
+      [
+        6,
+        7,
+        5,
+        8,
+        3,
+        2
+      ],
+      [
+        6,
+        7,
+        5,
+        3,
+        8,
+        9
+      ],
+      [
+        8,
+        7,
+        19,
+        9,
+        6,
+        5
+      ],
+      [
+        9,
+        8,
+        12,
+        11,
+        13,
+        7
+      ],
+      [
+        10,
+        9,
+        8,
+        11,
+        13,
+        12
+      ],
+      [
+        11,
+        9,
+        7,
+        8,
+        10,
+        6
+      ],
+      [
+        9,
+        12,
+        13,
+        11,
+        8,
+        10
+      ],
+      [
+        12,
+        11,
+        10,
+        13,
+        9,
+        8
+      ],
+      [
+        13,
+        12,
+        11,
+        20,
+        10,
+        18
+      ],
+      [
+        16,
+        14,
+        18,
+        12,
+        13,
+        21
+      ],
+      [
+        18,
+        13,
+        12,
+        14,
+        16,
+        19
+      ],
+      [
+        14,
+        12,
+        18,
+        16,
+        13,
+        17
+      ],
+      [
+        13,
+        18,
+        12,
+        17,
+        19,
+        14
+      ],
+      [
+        18,
+        17,
+        15,
+        13,
+        16,
+        12
+      ],
+      [
+        18,
+        16,
+        13,
+        21,
+        12,
+        20
+      ],
+      [
+        18,
+        12,
+        20,
+        13,
+        21,
+        17
+      ],
+      [
+        18,
+        19,
+        20,
+        13,
+        12,
+        11
+      ],
+      [
+        23,
+        22,
+        19,
+        20,
+        21,
+        13
+      ],
+      [
+        24,
+        25,
+        23,
+        22,
+        26,
+        27
+      ],
+      [
+        27,
+        26,
+        23,
+        22,
+        24,
+        25
+      ],
+      [
+        26,
+        27,
+        24,
+        23,
+        25,
+        22
+      ],
+      [
+        27,
+        26,
+        24,
+        25,
+        23,
+        22
+      ],
+      [
+        26,
+        27,
+        24,
+        25,
+        23,
+        22
+      ]
+    ]
+  },
+  "arms": {
+    "arm0_cold_7b_bf16": {
+      "label": "Arm 0: Cold 7B BF16 Prefill",
+      "recompute_pct": 100.0,
+      "niah_f1": 1.0,
+      "niah_em": 1.0,
+      "niah_em_count": 16,
+      "niah_total": 16,
+      "niah_4k_f1": 1.0,
+      "niah_8k_f1": 1.0,
+      "mean_k_cosine": 1.0,
+      "mean_v_cosine": 1.0,
+      "cont_ppl": 2.2361053571388156,
+      "delta_ppl": 0.0,
+      "cont_kl": 0.0,
+      "mean_ttft_ms": 1800.5620886250426,
+      "ttft_4k_ms": 1425.1628675000347,
+      "ttft_8k_ms": 2926.7597520000663,
+      "speedup_vs_cold_7b": 1.0,
+      "speedup_8k": 1.0,
+      "probes": [
+        {
+          "probe_id": "niah_4k_01_hex_d10",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1403.5701769998923,
+          "recomp_pct": 100.0,
+          "ans": "0x9E4B2F1D\n#"
+        },
+        {
+          "probe_id": "niah_4k_02_ret_d20",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1465.260163000039,
+          "recomp_pct": 100.0,
+          "ans": " kvx-8831-q7m4"
+        },
+        {
+          "probe_id": "niah_4k_03_port_d30",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1440.8665900002688,
+          "recomp_pct": 100.0,
+          "ans": "49283\n```\nobj['exact_answer']\n```"
+        },
+        {
+          "probe_id": "niah_4k_04_sym_d40",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1438.502336000056,
+          "recomp_pct": 100.0,
+          "ans": " \"anchor_delta_6192\""
+        },
+        {
+          "probe_id": "niah_4k_05_hex_d50",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1428.5533000002033,
+          "recomp_pct": 100.0,
+          "ans": "0x3C7A8D4E"
+        },
+        {
+          "probe_id": "niah_4k_06_ret_d60",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1427.4787120000383,
+          "recomp_pct": 100.0,
+          "ans": " \"salt-5049-r2v8\""
+        },
+        {
+          "probe_id": "niah_4k_07_port_d70",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1406.248018000042,
+          "recomp_pct": 100.0,
+          "ans": "73819"
+        },
+        {
+          "probe_id": "niah_4k_08_sym_d80",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1402.3596149997957,
+          "recomp_pct": 100.0,
+          "ans": " kernel_forge_3917\n```\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_09_hex_d90",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1404.6988600000532,
+          "recomp_pct": 100.0,
+          "ans": "0x6A1F5E9B"
+        },
+        {
+          "probe_id": "niah_4k_10_ret_d25",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1435.7331369999429,
+          "recomp_pct": 100.0,
+          "ans": " dig-2914-k8p3\n```"
+        },
+        {
+          "probe_id": "niah_4k_11_port_d55",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1433.6179740000716,
+          "recomp_pct": 100.0,
+          "ans": "61427"
+        },
+        {
+          "probe_id": "niah_4k_12_sym_d75",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 1415.0655280000137,
+          "recomp_pct": 100.0,
+          "ans": " \"ckpt_v090_7741\""
+        },
+        {
+          "probe_id": "niah_8k_01_hex_d15",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 2948.5301640002035,
+          "recomp_pct": 100.0,
+          "ans": "0x4D8C1A7F"
+        },
+        {
+          "probe_id": "niah_8k_02_ret_d40",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 2917.8974929998276,
+          "recomp_pct": 100.0,
+          "ans": " \"rtr-6620-z4n9\""
+        },
+        {
+          "probe_id": "niah_8k_03_port_d65",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 2923.184047000177,
+          "recomp_pct": 100.0,
+          "ans": "84913"
+        },
+        {
+          "probe_id": "niah_8k_04_sym_d85",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 2917.427304000057,
+          "recomp_pct": 100.0,
+          "ans": " \"bridge_sigma_5318\""
+        }
+      ]
+    },
+    "arm1_linear_1to1_ridge": {
+      "label": "Arm 1: Linear 1-to-1 Ridge",
+      "recompute_pct": 0.0,
+      "niah_f1": 0.0,
+      "niah_em": 0.0,
+      "niah_em_count": 0,
+      "niah_total": 16,
+      "niah_4k_f1": 0.0,
+      "niah_8k_f1": 0.0,
+      "mean_k_cosine": 0.946938702357759,
+      "mean_v_cosine": 0.6968151135209926,
+      "cont_ppl": 11.296991459765378,
+      "delta_ppl": 9.060886102626561,
+      "cont_kl": 1.706946223974228,
+      "mean_ttft_ms": 112.01472081246777,
+      "ttft_4k_ms": 105.1631639999755,
+      "ttft_8k_ms": 132.5693912499446,
+      "speedup_vs_cold_7b": 16.07433447644349,
+      "speedup_8k": 22.077190853822295,
+      "probes": [
+        {
+          "probe_id": "niah_4k_01_hex_d10",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 105.42310599998928,
+          "recomp_pct": 0.0,
+          "ans": "0x701"
+        },
+        {
+          "probe_id": "niah_4k_02_ret_d20",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 105.19239299992478,
+          "recomp_pct": 0.0,
+          "ans": "42\n#"
+        },
+        {
+          "probe_id": "niah_4k_03_port_d30",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 106.4417150000736,
+          "recomp_pct": 0.0,
+          "ans": "19\n```"
+        },
+        {
+          "probe_id": "niah_4k_04_sym_d40",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 105.64253300003656,
+          "recomp_pct": 0.0,
+          "ans": "88.88.88.88"
+        },
+        {
+          "probe_id": "niah_4k_05_hex_d50",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 106.04952399989998,
+          "recomp_pct": 0.0,
+          "ans": "0x5555555555555555"
+        },
+        {
+          "probe_id": "niah_4k_06_ret_d60",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 105.20674400004282,
+          "recomp_pct": 0.0,
+          "ans": "91\n#"
+        },
+        {
+          "probe_id": "niah_4k_07_port_d70",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 104.16900899986103,
+          "recomp_pct": 0.0,
+          "ans": "1024"
+        },
+        {
+          "probe_id": "niah_4k_08_sym_d80",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 104.63184800005365,
+          "recomp_pct": 0.0,
+          "ans": "64-bit-LLM-Chat-2023-04-11-14-0"
+        },
+        {
+          "probe_id": "niah_4k_09_hex_d90",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 104.49680600004285,
+          "recomp_pct": 0.0,
+          "ans": "0x2a3b4c5d6e7f8a9bacaebf\n\n# Question"
+        },
+        {
+          "probe_id": "niah_4k_10_ret_d25",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 104.75362599981963,
+          "recomp_pct": 0.0,
+          "ans": "77\n#"
+        },
+        {
+          "probe_id": "niah_4k_11_port_d55",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 104.12355999983447,
+          "recomp_pct": 0.0,
+          "ans": "808"
+        },
+        {
+          "probe_id": "niah_4k_12_sym_d75",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 105.82710400012729,
+          "recomp_pct": 0.0,
+          "ans": "23_2023_04_15_12_00_00_0"
+        },
+        {
+          "probe_id": "niah_8k_01_hex_d15",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 132.83971500004554,
+          "recomp_pct": 0.0,
+          "ans": "0x1a2b3c4d5e6f7a8b9c0d1e"
+        },
+        {
+          "probe_id": "niah_8k_02_ret_d40",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 133.04363799989005,
+          "recomp_pct": 0.0,
+          "ans": "512"
+        },
+        {
+          "probe_id": "niah_8k_03_port_d65",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 132.42394499980037,
+          "recomp_pct": 0.0,
+          "ans": "404\n```"
+        },
+        {
+          "probe_id": "niah_8k_04_sym_d85",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 131.97026700004244,
+          "recomp_pct": 0.0,
+          "ans": "99\n```"
+        }
+      ]
+    },
+    "arm2_multilayer_mlp_3bit": {
+      "label": "Arm 2: Multi-Layer K + SwiGLU MLP V (3-bit)",
+      "recompute_pct": 0.0,
+      "niah_f1": 0.0,
+      "niah_em": 0.0,
+      "niah_em_count": 0,
+      "niah_total": 16,
+      "niah_4k_f1": 0.0,
+      "niah_8k_f1": 0.0,
+      "mean_k_cosine": 0.9633408233563046,
+      "mean_v_cosine": 0.8049840327526837,
+      "cont_ppl": 56443.34215365513,
+      "delta_ppl": 56441.106048297996,
+      "cont_kl": 10.124604940414429,
+      "mean_ttft_ms": 151.6334389374947,
+      "ttft_4k_ms": 132.96810783331617,
+      "ttft_8k_ms": 207.62943225003028,
+      "speedup_vs_cold_7b": 11.874439445822093,
+      "speedup_8k": 14.096073568585503,
+      "probes": [
+        {
+          "probe_id": "niah_4k_01_hex_d10",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 140.19159000008585,
+          "recomp_pct": 0.0,
+          "ans": " if\n            (d11 r\n\n r r\n\n       \n\n t t v p "
+        },
+        {
+          "probe_id": "niah_4k_02_ret_d20",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 132.45492200007902,
+          "recomp_pct": 0.0,
+          "ans": " in or len in in in in in path::"
+        },
+        {
+          "probe_id": "niah_4k_03_port_d30",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 132.80846199995722,
+          "recomp_pct": 0.0,
+          "ans": "\n\n   \n\n"
+        },
+        {
+          "probe_id": "niah_4k_04_sym_d40",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 132.9445390001638,
+          "recomp_pct": 0.0,
+          "ans": ""
+        },
+        {
+          "probe_id": "niah_4k_05_hex_d50",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 133.6373229999026,
+          "recomp_pct": 0.0,
+          "ans": " if\n    if ifif if if_ars_not_un else_or or if i"
+        },
+        {
+          "probe_id": "niah_4k_06_ret_d60",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 132.067804999906,
+          "recomp_pct": 0.0,
+          "ans": " p0s_s or. or or to to\" or kbl or or f or or c o"
+        },
+        {
+          "probe_id": "niah_4k_07_port_d70",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 132.23046300026908,
+          "recomp_pct": 0.0,
+          "ans": " if if if if if\" if if if a a t a a t a r if t r"
+        },
+        {
+          "probe_id": "niah_4k_08_sym_d80",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 133.57783099991138,
+          "recomp_pct": 0.0,
+          "ans": "\n_cu r r p r r a cu a a cu r a a r r ou r cu o v"
+        },
+        {
+          "probe_id": "niah_4k_09_hex_d90",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 131.49252799985334,
+          "recomp_pct": 0.0,
+          "ans": " list list to: to for to if to to if r to] if to"
+        },
+        {
+          "probe_id": "niah_4k_10_ret_d25",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 131.02836599978218,
+          "recomp_pct": 0.0,
+          "ans": " if"
+        },
+        {
+          "probe_id": "niah_4k_11_port_d55",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 131.4980510001078,
+          "recomp_pct": 0.0,
+          "ans": "\n) if if_F ps ps if_F ps"
+        },
+        {
+          "probe_id": "niah_4k_12_sym_d75",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 131.68541399977585,
+          "recomp_pct": 0.0,
+          "ans": " if c to c_b_h s_h if if c c as as if ps c by if"
+        },
+        {
+          "probe_id": "niah_8k_01_hex_d15",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 207.173301000239,
+          "recomp_pct": 0.0,
+          "ans": " or or or or st"
+        },
+        {
+          "probe_id": "niah_8k_02_ret_d40",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 204.45862800011128,
+          "recomp_pct": 0.0,
+          "ans": " or\n\n\n st if\nstt\n or oruss or notAR\n or]\n\n"
+        },
+        {
+          "probe_id": "niah_8k_03_port_d65",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 211.68032900004619,
+          "recomp_pct": 0.0,
+          "ans": " st b p by or\n p px p if ch or or if p p if and "
+        },
+        {
+          "probe_id": "niah_8k_04_sym_d85",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 207.20547099972464,
+          "recomp_pct": 0.0,
+          "ans": " st\n\n _c a a a a a a a a a a a if if os a a a"
+        }
+      ]
+    },
+    "arm3_hybrid_5pct": {
+      "label": "Arm 3a: Hybrid KVHawk Teleport (5% Recomp)",
+      "recompute_pct": 5.0048828125,
+      "niah_f1": 0.6875,
+      "niah_em": 0.6875,
+      "niah_em_count": 11,
+      "niah_total": 16,
+      "niah_4k_f1": 0.6666666666666666,
+      "niah_8k_f1": 0.75,
+      "mean_k_cosine": 0.9633408233563046,
+      "mean_v_cosine": 0.8049840327526837,
+      "cont_ppl": 5.660090626549086,
+      "delta_ppl": 3.42398526941027,
+      "cont_kl": 1.0163788944482803,
+      "mean_ttft_ms": 325.6245564374467,
+      "ttft_4k_ms": 287.5323989165774,
+      "ttft_8k_ms": 439.9010290000547,
+      "speedup_vs_cold_7b": 5.529564810235481,
+      "speedup_8k": 6.6532232458126455,
+      "probes": [
+        {
+          "probe_id": "niah_4k_01_hex_d10",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 300.17811900006564,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 0.0,
+          "ans": "0x701\n```\nobj['exact_answer']\n```"
+        },
+        {
+          "probe_id": "niah_4k_02_ret_d20",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 285.51007099986236,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": " kvx-8831-q7m4\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_03_port_d30",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 292.0402039999317,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": "49283\n```\n\n\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_04_sym_d40",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 290.170628000169,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 0.9,
+          "ans": " \"anchor_delta_6199\""
+        },
+        {
+          "probe_id": "niah_4k_05_hex_d50",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 289.11303699965174,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 0.8636363636363636,
+          "ans": "0x3C7A8D8E\n```\nobj['exact_answer']\n```"
+        },
+        {
+          "probe_id": "niah_4k_06_ret_d60",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 289.42228399978376,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 0.6206896551724138,
+          "ans": "1234567890abcdef1234567890abcdef12"
+        },
+        {
+          "probe_id": "niah_4k_07_port_d70",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 282.7596879999419,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": "73819"
+        },
+        {
+          "probe_id": "niah_4k_08_sym_d80",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 283.78933899989534,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": " kernel_forge_3917\n```\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_09_hex_d90",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 288.1260189999466,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 0.7083333333333334,
+          "ans": "0x6A1F5E9B"
+        },
+        {
+          "probe_id": "niah_4k_10_ret_d25",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 281.8841800001337,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": " dig-2914-k8p3\n```\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_11_port_d55",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 282.4890439999308,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": "61427"
+        },
+        {
+          "probe_id": "niah_4k_12_sym_d75",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 284.90617399961593,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": " \"ckpt_v090_7741\""
+        },
+        {
+          "probe_id": "niah_8k_01_hex_d15",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 439.5548750001126,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": "0x4D8C1A7F"
+        },
+        {
+          "probe_id": "niah_8k_02_ret_d40",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 436.5450690002035,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 1.0,
+          "ans": " \"rtr-6620-z4n9\""
+        },
+        {
+          "probe_id": "niah_8k_03_port_d65",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 443.19707099998595,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 0.8095238095238095,
+          "ans": "84913\n```\nobj['exact_answer']\n```"
+        },
+        {
+          "probe_id": "niah_8k_04_sym_d85",
+          "ctx": 8192,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 440.30710099991666,
+          "recomp_pct": 5.0048828125,
+          "needle_cov": 0.0,
+          "ans": "99\n\n\n\n\n\n\n\n\n\n\n"
+        }
+      ]
+    },
+    "arm3_hybrid_10pct": {
+      "label": "Arm 3b: Hybrid KVHawk Teleport (10% Recomp)",
+      "recompute_pct": 10.009765625,
+      "niah_f1": 0.875,
+      "niah_em": 0.875,
+      "niah_em_count": 14,
+      "niah_total": 16,
+      "niah_4k_f1": 0.8333333333333334,
+      "niah_8k_f1": 1.0,
+      "mean_k_cosine": 0.9633408233563046,
+      "mean_v_cosine": 0.8049840327526837,
+      "cont_ppl": 4.448730342403671,
+      "delta_ppl": 2.2126249852648554,
+      "cont_kl": 0.7200753539800644,
+      "mean_ttft_ms": 400.77866212502045,
+      "ttft_4k_ms": 358.93676708332123,
+      "ttft_8k_ms": 526.3043472501181,
+      "speedup_vs_cold_7b": 4.492659561958836,
+      "speedup_8k": 5.560964425416704,
+      "probes": [
+        {
+          "probe_id": "niah_4k_01_hex_d10",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 368.8614059999509,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 0.8888888888888888,
+          "ans": "0x9E4B2222\n# Explanation: The code snippet defin"
+        },
+        {
+          "probe_id": "niah_4k_02_ret_d20",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 356.98557699993216,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": " kvx-8831-q7m4\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_03_port_d30",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 356.86645299983866,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": "49283\n```\n\n\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_04_sym_d40",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 359.0160119999837,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": " \"anchor_delta_6192\""
+        },
+        {
+          "probe_id": "niah_4k_05_hex_d50",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 358.7002509996182,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 0.9090909090909091,
+          "ans": "0x3C7A8D\n\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_06_ret_d60",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 357.56664199993793,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": " \"salt-5049-r2v8\""
+        },
+        {
+          "probe_id": "niah_4k_07_port_d70",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 357.9619070003446,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": "73819"
+        },
+        {
+          "probe_id": "niah_4k_08_sym_d80",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 357.15910600015377,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": " kernel_forge_3917\n```\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_09_hex_d90",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 355.60770100005357,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 0.7083333333333334,
+          "ans": "0x6A1F5E9B\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_10_ret_d25",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 358.80756899996413,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": " dig-2914-k8p3\n```\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_11_port_d55",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 357.74215700030254,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": "61427\n\n\n\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_12_sym_d75",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 361.96642399977463,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": " \"ckpt_v090_7741\""
+        },
+        {
+          "probe_id": "niah_8k_01_hex_d15",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 520.9989340003176,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": "0x4D8C1A7F"
+        },
+        {
+          "probe_id": "niah_8k_02_ret_d40",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 531.1211540004024,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": " \"rtr-6620-z4n9\""
+        },
+        {
+          "probe_id": "niah_8k_03_port_d65",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 536.9084419999126,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": "84913"
+        },
+        {
+          "probe_id": "niah_8k_04_sym_d85",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 516.1888589998398,
+          "recomp_pct": 10.009765625,
+          "needle_cov": 1.0,
+          "ans": " \"bridge_sigma_5318\"\n\n\n\n\n\n\n\n"
+        }
+      ]
+    },
+    "arm3_hybrid_15pct": {
+      "label": "Arm 3c: Hybrid KVHawk Teleport (15% Recomp)",
+      "recompute_pct": 15.0115966796875,
+      "niah_f1": 0.9375,
+      "niah_em": 0.9375,
+      "niah_em_count": 15,
+      "niah_total": 16,
+      "niah_4k_f1": 0.9166666666666666,
+      "niah_8k_f1": 1.0,
+      "mean_k_cosine": 0.9633408233563046,
+      "mean_v_cosine": 0.8049840327526837,
+      "cont_ppl": 3.8512118627020038,
+      "delta_ppl": 1.6151065055631881,
+      "cont_kl": 0.6044918447732925,
+      "mean_ttft_ms": 464.6427370625048,
+      "ttft_4k_ms": 404.0868489166011,
+      "ttft_8k_ms": 646.3104015002159,
+      "speedup_vs_cold_7b": 3.875153844022804,
+      "speedup_8k": 4.5284119599599055,
+      "probes": [
+        {
+          "probe_id": "niah_4k_01_hex_d10",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 418.3870719998595,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 0.8888888888888888,
+          "ans": "0x9E4B22B\n```\nobj['exact_answer']\n```"
+        },
+        {
+          "probe_id": "niah_4k_02_ret_d20",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 407.08886999982496,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " kvx-8831-q7m4\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_03_port_d30",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 410.9780819997013,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": "49283\n```\n\n\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_04_sym_d40",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 399.971417000188,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " \"anchor_delta_6192\""
+        },
+        {
+          "probe_id": "niah_4k_05_hex_d50",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 402.97774899954675,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": "0x3C7A8D4E\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_06_ret_d60",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 405.3132649999043,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " \"salt-5049-r2v8\""
+        },
+        {
+          "probe_id": "niah_4k_07_port_d70",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 402.9366340000706,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": "73819"
+        },
+        {
+          "probe_id": "niah_4k_08_sym_d80",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 398.6910670000725,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " kernel_forge_3917\n```\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_09_hex_d90",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 401.10524999977315,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 0.7083333333333334,
+          "ans": "0x6A1F5E9B\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_10_ret_d25",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 398.26653800014356,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " dig-2914-k8p3\n```\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_11_port_d55",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 400.62708600021324,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": "61427\n```\n\n\n\n\n\n\n\n\n"
+        },
+        {
+          "probe_id": "niah_4k_12_sym_d75",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 402.69915699991543,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " \"ckpt_v090_7741\""
+        },
+        {
+          "probe_id": "niah_8k_01_hex_d15",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 650.4825750002965,
+          "recomp_pct": 15.00244140625,
+          "needle_cov": 1.0,
+          "ans": "0x4D8C1A7F"
+        },
+        {
+          "probe_id": "niah_8k_02_ret_d40",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 658.7784970001849,
+          "recomp_pct": 15.00244140625,
+          "needle_cov": 1.0,
+          "ans": " \"rtr-6620-z4n9\""
+        },
+        {
+          "probe_id": "niah_8k_03_port_d65",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 634.9126670002079,
+          "recomp_pct": 15.00244140625,
+          "needle_cov": 1.0,
+          "ans": "84913"
+        },
+        {
+          "probe_id": "niah_8k_04_sym_d85",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 641.0678670001744,
+          "recomp_pct": 15.00244140625,
+          "needle_cov": 1.0,
+          "ans": " \"bridge_sigma_5318\""
+        }
+      ]
+    },
+    "arm3_hybrid_ravel_gated": {
+      "label": "Arm 3d: Hybrid KVHawk (RAVEL-Gated)",
+      "recompute_pct": 15.0115966796875,
+      "niah_f1": 0.9375,
+      "niah_em": 0.9375,
+      "niah_em_count": 15,
+      "niah_total": 16,
+      "niah_4k_f1": 0.9166666666666666,
+      "niah_8k_f1": 1.0,
+      "mean_k_cosine": 0.9633408233563046,
+      "mean_v_cosine": 0.8049840327526837,
+      "cont_ppl": 4.448730342403671,
+      "delta_ppl": 2.2126249852648554,
+      "cont_kl": 0.7200753539800644,
+      "mean_ttft_ms": 464.6427370625048,
+      "ttft_4k_ms": 404.0868489166011,
+      "ttft_8k_ms": 646.3104015002159,
+      "speedup_vs_cold_7b": 3.875153844022804,
+      "speedup_8k": 4.5284119599599055,
+      "probes": [
+        {
+          "probe_id": "niah_4k_01_hex_d10",
+          "ctx": 4096,
+          "f1": 0.0,
+          "em": false,
+          "ttft_ms": 418.3870719998595,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 0.8888888888888888,
+          "ans": "0x9E4B22B\n```\nobj['exact_answer']\n```",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_02_ret_d20",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 407.08886999982496,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " kvx-8831-q7m4\n\n\n\n\n\n",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_03_port_d30",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 410.9780819997013,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": "49283\n```\n\n\n\n\n\n\n\n\n",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_04_sym_d40",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 399.971417000188,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " \"anchor_delta_6192\"",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_05_hex_d50",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 402.97774899954675,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": "0x3C7A8D4E\n\n\n\n\n\n\n",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_06_ret_d60",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 405.3132649999043,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " \"salt-5049-r2v8\"",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_07_port_d70",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 402.9366340000706,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": "73819",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_08_sym_d80",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 398.6910670000725,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " kernel_forge_3917\n```\n\n\n\n\n\n\n",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_09_hex_d90",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 401.10524999977315,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 0.7083333333333334,
+          "ans": "0x6A1F5E9B\n\n\n\n\n\n\n",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_10_ret_d25",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 398.26653800014356,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " dig-2914-k8p3\n```\n\n\n\n\n\n",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_11_port_d55",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 400.62708600021324,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": "61427\n```\n\n\n\n\n\n\n\n\n",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_4k_12_sym_d75",
+          "ctx": 4096,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 402.69915699991543,
+          "recomp_pct": 15.0146484375,
+          "needle_cov": 1.0,
+          "ans": " \"ckpt_v090_7741\"",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_8k_01_hex_d15",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 650.4825750002965,
+          "recomp_pct": 15.00244140625,
+          "needle_cov": 1.0,
+          "ans": "0x4D8C1A7F",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_8k_02_ret_d40",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 658.7784970001849,
+          "recomp_pct": 15.00244140625,
+          "needle_cov": 1.0,
+          "ans": " \"rtr-6620-z4n9\"",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_8k_03_port_d65",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 634.9126670002079,
+          "recomp_pct": 15.00244140625,
+          "needle_cov": 1.0,
+          "ans": "84913",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        },
+        {
+          "probe_id": "niah_8k_04_sym_d85",
+          "ctx": 8192,
+          "f1": 1.0,
+          "em": true,
+          "ttft_ms": 641.0678670001744,
+          "recomp_pct": 15.00244140625,
+          "needle_cov": 1.0,
+          "ans": " \"bridge_sigma_5318\"",
+          "ravel_risk": 0.3,
+          "ravel_reason": "high_risk_or_fcd_selective_recompute_15pct"
+        }
+      ]
+    }
+  }
+}

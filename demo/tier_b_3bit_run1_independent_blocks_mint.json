@@ -1,0 +1,43 @@
+{
+  "phase": "mint",
+  "env": {
+    "gpu": "NVIDIA L4",
+    "vram_total_gib": 22.03,
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "transformers": "5.22.1",
+    "triton": "3.8.0"
+  },
+  "model_load_s": 158.32,
+  "load_stats": {
+    "total_model_gib": 13.8519,
+    "allocated_vram_gib": 13.893,
+    "peak_vram_gib": 14.456,
+    "load_s": 151.141
+  },
+  "image_dir": "/content/tierb3/repo.kvimage",
+  "n_tokens": 30266,
+  "n_blocks": 71,
+  "n_blocks_truncated_511": 16,
+  "n_files": 12,
+  "mint_ms": 26949.1,
+  "extract_quantize_ms": 17633.7,
+  "keqv_gate_ms": 8679.2,
+  "keqv_gate": {
+    "cos_threshold": 0.965,
+    "min_layer_mean_cos": 0.98264,
+    "min_token_cos": 0.97739,
+    "selected_k_eq_v_single_buffer": true,
+    "selected_storage_mode": "single_buffer_v3bit_keqv",
+    "global_bytes_per_token": 1940,
+    "max_triton_vs_pt_kn_diff": 0.0
+  },
+  "kv_data_bytes": 58716040,
+  "disk_bytes_total": 58927644,
+  "bytes_per_token_3bit": 1940.0,
+  "bytes_per_token_bf16_kv": 20480,
+  "bytes_per_token_bf16_keqv": 10240,
+  "compression_vs_bf16_kv": 10.56,
+  "mint_peak_vram_gib": 15.288,
+  "content_sha256": "f21a1a73d633832115ceb403a456360643ff2658557b214dbb34bb08303ea1a8"
+}

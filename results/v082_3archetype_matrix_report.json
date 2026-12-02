@@ -1,0 +1,895 @@
+{
+  "schema": "kvhawk.v082.3archetype_matrix/v1",
+  "version": "0.8.2",
+  "branch": "feat/v082-3archetype-matrix",
+  "dataset": {
+    "name": "THUDM/LongBench-v2",
+    "manifest_items": 100,
+    "manifest_sha256": "10930b0463ceb212bfbe8b0c1ff3d7ec7d89bbe97a6ffdb2970e7a1d4de44e12",
+    "domains": {
+      "Code Repository Understanding": 50,
+      "Multi-Document QA": 50
+    },
+    "scoring": "verbatim upstream result.py (compensated=False, exact extract_answer)",
+    "bootstrap_resamples": 1000
+  },
+  "archetypes_longbench_100": {
+    "gemma4_26b_keqv": {
+      "model_id": "google/gemma-4-26B-A4B-it",
+      "archetype": "Hybrid K==V + Sliding Window (5/30 global)",
+      "source_report": "hypic_longbench_v2_report.json",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "bytes_per_token_bf16": 20480,
+      "bytes_per_token_3bit": 1940,
+      "compression_ratio": 10.56,
+      "bf16_arm": {
+        "name": "Arm 2 (8K Flat BF16 RAG)",
+        "overall_acc_pct": 58.0,
+        "bootstrap_95_ci_pct": [
+          48.0,
+          68.0
+        ],
+        "code_repo_acc_pct": 60.0,
+        "multi_doc_acc_pct": 56.0,
+        "ttft_p50_ms": 845.91,
+        "parse_failures": 6
+      },
+      "kvhawk_arm": {
+        "name": "Arm 3 v0.7.1 HYPIC (3-bit K==V Paged)",
+        "overall_acc_pct": 53.0,
+        "bootstrap_95_ci_pct": [
+          43.0,
+          63.0
+        ],
+        "code_repo_acc_pct": 60.0,
+        "multi_doc_acc_pct": 46.0,
+        "ttft_p50_ms": 441.31,
+        "parse_failures": 10
+      },
+      "paired_mcnemar": {
+        "overall": {
+          "pair": "arm3_v071_hypic_vs_arm2",
+          "n": 100,
+          "acc_a_pct": 53.0,
+          "acc_b_pct": 58.0,
+          "delta_pp": -5.0,
+          "both_win": 45,
+          "a_only_win": 8,
+          "b_only_win": 13,
+          "both_lose": 34,
+          "mcnemar_exact_p": 0.38331
+        },
+        "code_repo": {
+          "pair": "arm3_v071_hypic_vs_arm2",
+          "n": 50,
+          "acc_a_pct": 60.0,
+          "acc_b_pct": 60.0,
+          "delta_pp": 0.0,
+          "both_win": 25,
+          "a_only_win": 5,
+          "b_only_win": 5,
+          "both_lose": 15,
+          "mcnemar_exact_p": 1.0
+        },
+        "multi_doc": {
+          "pair": "arm3_v071_hypic_vs_arm2",
+          "n": 50,
+          "acc_a_pct": 46.0,
+          "acc_b_pct": 56.0,
+          "delta_pp": -10.0,
+          "both_win": 20,
+          "a_only_win": 3,
+          "b_only_win": 8,
+          "both_lose": 19,
+          "mcnemar_exact_p": 0.226562
+        }
+      },
+      "ttft_speedup_x": 1.92
+    },
+    "qwen25_coder_7b_gqa": {
+      "archetype": "qwen",
+      "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "vram_total_gib": 94.97,
+      "model_load_s": 57.76,
+      "weight_sha_before": "d5f4e74f3d18c5b5ea1d79ca02adb707d4d32322156630681f3f1a67e79033aa",
+      "weight_sha_after": "d5f4e74f3d18c5b5ea1d79ca02adb707d4d32322156630681f3f1a67e79033aa",
+      "weight_updates": 0,
+      "bytes_per_token_3bit": 11200,
+      "bytes_per_token_bf16": 57344,
+      "compression_ratio": 5.12,
+      "extra_geometry": {},
+      "parity_info": {
+        "subtract_proj_bias": true
+      },
+      "config": {
+        "context_budget": 8192,
+        "segment_max_tokens": 4096,
+        "left_ctx_tokens": 256,
+        "max_new_tokens": 512,
+        "bootstrap_resamples": 1000
+      },
+      "bf16": {
+        "count": 100,
+        "correct": 32,
+        "accuracy_pct": 32.0,
+        "bootstrap_95_ci_pct": [
+          23.0,
+          42.0
+        ],
+        "code_repo_correct": 20,
+        "code_repo_total": 50,
+        "code_repo_acc_pct": 40.0,
+        "code_repo_95_ci_pct": [
+          26.0,
+          54.0
+        ],
+        "multi_doc_correct": 12,
+        "multi_doc_total": 50,
+        "multi_doc_acc_pct": 24.0,
+        "multi_doc_95_ci_pct": [
+          14.0,
+          38.0
+        ],
+        "parse_failures": 0,
+        "parse_failure_rate_pct": 0.0,
+        "ttft_ms": {
+          "n": 100,
+          "min": 314.99,
+          "p50": 403.06,
+          "p95": 431.86,
+          "max": 457.53
+        },
+        "total_latency_ms": {
+          "n": 100,
+          "min": 440.07,
+          "p50": 551.6,
+          "p95": 1080.54,
+          "max": 1824.1
+        },
+        "generated_tokens": {
+          "n": 100,
+          "min": 8.0,
+          "p50": 12.0,
+          "p95": 48.0,
+          "max": 98.0
+        },
+        "upstream_result_py": {
+          "count": 100,
+          "overall_acc": 32.0,
+          "easy_acc": 41.9,
+          "hard_acc": 27.5,
+          "short_acc": 22.9,
+          "medium_acc": 18.5,
+          "long_acc": 50.0
+        }
+      },
+      "kvhawk": {
+        "count": 100,
+        "correct": 35,
+        "accuracy_pct": 35.0,
+        "bootstrap_95_ci_pct": [
+          26.0,
+          44.0
+        ],
+        "code_repo_correct": 21,
+        "code_repo_total": 50,
+        "code_repo_acc_pct": 42.0,
+        "code_repo_95_ci_pct": [
+          30.0,
+          58.0
+        ],
+        "multi_doc_correct": 14,
+        "multi_doc_total": 50,
+        "multi_doc_acc_pct": 28.0,
+        "multi_doc_95_ci_pct": [
+          16.0,
+          42.0
+        ],
+        "parse_failures": 0,
+        "parse_failure_rate_pct": 0.0,
+        "ttft_ms": {
+          "n": 100,
+          "min": 80.67,
+          "p50": 89.43,
+          "p95": 112.59,
+          "max": 158.94
+        },
+        "total_latency_ms": {
+          "n": 100,
+          "min": 185.25,
+          "p50": 255.31,
+          "p95": 779.71,
+          "max": 1560.28
+        },
+        "generated_tokens": {
+          "n": 100,
+          "min": 8.0,
+          "p50": 12.0,
+          "p95": 48.1,
+          "max": 98.0
+        },
+        "upstream_result_py": {
+          "count": 100,
+          "overall_acc": 35.0,
+          "easy_acc": 41.9,
+          "hard_acc": 31.9,
+          "short_acc": 25.7,
+          "medium_acc": 22.2,
+          "long_acc": 52.6
+        },
+        "page_in_ms": {
+          "n": 100,
+          "min": 32.98,
+          "p50": 36.5,
+          "p95": 37.71,
+          "max": 54.32
+        },
+        "mint_ms": {
+          "n": 100,
+          "min": 485.36,
+          "p50": 579.43,
+          "p95": 602.87,
+          "max": 710.21
+        }
+      },
+      "paired": {
+        "overall": {
+          "n": 100,
+          "acc_a_pct": 35.0,
+          "acc_b_pct": 32.0,
+          "delta_pp": 3.0,
+          "both_win": 31,
+          "a_only_win": 4,
+          "b_only_win": 1,
+          "both_lose": 64,
+          "discordant": 5,
+          "mcnemar_exact_p": 0.375
+        },
+        "code_repo": {
+          "n": 50,
+          "acc_a_pct": 42.0,
+          "acc_b_pct": 40.0,
+          "delta_pp": 2.0,
+          "both_win": 20,
+          "a_only_win": 1,
+          "b_only_win": 0,
+          "both_lose": 29,
+          "discordant": 1,
+          "mcnemar_exact_p": 1.0
+        },
+        "multi_doc": {
+          "n": 50,
+          "acc_a_pct": 28.0,
+          "acc_b_pct": 24.0,
+          "delta_pp": 4.0,
+          "both_win": 11,
+          "a_only_win": 3,
+          "b_only_win": 1,
+          "both_lose": 35,
+          "discordant": 4,
+          "mcnemar_exact_p": 0.625
+        },
+        "bf16_ttft_p50_ms": 403.06,
+        "kvhawk_ttft_p50_ms": 89.43,
+        "ttft_speedup_x": 4.51
+      }
+    },
+    "deepseek_v2_lite_mla": {
+      "archetype": "deepseek",
+      "model_id": "deepseek-ai/DeepSeek-V2-Lite-Chat",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "vram_total_gib": 94.97,
+      "model_load_s": 103.16,
+      "weight_sha_before": "459e2407fed8cbf8d57c1f07f74ea683b5c111dbc58188bf7d6eb5d46d2f2922",
+      "weight_sha_after": "459e2407fed8cbf8d57c1f07f74ea683b5c111dbc58188bf7d6eb5d46d2f2922",
+      "weight_updates": 0,
+      "bytes_per_token_3bit": 5940,
+      "bytes_per_token_bf16": 31104,
+      "compression_ratio": 5.24,
+      "extra_geometry": {
+        "compression_vs_bf16_mha": 46.55,
+        "bytes_per_token_bf16_mha": 276480
+      },
+      "parity_info": {
+        "selected_rope_interleaved": 1.0,
+        "unquantized_k_max_abs_diff_l0": 0.0,
+        "unquantized_v_max_abs_diff_l0": 0.0,
+        "used_remote_code": false
+      },
+      "config": {
+        "context_budget": 8192,
+        "segment_max_tokens": 4096,
+        "left_ctx_tokens": 256,
+        "max_new_tokens": 512,
+        "bootstrap_resamples": 1000
+      },
+      "bf16": {
+        "count": 100,
+        "correct": 26,
+        "accuracy_pct": 26.0,
+        "bootstrap_95_ci_pct": [
+          18.0,
+          35.0
+        ],
+        "code_repo_correct": 12,
+        "code_repo_total": 50,
+        "code_repo_acc_pct": 24.0,
+        "code_repo_95_ci_pct": [
+          12.0,
+          36.0
+        ],
+        "multi_doc_correct": 14,
+        "multi_doc_total": 50,
+        "multi_doc_acc_pct": 28.0,
+        "multi_doc_95_ci_pct": [
+          16.0,
+          40.0
+        ],
+        "parse_failures": 1,
+        "parse_failure_rate_pct": 1.0,
+        "ttft_ms": {
+          "n": 100,
+          "min": 320.67,
+          "p50": 328.0,
+          "p95": 344.04,
+          "max": 366.81
+        },
+        "total_latency_ms": {
+          "n": 100,
+          "min": 536.25,
+          "p50": 1334.49,
+          "p95": 3169.37,
+          "max": 15713.02
+        },
+        "generated_tokens": {
+          "n": 100,
+          "min": 8.0,
+          "p50": 35.0,
+          "p95": 94.1,
+          "max": 512.0
+        },
+        "upstream_result_py": {
+          "count": 100,
+          "overall_acc": 26.0,
+          "easy_acc": 22.6,
+          "hard_acc": 27.5,
+          "short_acc": 17.1,
+          "medium_acc": 37.0,
+          "long_acc": 26.3
+        }
+      },
+      "kvhawk": {
+        "count": 100,
+        "correct": 21,
+        "accuracy_pct": 21.0,
+        "bootstrap_95_ci_pct": [
+          13.0,
+          29.0
+        ],
+        "code_repo_correct": 9,
+        "code_repo_total": 50,
+        "code_repo_acc_pct": 18.0,
+        "code_repo_95_ci_pct": [
+          8.0,
+          28.0
+        ],
+        "multi_doc_correct": 12,
+        "multi_doc_total": 50,
+        "multi_doc_acc_pct": 24.0,
+        "multi_doc_95_ci_pct": [
+          12.0,
+          36.0
+        ],
+        "parse_failures": 2,
+        "parse_failure_rate_pct": 2.0,
+        "ttft_ms": {
+          "n": 100,
+          "min": 138.59,
+          "p50": 145.88,
+          "p95": 160.47,
+          "max": 177.31
+        },
+        "total_latency_ms": {
+          "n": 100,
+          "min": 256.38,
+          "p50": 1186.49,
+          "p95": 3094.04,
+          "max": 6286.61
+        },
+        "generated_tokens": {
+          "n": 100,
+          "min": 5.0,
+          "p50": 36.0,
+          "p95": 99.35,
+          "max": 208.0
+        },
+        "upstream_result_py": {
+          "count": 100,
+          "overall_acc": 21.0,
+          "easy_acc": 19.4,
+          "hard_acc": 21.7,
+          "short_acc": 14.3,
+          "medium_acc": 29.6,
+          "long_acc": 21.1
+        },
+        "page_in_ms": {
+          "n": 100,
+          "min": 27.07,
+          "p50": 27.23,
+          "p95": 29.02,
+          "max": 30.35
+        },
+        "mint_ms": {
+          "n": 100,
+          "min": 443.7,
+          "p50": 445.1,
+          "p95": 447.1,
+          "max": 501.1
+        }
+      },
+      "paired": {
+        "overall": {
+          "n": 100,
+          "acc_a_pct": 21.0,
+          "acc_b_pct": 26.0,
+          "delta_pp": -5.0,
+          "both_win": 18,
+          "a_only_win": 3,
+          "b_only_win": 8,
+          "both_lose": 71,
+          "discordant": 11,
+          "mcnemar_exact_p": 0.226562
+        },
+        "code_repo": {
+          "n": 50,
+          "acc_a_pct": 18.0,
+          "acc_b_pct": 24.0,
+          "delta_pp": -6.0,
+          "both_win": 8,
+          "a_only_win": 1,
+          "b_only_win": 4,
+          "both_lose": 37,
+          "discordant": 5,
+          "mcnemar_exact_p": 0.375
+        },
+        "multi_doc": {
+          "n": 50,
+          "acc_a_pct": 24.0,
+          "acc_b_pct": 28.0,
+          "delta_pp": -4.0,
+          "both_win": 10,
+          "a_only_win": 2,
+          "b_only_win": 4,
+          "both_lose": 34,
+          "discordant": 6,
+          "mcnemar_exact_p": 0.6875
+        },
+        "bf16_ttft_p50_ms": 328.0,
+        "kvhawk_ttft_p50_ms": 145.88,
+        "ttft_speedup_x": 2.25
+      }
+    }
+  },
+  "ruler_curves": {
+    "qwen25_coder_7b_gqa": {
+      "archetype": "qwen",
+      "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "max_position_embeddings": 65536,
+      "yarn_64k_enabled": true,
+      "bytes_per_token_3bit": 11200,
+      "bytes_per_token_bf16": 57344,
+      "lengths": {
+        "4K": {
+          "target_tokens": 4096,
+          "mean_actual_context_tokens": 3385.0,
+          "n_probes": 20,
+          "bf16_correct": 20,
+          "bf16_acc_pct": 100.0,
+          "kvhawk_correct": 20,
+          "kvhawk_acc_pct": 100.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 160.47,
+            "p50": 160.68,
+            "p95": 162.07,
+            "max": 162.29
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 65.23,
+            "p50": 65.68,
+            "p95": 67.42,
+            "max": 87.65
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 26.76,
+            "p50": 27.07,
+            "p95": 28.02,
+            "max": 39.75
+          },
+          "ttft_speedup_x": 2.45,
+          "kv_bytes_per_token_bf16": 57344,
+          "kv_bytes_per_token_3bit": 11200,
+          "kv_on_disk_mib_3bit": 43.75,
+          "kv_vram_mib_bf16": 224.0
+        },
+        "8K": {
+          "target_tokens": 8192,
+          "mean_actual_context_tokens": 6582.8,
+          "n_probes": 20,
+          "bf16_correct": 20,
+          "bf16_acc_pct": 100.0,
+          "kvhawk_correct": 20,
+          "kvhawk_acc_pct": 100.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 315.25,
+            "p50": 316.91,
+            "p95": 317.52,
+            "max": 317.6
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 79.33,
+            "p50": 79.49,
+            "p95": 79.61,
+            "max": 79.64
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 33.18,
+            "p50": 33.3,
+            "p95": 33.4,
+            "max": 33.47
+          },
+          "ttft_speedup_x": 3.99,
+          "kv_bytes_per_token_bf16": 57344,
+          "kv_bytes_per_token_3bit": 11200,
+          "kv_on_disk_mib_3bit": 87.5,
+          "kv_vram_mib_bf16": 448.0
+        },
+        "16K": {
+          "target_tokens": 16384,
+          "mean_actual_context_tokens": 13042.2,
+          "n_probes": 20,
+          "bf16_correct": 20,
+          "bf16_acc_pct": 100.0,
+          "kvhawk_correct": 14,
+          "kvhawk_acc_pct": 70.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 709.41,
+            "p50": 712.11,
+            "p95": 714.92,
+            "max": 715.02
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 115.99,
+            "p50": 116.1,
+            "p95": 116.24,
+            "max": 116.39
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 56.31,
+            "p50": 56.39,
+            "p95": 56.51,
+            "max": 56.54
+          },
+          "ttft_speedup_x": 6.13,
+          "kv_bytes_per_token_bf16": 57344,
+          "kv_bytes_per_token_3bit": 11200,
+          "kv_on_disk_mib_3bit": 175.0,
+          "kv_vram_mib_bf16": 896.0
+        },
+        "32K": {
+          "target_tokens": 32768,
+          "mean_actual_context_tokens": 25893.8,
+          "n_probes": 20,
+          "bf16_correct": 20,
+          "bf16_acc_pct": 100.0,
+          "kvhawk_correct": 8,
+          "kvhawk_acc_pct": 40.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 1602.81,
+            "p50": 1609.91,
+            "p95": 1613.23,
+            "max": 1613.43
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 210.94,
+            "p50": 211.45,
+            "p95": 211.61,
+            "max": 211.69
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 124.43,
+            "p50": 124.55,
+            "p95": 124.67,
+            "max": 124.67
+          },
+          "ttft_speedup_x": 7.61,
+          "kv_bytes_per_token_bf16": 57344,
+          "kv_bytes_per_token_3bit": 11200,
+          "kv_on_disk_mib_3bit": 350.0,
+          "kv_vram_mib_bf16": 1792.0
+        },
+        "64K": {
+          "target_tokens": 65536,
+          "mean_actual_context_tokens": 51670.0,
+          "n_probes": 20,
+          "bf16_correct": 20,
+          "bf16_acc_pct": 100.0,
+          "kvhawk_correct": 10,
+          "kvhawk_acc_pct": 50.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 3976.48,
+            "p50": 3992.33,
+            "p95": 4002.03,
+            "max": 4002.13
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 614.86,
+            "p50": 615.24,
+            "p95": 615.82,
+            "max": 615.85
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 474.39,
+            "p50": 474.75,
+            "p95": 474.9,
+            "max": 474.93
+          },
+          "ttft_speedup_x": 6.49,
+          "kv_bytes_per_token_bf16": 57344,
+          "kv_bytes_per_token_3bit": 11200,
+          "kv_on_disk_mib_3bit": 700.0,
+          "kv_vram_mib_bf16": 3584.0
+        }
+      }
+    },
+    "deepseek_v2_lite_mla": {
+      "archetype": "deepseek",
+      "model_id": "deepseek-ai/DeepSeek-V2-Lite-Chat",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "max_position_embeddings": 163840,
+      "yarn_64k_enabled": false,
+      "bytes_per_token_3bit": 5940,
+      "bytes_per_token_bf16": 31104,
+      "lengths": {
+        "4K": {
+          "target_tokens": 4096,
+          "mean_actual_context_tokens": 3545.5,
+          "n_probes": 20,
+          "bf16_correct": 20,
+          "bf16_acc_pct": 100.0,
+          "kvhawk_correct": 20,
+          "kvhawk_acc_pct": 100.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 138.74,
+            "p50": 139.62,
+            "p95": 140.37,
+            "max": 140.41
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 123.93,
+            "p50": 124.63,
+            "p95": 126.69,
+            "max": 129.46
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 26.37,
+            "p50": 26.55,
+            "p95": 26.88,
+            "max": 27.74
+          },
+          "ttft_speedup_x": 1.12,
+          "kv_bytes_per_token_bf16": 31104,
+          "kv_bytes_per_token_3bit": 5940,
+          "kv_on_disk_mib_3bit": 23.2,
+          "kv_vram_mib_bf16": 121.5
+        },
+        "8K": {
+          "target_tokens": 8192,
+          "mean_actual_context_tokens": 6923.0,
+          "n_probes": 20,
+          "bf16_correct": 18,
+          "bf16_acc_pct": 90.0,
+          "kvhawk_correct": 11,
+          "kvhawk_acc_pct": 55.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 265.25,
+            "p50": 265.55,
+            "p95": 266.15,
+            "max": 266.2
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 129.08,
+            "p50": 129.86,
+            "p95": 130.89,
+            "max": 130.94
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 26.59,
+            "p50": 26.8,
+            "p95": 27.04,
+            "max": 27.08
+          },
+          "ttft_speedup_x": 2.04,
+          "kv_bytes_per_token_bf16": 31104,
+          "kv_bytes_per_token_3bit": 5940,
+          "kv_on_disk_mib_3bit": 46.41,
+          "kv_vram_mib_bf16": 243.0
+        },
+        "16K": {
+          "target_tokens": 16384,
+          "mean_actual_context_tokens": 13746.0,
+          "n_probes": 20,
+          "bf16_correct": 19,
+          "bf16_acc_pct": 95.0,
+          "kvhawk_correct": 6,
+          "kvhawk_acc_pct": 30.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 627.74,
+            "p50": 628.22,
+            "p95": 629.97,
+            "max": 630.04
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 152.4,
+            "p50": 153.19,
+            "p95": 153.7,
+            "max": 153.83
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 37.53,
+            "p50": 37.59,
+            "p95": 37.61,
+            "max": 37.61
+          },
+          "ttft_speedup_x": 4.1,
+          "kv_bytes_per_token_bf16": 31104,
+          "kv_bytes_per_token_3bit": 5940,
+          "kv_on_disk_mib_3bit": 92.81,
+          "kv_vram_mib_bf16": 486.0
+        },
+        "32K": {
+          "target_tokens": 32768,
+          "mean_actual_context_tokens": 27320.2,
+          "n_probes": 20,
+          "bf16_correct": 12,
+          "bf16_acc_pct": 60.0,
+          "kvhawk_correct": 4,
+          "kvhawk_acc_pct": 20.0,
+          "bf16_ttft_ms": {
+            "n": 20,
+            "min": 1702.24,
+            "p50": 1704.64,
+            "p95": 1705.38,
+            "max": 1705.62
+          },
+          "kvhawk_ttft_ms": {
+            "n": 20,
+            "min": 218.92,
+            "p50": 219.92,
+            "p95": 220.56,
+            "max": 220.74
+          },
+          "page_in_ms": {
+            "n": 20,
+            "min": 78.88,
+            "p50": 78.97,
+            "p95": 79.02,
+            "max": 79.04
+          },
+          "ttft_speedup_x": 7.75,
+          "kv_bytes_per_token_bf16": 31104,
+          "kv_bytes_per_token_3bit": 5940,
+          "kv_on_disk_mib_3bit": 185.62,
+          "kv_vram_mib_bf16": 972.0
+        }
+      }
+    }
+  },
+  "vllm_apc_baseline": {
+    "backend": "vllm_apc_only",
+    "disclosure": "Pure vLLM Automatic Prefix Caching (enable_prefix_caching=True, GPU-RAM KV block pool only). LMCache not installed; pure vLLM APC benchmarked.",
+    "vllm_version": "0.34.0",
+    "lmcache_available": false,
+    "lmcache_version": null,
+    "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "vram_total_gib": 94.97,
+    "engine_init_s": 168.83,
+    "vllm_gpu_allocated_mib": 0.0,
+    "vllm_gpu_reserved_mib": 0.0,
+    "lengths": {
+      "8K": {
+        "target_tokens": 8192,
+        "n_items": 20,
+        "cold_prefill_ttft_ms": {
+          "n": 20,
+          "min": 274.01,
+          "p50": 276.34,
+          "p95": 277.78,
+          "max": 278.0
+        },
+        "warm_prefix_hit_ttft_ms": {
+          "n": 20,
+          "min": 25.24,
+          "p50": 25.35,
+          "p95": 25.62,
+          "max": 27.75
+        },
+        "apc_warm_vs_cold_speedup_x": 10.9,
+        "kv_vram_mib_per_context_bf16": 448.0,
+        "on_disk_kv_mib": null,
+        "on_disk_kv_note": "N/A (GPU-RAM only; pure vLLM APC has no persistent on-disk compressed KV format)"
+      },
+      "16K": {
+        "target_tokens": 16384,
+        "n_items": 20,
+        "cold_prefill_ttft_ms": {
+          "n": 20,
+          "min": 604.48,
+          "p50": 608.58,
+          "p95": 617.37,
+          "max": 618.39
+        },
+        "warm_prefix_hit_ttft_ms": {
+          "n": 20,
+          "min": 37.59,
+          "p50": 37.69,
+          "p95": 37.99,
+          "max": 40.23
+        },
+        "apc_warm_vs_cold_speedup_x": 16.15,
+        "kv_vram_mib_per_context_bf16": 896.0,
+        "on_disk_kv_mib": null,
+        "on_disk_kv_note": "N/A (GPU-RAM only; pure vLLM APC has no persistent on-disk compressed KV format)"
+      }
+    }
+  },
+  "compute_ledger": {
+    "provider": "Google Colab Pro (STRICTLY Colab-only, ZERO Modal)",
+    "session_name": "v082-matrix-20261201140332",
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "vram_total_gib": 94.97,
+    "rate_cu_hr": 11.2,
+    "elapsed_s": 1583,
+    "cu_spent": 4.93,
+    "account_start_cu": 2276.79,
+    "account_end_cu": 2268.21,
+    "account_delta_cu_incl_concurrent_peers": 8.58,
+    "budget_cap_cu": 55.0,
+    "within_budget_cap": true,
+    "session_stopped": true,
+    "session_stop_verified_not_found": true,
+    "modal_spend_usd": 0.0
+  },
+  "honest_caveats": [
+    "Gemma-4 26B-A4B 100/100 LongBench-v2 results are pulled verbatim from canonical `results/hypic_longbench_v2_report.json` (RTX PRO 6000 Blackwell G4) rather than re-run, using HYPIC seam recompute (<=20.7% recompute cap) for its 25/30 sliding-window layers.",
+    "Qwen2.5-Coder-7B and DeepSeek-V2-Lite 100/100 LongBench-v2 evaluations use the exact frozen 8K retrieved RAG contexts (`arm2_rag_contexts.jsonl`) and verbatim upstream `0shot_rag.txt` + `result.py` (`compensated=False`). Offline `.kvimage` minting is excluded from online TTFT (and reported separately) because KVHawk amortizes minting across repeated queries on a persistent repository/corpus.",
+    "vLLM APC warm-hit TTFT assumes the exact prefix is already resident in volatile GPU HBM (448 MiB at 8K / 896 MiB at 16K per context in BF16 for Qwen2.5-Coder-7B). Once evicted from GPU RAM or across cold restarts/agents, vLLM falls back to cold prefill, whereas KVHawk persists 5.12x\u201310.56x smaller 3-bit `.kvimage` artifacts on disk/pinned RAM with BlockJack MAC verification.",
+    "RULER multi-needle probes (`N=20` per length, 4 haystacks x 5 needles) evaluate synthetic key-value passkey retrieval within each model's native context envelope (plus YaRN 64K on Qwen2.5-Coder-7B when enabled)."
+  ]
+}

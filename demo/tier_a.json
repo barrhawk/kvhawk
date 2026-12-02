@@ -1,0 +1,134 @@
+{
+  "tier_a": {
+    "repo": "/tmp/kvhawk_demo_src_olyl1pdc/kvhawk",
+    "mode": "lexical",
+    "mint_ms": 5900.037057697773,
+    "mount_ms": 62.0604339055717,
+    "n_files": 51,
+    "n_blocks": 2640,
+    "n_symbols": 1422,
+    "n_graph_edges": 4915,
+    "n_tokens": 823886,
+    "image_bytes": 11403692,
+    "queries": [
+      {
+        "kind": "def",
+        "question": "where is KVImageStore defined?",
+        "first_ms": 13.647,
+        "p50_ms": 0.4,
+        "answer": "images.py:260-264",
+        "rank": 1,
+        "truth": [
+          "images.py:262"
+        ],
+        "correct": true,
+        "block_id": 894
+      },
+      {
+        "kind": "def",
+        "question": "where is BlockJackMACGuard defined?",
+        "first_ms": 0.681,
+        "p50_ms": 0.424,
+        "answer": "kv_block_guard.py:234-238",
+        "rank": 1,
+        "truth": [
+          "kv_block_guard.py:236"
+        ],
+        "correct": true,
+        "block_id": 1097
+      },
+      {
+        "kind": "def",
+        "question": "where is SymbolGraphIndex defined?",
+        "first_ms": 0.913,
+        "p50_ms": 0.666,
+        "answer": "symbol_graph.py:535-539",
+        "rank": 1,
+        "truth": [
+          "symbol_graph.py:537"
+        ],
+        "correct": true,
+        "block_id": 2013
+      },
+      {
+        "kind": "callers",
+        "question": "what calls verify_image()?",
+        "first_ms": 2.704,
+        "p50_ms": 1.165,
+        "answer": [
+          "KVImageStore::import_image (images.py)",
+          "OCIRegistryClient::pull_image (images.py)",
+          "export_image (images.py)",
+          "main (cli.py)",
+          "mount_image (workspace.py)",
+          "push_image (images.py)"
+        ],
+        "correct": true
+      },
+      {
+        "kind": "search",
+        "question": "\"where is the layer checksum verified before a kvlayer is stacked\"",
+        "first_ms": 5.503,
+        "p50_ms": 3.99,
+        "answer": [
+          "workspace.py:5744 load_layer",
+          "kv_context_api.py:967 checkpoint_kvlayer",
+          "mcp_server.py:310"
+        ],
+        "correct": true
+      }
+    ],
+    "first_query_ms": 2.704,
+    "repeat_p50_ms": 0.685,
+    "all_queries_correct": true,
+    "errata": {
+      "applied": true,
+      "old": "compute_layer_digest",
+      "new": "compute_kvlayer_digest",
+      "files_patched": [
+        "layers.py",
+        "phase_contract_gate.py",
+        "workspace.py"
+      ],
+      "commit_ms": 661.208,
+      "added_blocks": 285,
+      "tombstoned_blocks": 285,
+      "new_answer": "layers.py:47",
+      "new_answer_ok": true,
+      "stale_hits": 0,
+      "stale_detail": [],
+      "rollback_ms": 7.5,
+      "rollback_ok": true,
+      "layer_dir": "/tmp/kvhawk_demo_store_oase3cit/layers/errata-rename",
+      "layer_sha256": "3be66d9421520c436f9c8caa9afcce7915cbd01240f1cc604c76b0b7f4e1d185"
+    },
+    "tamper": {
+      "image": {
+        "file": "string_pool.bin",
+        "offset": 1628331,
+        "rejected_verify": true,
+        "rejected_mount": true,
+        "verify_ms": 48.36,
+        "restored_ok": true
+      },
+      "layer": {
+        "reload_ms": 284.543,
+        "reload_ok": true,
+        "rejected": true,
+        "verify_ms": 17.297
+      },
+      "blockjack": {
+        "n_entries": 2640,
+        "bind_ms": 532.992,
+        "lookup_p50_us": 7.414,
+        "target_bid": 894,
+        "rejected": true,
+        "fault_class": "block_table_bitflip_or_tamper",
+        "reject_us": 25.247
+      }
+    },
+    "total_ms": 8423.61804516986,
+    "ok": true
+  },
+  "tier_b": null
+}

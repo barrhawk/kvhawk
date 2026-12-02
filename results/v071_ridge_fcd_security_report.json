@@ -1,0 +1,887 @@
+{
+  "all_experiments_passed": true,
+  "base_commit": "02761da",
+  "branch": "feat/v071-ridge-fcd-security",
+  "cu_ledger": {
+    "active_v071_ridge_sessions_post_run": 0,
+    "concurrent_external_session": "v071-hypic-1795908169 (G4, 11.20 CU/hr, strictly untouched)",
+    "estimated_l4_wall_cu": 0.7722,
+    "gross_account_delta_cu": 6.11,
+    "hard_ceiling_cu": 4.5,
+    "l4_rate_cu_per_hr": 2.33,
+    "post_stop_account_cu": 2293.73,
+    "pre_launch_account_cu": 2299.84,
+    "sessions": [
+      {
+        "elapsed_seconds": 8,
+        "est_l4_wall_cu": 0.0052,
+        "pass": 0,
+        "purpose": "Initial CLI syntax abort (colab exec -f fix); immediate trap teardown",
+        "session_name": "v071-ridge-l4-1795909428"
+      },
+      {
+        "elapsed_seconds": 262,
+        "est_l4_wall_cu": 0.1696,
+        "pass": 1,
+        "purpose": "Diagnostic pass: exposed zero-anchored repeated-corpus FCD trap (100% cont / 0% needle), dual-module PackedKVSlab fix, cuda:0 fix, RefineKV log-space risk fix",
+        "session_name": "v071-ridge-l4-1795909542"
+      },
+      {
+        "elapsed_seconds": 647,
+        "est_l4_wall_cu": 0.4188,
+        "pass": 2,
+        "purpose": "Live Exp 2 cross-size E2B -> 26B-A4B-it W4A16 (15.44 GiB) stress test + identity-anchored Exp 1 & log-risk Exp 4",
+        "session_name": "v071-ridge-l4-1795910115"
+      },
+      {
+        "elapsed_seconds": 276,
+        "est_l4_wall_cu": 0.1786,
+        "pass": 3,
+        "purpose": "Final unified Exp 1 (320-seq sample-cov Ridge-KV: 87.5% needle recovery), Exp 3 (5/5 live CUDA BlockJack+KVGuard), Exp 4 (32K RefineKV 2.94x SDPA & 16/16 needles)",
+        "session_name": "v071-ridge-l4-1795910892"
+      }
+    ],
+    "total_l4_wall_seconds": 1193,
+    "within_ceiling": true
+  },
+  "hardware": {
+    "compute_capability": "sm_89",
+    "gpu_name": "NVIDIA L4",
+    "provider": "Google Colab",
+    "torch_version": "2.14.1+cu130",
+    "transformers_version": "5.22.1",
+    "triton_version": "3.8.0",
+    "vram_total_mib": 22563.1
+  },
+  "live_l4_proof": {
+    "exp1_pass1_zero_anchored_fcd_trap_ablation": {
+      "description": "Pass 1 ablation (240 low-diversity repeated-paragraph seqs, zero-anchored Ridge): proved KVH-045 FCD trap live on Gemma-4 (100% continuation agreement / 0.195 KL while needle accuracy collapsed to 0/24 with 9.71 KL)",
+      "fcd_ridge_kv_bridge": {
+        "blocking_reasons": [
+          "needle_logit_kl_exceeded:9.7108>1.5000",
+          "needle_exact_acc_below_min:0.0000<0.7500",
+          "needle_acc_retention_below_min:0.0000<0.8000"
+        ],
+        "candidate_needle_exact_acc": 0.0,
+        "continuation_kl_mean": 0.195185,
+        "continuation_kl_p95": 0.362808,
+        "continuation_top1_agreement": 1.0,
+        "fcd_trap_detected": true,
+        "gate_verdict": "BLOCKED_FCD_ROT",
+        "n_probes": 24,
+        "native_needle_exact_acc": 1.0,
+        "needle_acc_drop": 1.0,
+        "needle_acc_retention": 0.0,
+        "needle_logit_kl_max": 15.84016,
+        "needle_logit_kl_mean": 9.71081,
+        "needle_logit_kl_p95": 15.786544,
+        "per_depth_buckets": {
+          "early_0_33": {
+            "candidate_acc": 0.0,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 11.715099
+          },
+          "late_67_100": {
+            "candidate_acc": 0.0,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 8.261599
+          },
+          "mid_33_67": {
+            "candidate_acc": 0.0,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 9.155731
+          }
+        },
+        "schema": "kvhawk.fcd_gate/v1",
+        "sufficient_probe_count": true,
+        "thresholds": {
+          "max_continuation_kl_mean": 2.0,
+          "max_needle_logit_kl_mean": 1.5,
+          "min_continuation_top1_agreement": 0.5,
+          "min_needle_acc_retention": 0.8,
+          "min_needle_exact_acc": 0.75,
+          "min_probes": 16
+        }
+      },
+      "ridge_k_cos_mean": 0.971073,
+      "ridge_v_cos_mean": 0.938575
+    },
+    "exp1_ridge_kv_same_arch_e2b": {
+      "bridge_artifact": {
+        "json_bytes": 13475,
+        "npz_bytes": 5879620,
+        "npz_sha256": "e8d65ab23a7b8951a3392116ce209bc52dd52216d7c7f8243ec7a25d3cfa4d91",
+        "sha256_roundtrip_verified": true,
+        "total_bytes": 5893095,
+        "total_mib": 5.6201
+      },
+      "cosine_recovery": {
+        "k_cos_gain_mean": 0.082341,
+        "k_r2_mean": 0.688469,
+        "per_layer": [
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.060379,
+            "layer_idx": 0,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.924104,
+            "raw_v_cos": 0.919818,
+            "ridge_k_cos": 0.984483,
+            "ridge_v_cos": 0.972083,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.052265
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.034806,
+            "layer_idx": 1,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.946496,
+            "raw_v_cos": 0.84821,
+            "ridge_k_cos": 0.981302,
+            "ridge_v_cos": 0.93465,
+            "v_best_lambda": 0.001,
+            "v_cos_gain": 0.08644
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.044122,
+            "layer_idx": 2,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.930929,
+            "raw_v_cos": 0.825242,
+            "ridge_k_cos": 0.975051,
+            "ridge_v_cos": 0.91274,
+            "v_best_lambda": 0.001,
+            "v_cos_gain": 0.087498
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.05265,
+            "layer_idx": 3,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.909601,
+            "raw_v_cos": 0.760748,
+            "ridge_k_cos": 0.962251,
+            "ridge_v_cos": 0.891911,
+            "v_best_lambda": 0.001,
+            "v_cos_gain": 0.131163
+          },
+          {
+            "head_dim": 512,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.138828,
+            "layer_idx": 4,
+            "layer_type": "full_attention",
+            "raw_k_cos": 0.768594,
+            "raw_v_cos": 0.740789,
+            "ridge_k_cos": 0.907422,
+            "ridge_v_cos": 0.887064,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.146275
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.093719,
+            "layer_idx": 5,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.843041,
+            "raw_v_cos": 0.664933,
+            "ridge_k_cos": 0.93676,
+            "ridge_v_cos": 0.800315,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.135382
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.074577,
+            "layer_idx": 6,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.893122,
+            "raw_v_cos": 0.785432,
+            "ridge_k_cos": 0.967699,
+            "ridge_v_cos": 0.888048,
+            "v_best_lambda": 0.001,
+            "v_cos_gain": 0.102616
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.068501,
+            "layer_idx": 7,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.855801,
+            "raw_v_cos": 0.689145,
+            "ridge_k_cos": 0.924302,
+            "ridge_v_cos": 0.79184,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.102695
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.070795,
+            "layer_idx": 8,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.839968,
+            "raw_v_cos": 0.688059,
+            "ridge_k_cos": 0.910763,
+            "ridge_v_cos": 0.770415,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.082356
+          },
+          {
+            "head_dim": 512,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.107586,
+            "layer_idx": 9,
+            "layer_type": "full_attention",
+            "raw_k_cos": 0.699435,
+            "raw_v_cos": 0.638508,
+            "ridge_k_cos": 0.807021,
+            "ridge_v_cos": 0.760586,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.122078
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.082063,
+            "layer_idx": 10,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.794431,
+            "raw_v_cos": 0.695147,
+            "ridge_k_cos": 0.876494,
+            "ridge_v_cos": 0.790275,
+            "v_best_lambda": 0.001,
+            "v_cos_gain": 0.095128
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.076745,
+            "layer_idx": 11,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.774525,
+            "raw_v_cos": 0.646051,
+            "ridge_k_cos": 0.85127,
+            "ridge_v_cos": 0.762902,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.116851
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.07739,
+            "layer_idx": 12,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.813514,
+            "raw_v_cos": 0.720829,
+            "ridge_k_cos": 0.890904,
+            "ridge_v_cos": 0.817357,
+            "v_best_lambda": 0.001,
+            "v_cos_gain": 0.096528
+          },
+          {
+            "head_dim": 256,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.083171,
+            "layer_idx": 13,
+            "layer_type": "sliding_attention",
+            "raw_k_cos": 0.806409,
+            "raw_v_cos": 0.717648,
+            "ridge_k_cos": 0.88958,
+            "ridge_v_cos": 0.791004,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.073356
+          },
+          {
+            "head_dim": 512,
+            "k_best_lambda": 0.001,
+            "k_cos_gain": 0.169795,
+            "layer_idx": 14,
+            "layer_type": "full_attention",
+            "raw_k_cos": 0.663316,
+            "raw_v_cos": 0.638809,
+            "ridge_k_cos": 0.833111,
+            "ridge_v_cos": 0.774446,
+            "v_best_lambda": 0.01,
+            "v_cos_gain": 0.135637
+          }
+        ],
+        "raw_zero_bridge_k_cos_mean": 0.830886,
+        "raw_zero_bridge_v_cos_mean": 0.731958,
+        "ridge_k_cos_mean": 0.913227,
+        "ridge_k_cos_min": 0.807021,
+        "ridge_v_cos_mean": 0.836376,
+        "ridge_v_cos_min": 0.760586,
+        "v_cos_gain_mean": 0.104418,
+        "v_r2_mean": 0.650431
+      },
+      "dst_model_id": "google/gemma-4-E2B-it",
+      "elapsed_seconds": 101.23,
+      "fcd_naive_zero_bridge": {
+        "blocking_reasons": [
+          "needle_exact_acc_below_min:0.6250<0.7500",
+          "needle_acc_retention_below_min:0.6250<0.8000",
+          "continuation_agreement_below_min:0.2917<0.5000"
+        ],
+        "candidate_needle_exact_acc": 0.625,
+        "continuation_kl_mean": 0.768663,
+        "continuation_kl_p95": 1.059159,
+        "continuation_top1_agreement": 0.291667,
+        "fcd_trap_detected": false,
+        "gate_verdict": "BLOCKED_FCD_ROT",
+        "n_probes": 24,
+        "native_needle_exact_acc": 1.0,
+        "needle_acc_drop": 0.375,
+        "needle_acc_retention": 0.625,
+        "needle_logit_kl_max": 2.901176,
+        "needle_logit_kl_mean": 0.960195,
+        "needle_logit_kl_p95": 2.51362,
+        "per_depth_buckets": {
+          "early_0_33": {
+            "candidate_acc": 0.5,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 1.172176
+          },
+          "late_67_100": {
+            "candidate_acc": 0.625,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 1.01551
+          },
+          "mid_33_67": {
+            "candidate_acc": 0.75,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 0.692898
+          }
+        },
+        "schema": "kvhawk.fcd_gate/v1",
+        "sufficient_probe_count": true,
+        "thresholds": {
+          "max_continuation_kl_mean": 2.0,
+          "max_needle_logit_kl_mean": 1.5,
+          "min_continuation_top1_agreement": 0.5,
+          "min_needle_acc_retention": 0.8,
+          "min_needle_exact_acc": 0.75,
+          "min_probes": 16
+        }
+      },
+      "fcd_ridge_kv_bridge": {
+        "blocking_reasons": [
+          "continuation_agreement_below_min:0.2083<0.5000"
+        ],
+        "candidate_needle_exact_acc": 0.875,
+        "continuation_kl_mean": 0.70924,
+        "continuation_kl_p95": 0.944307,
+        "continuation_top1_agreement": 0.208333,
+        "fcd_trap_detected": false,
+        "gate_verdict": "BLOCKED_FCD_ROT",
+        "n_probes": 24,
+        "native_needle_exact_acc": 1.0,
+        "needle_acc_drop": 0.125,
+        "needle_acc_retention": 0.875,
+        "needle_logit_kl_max": 5.774337,
+        "needle_logit_kl_mean": 0.661698,
+        "needle_logit_kl_p95": 4.546344,
+        "per_depth_buckets": {
+          "early_0_33": {
+            "candidate_acc": 0.625,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 1.800535
+          },
+          "late_67_100": {
+            "candidate_acc": 1.0,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 0.158961
+          },
+          "mid_33_67": {
+            "candidate_acc": 1.0,
+            "count": 8,
+            "native_acc": 1.0,
+            "needle_kl_mean": 0.025599
+          }
+        },
+        "schema": "kvhawk.fcd_gate/v1",
+        "sufficient_probe_count": true,
+        "thresholds": {
+          "max_continuation_kl_mean": 2.0,
+          "max_needle_logit_kl_mean": 1.5,
+          "min_continuation_top1_agreement": 0.5,
+          "min_needle_acc_retention": 0.8,
+          "min_needle_exact_acc": 0.75,
+          "min_probes": 16
+        }
+      },
+      "identity_roundtrip_sanity": {
+        "kl_nats": 1.5e-05,
+        "top1_match": true
+      },
+      "model_a_harvest_seconds": 32.47,
+      "model_b_harvest_seconds": 27.57,
+      "n_calibration_sequences": 320,
+      "passed": true,
+      "probe_context_tokens": {
+        "max_prefix_tokens": 822,
+        "mean_prefix_tokens": 808.2,
+        "min_prefix_tokens": 782,
+        "n_probes": 24,
+        "sliding_window": 512
+      },
+      "rank_bottleneck_d256_to_d512_stress": {
+        "description": "Maps Model A sliding D=256 (L3,L8,L13) -> Model B global D=512 (L4,L9,L14) (true 2x rank bottleneck)",
+        "fcd_report": {
+          "blocking_reasons": [
+            "needle_logit_kl_exceeded:12.8672>1.5000",
+            "needle_exact_acc_below_min:0.0000<0.7500",
+            "needle_acc_retention_below_min:0.0000<0.8000"
+          ],
+          "candidate_needle_exact_acc": 0.0,
+          "continuation_kl_mean": 0.658713,
+          "continuation_kl_p95": 0.82684,
+          "continuation_top1_agreement": 0.75,
+          "fcd_trap_detected": true,
+          "gate_verdict": "BLOCKED_FCD_ROT",
+          "n_probes": 24,
+          "native_needle_exact_acc": 1.0,
+          "needle_acc_drop": 1.0,
+          "needle_acc_retention": 0.0,
+          "needle_logit_kl_max": 23.530404,
+          "needle_logit_kl_mean": 12.867208,
+          "needle_logit_kl_p95": 18.55528,
+          "per_depth_buckets": {
+            "early_0_33": {
+              "candidate_acc": 0.0,
+              "count": 8,
+              "native_acc": 1.0,
+              "needle_kl_mean": 15.696163
+            },
+            "late_67_100": {
+              "candidate_acc": 0.0,
+              "count": 8,
+              "native_acc": 1.0,
+              "needle_kl_mean": 11.876232
+            },
+            "mid_33_67": {
+              "candidate_acc": 0.0,
+              "count": 8,
+              "native_acc": 1.0,
+              "needle_kl_mean": 11.02923
+            }
+          },
+          "schema": "kvhawk.fcd_gate/v1",
+          "sufficient_probe_count": true,
+          "thresholds": {
+            "max_continuation_kl_mean": 2.0,
+            "max_needle_logit_kl_mean": 1.5,
+            "min_continuation_top1_agreement": 0.5,
+            "min_needle_acc_retention": 0.8,
+            "min_needle_exact_acc": 0.75,
+            "min_probes": 16
+          }
+        },
+        "global_k_cos_mean": 0.764764,
+        "global_v_cos_mean": 0.714083
+      },
+      "ridge_closed_form_solve_seconds": 4.064,
+      "src_model_id": "google/gemma-4-E2B",
+      "tokenizer_body_mismatches_checked_20": 0,
+      "tokenizer_mismatches_checked_20": 20,
+      "total_calibration_tokens": 40841
+    },
+    "exp2_cross_size_e2b_to_26b_w4a16": {
+      "bridge_summary": {
+        "calibration_seconds": 17.7705,
+        "dst_model_id": "google/gemma-4-26B-A4B-it",
+        "k_val_cosine_mean": 0.815458,
+        "k_val_cosine_min": 0.520145,
+        "k_val_r2_mean": 0.388092,
+        "num_layers": 30,
+        "num_maps": 420,
+        "schema": "kvhawk.ridge_kv_bridge/v1",
+        "solve_backend": "torch_fp64",
+        "src_model_id": "google/gemma-4-E2B",
+        "storage_dtype": "float16",
+        "total_parameters": 28948480,
+        "v_val_cosine_mean": 0.729672,
+        "v_val_cosine_min": 0.490979,
+        "v_val_r2_mean": 0.283174
+      },
+      "dst_global_layers": [
+        5,
+        11,
+        17,
+        23,
+        29
+      ],
+      "dst_kv_split": 30,
+      "dst_load_meta": {
+        "allocated_vram_gib": 15.485,
+        "config_name": "cfg_A",
+        "experts_bytes": 11786649600,
+        "experts_gib": 10.9772,
+        "group_size": 128,
+        "lm_head_bits": 16,
+        "lm_head_bytes": 0,
+        "lm_head_gib": 0.0,
+        "load_s": 300.5,
+        "loaded_tensor_count": 657,
+        "peak_vram_gib": 16.079,
+        "quant_attn_shared": false,
+        "quantized_expert_layers": 30,
+        "quantized_linear_modules": 0,
+        "quantized_lm_head": false,
+        "router_norm_bytes": 23027712,
+        "shards_streamed": 2,
+        "tied_lm_head": false,
+        "total_model_bytes": 16576965696,
+        "total_model_gib": 15.4385
+      },
+      "dst_model_id": "google/gemma-4-26B-A4B-it",
+      "dst_vram_allocated_mib": 15856.8,
+      "elapsed_seconds": 377.9,
+      "fcd_cross_size_report": {
+        "blocking_reasons": [
+          "needle_logit_kl_exceeded:8.1410>1.5000",
+          "needle_exact_acc_below_min:0.0000<0.7500",
+          "needle_acc_retention_below_min:0.0000<0.8000"
+        ],
+        "candidate_needle_exact_acc": 0.0,
+        "continuation_kl_mean": 0.578353,
+        "continuation_kl_p95": 1.976426,
+        "continuation_top1_agreement": 0.9375,
+        "fcd_trap_detected": true,
+        "gate_verdict": "BLOCKED_FCD_ROT",
+        "n_probes": 16,
+        "native_needle_exact_acc": 0.1875,
+        "needle_acc_drop": 0.1875,
+        "needle_acc_retention": 0.0,
+        "needle_logit_kl_max": 15.638143,
+        "needle_logit_kl_mean": 8.141008,
+        "needle_logit_kl_p95": 13.266775,
+        "per_depth_buckets": {
+          "early_0_33": {
+            "candidate_acc": 0.0,
+            "count": 8,
+            "native_acc": 0.25,
+            "needle_kl_mean": 8.790619
+          },
+          "late_67_100": {
+            "candidate_acc": null,
+            "count": 0,
+            "native_acc": null,
+            "needle_kl_mean": null
+          },
+          "mid_33_67": {
+            "candidate_acc": 0.0,
+            "count": 8,
+            "native_acc": 0.125,
+            "needle_kl_mean": 7.491398
+          }
+        },
+        "schema": "kvhawk.fcd_gate/v1",
+        "sufficient_probe_count": true,
+        "thresholds": {
+          "max_continuation_kl_mean": 2.0,
+          "max_needle_logit_kl_mean": 1.5,
+          "min_continuation_top1_agreement": 0.5,
+          "min_needle_acc_retention": 0.8,
+          "min_needle_exact_acc": 0.75,
+          "min_probes": 16
+        }
+      },
+      "global_d256_to_d512_k_cos_mean": 0.615222,
+      "global_d256_to_d512_v_cos_mean": 0.610928,
+      "n_calibration_sequences": 120,
+      "passed": true,
+      "skipped": false,
+      "solve_seconds": 17.7707,
+      "src_model_id": "google/gemma-4-E2B",
+      "total_calibration_tokens": 15307,
+      "total_exp2_seconds": 377.69
+    },
+    "exp3_blockjack_kvguard_cuda": {
+      "clean_false_positives": 0,
+      "clean_fpr": 0.0,
+      "clean_operations_tested": 2010,
+      "detection_rate": 1.0,
+      "elapsed_seconds": 0.7,
+      "fault_classes_detected": 5,
+      "fault_classes_total": 5,
+      "fault_details": {
+        "fault1_cross_tenant_data_ptr_swap": {
+          "atomic_abort_pool0_untouched": true,
+          "blockjack_caught": true,
+          "detected": true,
+          "kvguard_inv2_caught": true
+        },
+        "fault2_rowhammer_1bit_flip_block_table": {
+          "blockjack_caught": true,
+          "detected": true,
+          "kvguard_inv5_parity_caught": true
+        },
+        "fault3_stale_generation_replay": {
+          "atomic_abort_pool0_untouched": true,
+          "detected": true,
+          "kvguard_inv3_caught": true
+        },
+        "fault4_zombie_tombstone_read": {
+          "detected": true,
+          "tombstone_regression_blocked_inv1": true,
+          "zombie_read_blocked_inv1": true
+        },
+        "fault5_oob_seq_len_and_stride": {
+          "detected": true,
+          "invalid_stride_blocked_inv4": true,
+          "oob_seq_len_blocked_inv4": true
+        }
+      },
+      "global_layers_guarded": [
+        4,
+        9,
+        14
+      ],
+      "latency_us": {
+        "blockjack_mac_p50_us": 3.02,
+        "blockjack_mac_p95_us": 3.114,
+        "combined_blockjack_kvguard_p50_us": 5.027,
+        "combined_blockjack_kvguard_p95_us": 5.244,
+        "guarded_pool0_swap_p50_us": 59.249
+      },
+      "n_tenants": 2,
+      "passed": true,
+      "pool1_data_ptrs_untouched": true,
+      "shadow_memory_overhead": {
+        "active_entries": 12,
+        "active_kv_bytes": 4767744,
+        "allocated_overhead_pct": 0.085911,
+        "bytes_per_entry": 64,
+        "live_overhead_pct": 0.016108,
+        "shadow_allocated_bytes": 4096,
+        "shadow_live_bytes": 768,
+        "within_0_11_pct_budget": true
+      }
+    },
+    "exp4_refine_kv_32k_l4": {
+      "baselines_32k_ms": {
+        "full_sdpa_min_ms": 2.7884,
+        "full_sdpa_p50_ms": 2.818,
+        "full_triton_splitk_min_ms": 0.4649,
+        "full_triton_splitk_p50_ms": 0.4716
+      },
+      "cluster_size": 32,
+      "coarse_compression_ratio_x": 32.0,
+      "coarse_index_bytes": 2109440,
+      "elapsed_seconds": 11.29,
+      "expand_ratio_sweep": {
+        "0.10": {
+          "expand_ratio": 0.1,
+          "expanded_clusters": 103,
+          "max_abs_diff_vs_exact_fp32": 1.844253,
+          "output_cosine_vs_exact_fp32": 0.975555,
+          "pytorch_p50_ms": 1.8657,
+          "speedup_vs_full_sdpa_x": 2.387,
+          "speedup_vs_full_triton_x": 0.399,
+          "triton_min_ms": 0.9605,
+          "triton_p50_ms": 1.1807,
+          "triton_vs_pytorch_max_diff": 0.0
+        },
+        "0.20": {
+          "expand_ratio": 0.2,
+          "expanded_clusters": 205,
+          "max_abs_diff_vs_exact_fp32": 1.219253,
+          "output_cosine_vs_exact_fp32": 0.989671,
+          "pytorch_p50_ms": 1.8544,
+          "speedup_vs_full_sdpa_x": 2.943,
+          "speedup_vs_full_triton_x": 0.493,
+          "triton_min_ms": 0.9513,
+          "triton_p50_ms": 0.9574,
+          "triton_vs_pytorch_max_diff": 0.0
+        },
+        "0.25": {
+          "expand_ratio": 0.25,
+          "expanded_clusters": 256,
+          "max_abs_diff_vs_exact_fp32": 1.031753,
+          "output_cosine_vs_exact_fp32": 0.992487,
+          "pytorch_p50_ms": 1.8852,
+          "speedup_vs_full_sdpa_x": 2.868,
+          "speedup_vs_full_triton_x": 0.48,
+          "triton_min_ms": 0.9492,
+          "triton_p50_ms": 0.9825,
+          "triton_vs_pytorch_max_diff": 0.0
+        },
+        "1.00": {
+          "expand_ratio": 1.0,
+          "expanded_clusters": 1024,
+          "max_abs_diff_vs_exact_fp32": 0.015534,
+          "output_cosine_vs_exact_fp32": 0.999999,
+          "pytorch_p50_ms": 2.6962,
+          "speedup_vs_full_sdpa_x": 2.351,
+          "speedup_vs_full_triton_x": 0.393,
+          "triton_min_ms": 1.1837,
+          "triton_p50_ms": 1.1986,
+          "triton_vs_pytorch_max_diff": 0.0
+        }
+      },
+      "geometry": {
+        "b": 1,
+        "dtype": "bfloat16",
+        "h_kv": 1,
+        "h_q": 8,
+        "head_dim": 512,
+        "kv_len": 32768
+      },
+      "index_build_ms": 25.56,
+      "layer_idx": 4,
+      "model_id": "google/gemma-4-E2B-it",
+      "needle_preservation_16": {
+        "0.10": {
+          "mean_needle_output_cosine": 1.0,
+          "min_needle_output_cosine": 1.0,
+          "n_needles": 16,
+          "needle_clusters_expanded": 16,
+          "needles_preserved_cos_ge_0_99": 16
+        },
+        "0.20": {
+          "mean_needle_output_cosine": 1.0,
+          "min_needle_output_cosine": 1.0,
+          "n_needles": 16,
+          "needle_clusters_expanded": 16,
+          "needles_preserved_cos_ge_0_99": 16
+        },
+        "0.25": {
+          "mean_needle_output_cosine": 1.0,
+          "min_needle_output_cosine": 1.0,
+          "n_needles": 16,
+          "needle_clusters_expanded": 16,
+          "needles_preserved_cos_ge_0_99": 16
+        }
+      },
+      "num_clusters": 1024,
+      "passed": true,
+      "raw_kv_bytes": 67108864
+    }
+  },
+  "modal_used": false,
+  "models": {
+    "model_26b": {
+      "global_layers": [
+        5,
+        11,
+        17,
+        23,
+        29
+      ],
+      "kv_split": 30,
+      "load_meta": {
+        "allocated_vram_gib": 15.485,
+        "config_name": "cfg_A",
+        "experts_bytes": 11786649600,
+        "experts_gib": 10.9772,
+        "group_size": 128,
+        "lm_head_bits": 16,
+        "lm_head_bytes": 0,
+        "lm_head_gib": 0.0,
+        "load_s": 300.5,
+        "loaded_tensor_count": 657,
+        "peak_vram_gib": 16.079,
+        "quant_attn_shared": false,
+        "quantized_expert_layers": 30,
+        "quantized_linear_modules": 0,
+        "quantized_lm_head": false,
+        "router_norm_bytes": 23027712,
+        "shards_streamed": 2,
+        "tied_lm_head": false,
+        "total_model_bytes": 16576965696,
+        "total_model_gib": 15.4385
+      },
+      "model_id": "google/gemma-4-26B-A4B-it",
+      "vram_allocated_mib": 15856.8
+    },
+    "model_a": {
+      "global_h_kv": 1,
+      "global_h_q": 8,
+      "global_head_dim": 512,
+      "kv_split": 15,
+      "load_seconds": 43.84,
+      "model_id": "google/gemma-4-E2B",
+      "num_hidden_layers": 35,
+      "num_kv_shared_layers": 20,
+      "sliding_h_kv": 1,
+      "sliding_h_q": 8,
+      "sliding_head_dim": 256,
+      "sliding_window": 512,
+      "unique_global_layers": [
+        4,
+        9,
+        14
+      ],
+      "unique_sliding_layers": [
+        0,
+        1,
+        2,
+        3,
+        5,
+        6,
+        7,
+        8,
+        10,
+        11,
+        12,
+        13
+      ],
+      "vram_allocated_mib": 8831.32
+    },
+    "model_b": {
+      "global_h_kv": 1,
+      "global_h_q": 8,
+      "global_head_dim": 512,
+      "kv_split": 15,
+      "load_seconds": 40.46,
+      "model_id": "google/gemma-4-E2B-it",
+      "num_hidden_layers": 35,
+      "num_kv_shared_layers": 20,
+      "sliding_h_kv": 1,
+      "sliding_h_q": 8,
+      "sliding_head_dim": 256,
+      "sliding_window": 512,
+      "unique_global_layers": [
+        4,
+        9,
+        14
+      ],
+      "unique_sliding_layers": [
+        0,
+        1,
+        2,
+        3,
+        5,
+        6,
+        7,
+        8,
+        10,
+        11,
+        12,
+        13
+      ],
+      "vram_allocated_mib": 8839.44
+    }
+  },
+  "schema": "kvhawk.v071.ridge_fcd_security_report/v1",
+  "strict_colab_only_zero_modal": true,
+  "version": "v0.7.1"
+}

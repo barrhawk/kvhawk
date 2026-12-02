@@ -1,0 +1,103 @@
+{
+  "environment": {
+    "d_model": 3584,
+    "dtype": "torch.float16",
+    "gpu_name": "Tesla T4",
+    "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "n_heldout_queries": 32,
+    "n_repo_eval_blocks": 242,
+    "n_total_blocks": 1048,
+    "n_total_files": 72,
+    "n_train_blocks": 1016,
+    "vram_gb": 14.56
+  },
+  "gpu_maxsim": {
+    "gpu_maxsim_p50_ms": 0.134,
+    "gpu_maxsim_p95_ms": 0.2147,
+    "n_query_anchors": 64,
+    "n_scale_blocks": 2048,
+    "n_scale_centroids": 4096,
+    "proj_dim": 256
+  },
+  "int8_cpu_maxsim": {
+    "int8_cpu_maxsim_p50_ms": 0.2825,
+    "int8_cpu_maxsim_p95_ms": 0.4019,
+    "int8_full_no_shortlist_p50_ms": 3.5535,
+    "int8_index_bytes": 1064960,
+    "measured_fp32_2816_cpu_p50_ms": 32.461,
+    "n_query_anchors": 64,
+    "n_scale_blocks": 2048,
+    "n_scale_centroids": 4096,
+    "openblas_num_threads": "1",
+    "proj_dim": 256,
+    "shortlist_k": 64,
+    "speedup_vs_v084_34_3ms": 121.44,
+    "v084_fp32_2816_reference_ms": 34.3
+  },
+  "l8_contrastive": {
+    "after_heldout_hit_at_1": 0.8438,
+    "after_heldout_int8_cpu_recall_at_8": 1.0,
+    "after_heldout_mrr": 0.9219,
+    "after_heldout_recall_at_8": 1.0,
+    "after_train_hit_at_1": 0.9688,
+    "after_train_mrr": 0.9844,
+    "after_train_recall_at_8": 1.0,
+    "before_procrustes_hit_at_1": 0.1562,
+    "before_procrustes_mrr": 0.2404,
+    "before_procrustes_recall_at_8": 0.4688,
+    "n_heldout_queries": 32,
+    "n_train_eval_queries": 64,
+    "proj_dim": 256,
+    "projector_fp16_mib": 3.527,
+    "projector_params": 1849345,
+    "train_epochs": 60,
+    "train_final_loss": 0.04227,
+    "train_wall_s": 5.355
+  },
+  "mla_default": {
+    "codec_default_k_pe_mode": "fp16",
+    "default_fcd_kl": 0.0002,
+    "default_k_pe_mode": "fp16",
+    "default_kvseg_bytes_per_layer": 322,
+    "default_wire_bytes_per_layer": 324,
+    "default_wire_profile": "MLA_3B_FP16KPE",
+    "optin_3bit_bytes_per_layer": 220,
+    "optin_3bit_wire_profile": "MLA_3B_FULL",
+    "verified": true
+  },
+  "mode": "live_l4_gpu",
+  "rebase_watermark": {
+    "max_rebase_depth": 3,
+    "needs_shadow_refresh_at_watermark": true,
+    "reset_after_shadow_refresh": true,
+    "trace": [
+      {
+        "agent": "agent-0",
+        "needs_shadow_refresh": false,
+        "rebase_depth": 0,
+        "status": "S1:CLEAN_COMMIT"
+      },
+      {
+        "agent": "agent-1",
+        "needs_shadow_refresh": false,
+        "rebase_depth": 1,
+        "status": "S2:STALE_DISJOINT_REBASE"
+      },
+      {
+        "agent": "agent-2",
+        "needs_shadow_refresh": false,
+        "rebase_depth": 2,
+        "status": "S2:STALE_DISJOINT_REBASE"
+      },
+      {
+        "agent": "agent-3",
+        "needs_shadow_refresh": true,
+        "rebase_depth": 3,
+        "status": "S2:STALE_DISJOINT_REBASE"
+      }
+    ],
+    "triggered_at_depth": 3,
+    "verified": true
+  },
+  "schema": "kvhawk.v090_gate2_l8_contrastive_report/v1"
+}

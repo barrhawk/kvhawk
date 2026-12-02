@@ -1,0 +1,681 @@
+{
+  "schema": "kvhawk.dynamometer.gate_a_code_1b.v1",
+  "corpus": "1.02B unique code tokens (5-pack 138.49M + 8 codeparrot/github-code-clean shards 881.51M)",
+  "counts": {
+    "class_A_exact": 20,
+    "class_B_zero_stem_nl": 20,
+    "class_C_multihop_ast": 16,
+    "class_D_kvlayer_override": 12,
+    "neg24_abstention": 24
+  },
+  "class_A_exact": [
+    {
+      "id": "A_ai-infra_0",
+      "class": "A_exact_symbol",
+      "query": "decode_inplace",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/base64.hpp",
+      "target_symbol": "decode_inplace"
+    },
+    {
+      "id": "A_ai-infra_1",
+      "class": "A_exact_symbol",
+      "query": "minimax_m3_collect",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/chat-peg-parser.cpp",
+      "target_symbol": "minimax_m3_collect"
+    },
+    {
+      "id": "A_ai-infra_2",
+      "class": "A_exact_symbol",
+      "query": "replace_last",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/console.cpp",
+      "target_symbol": "replace_last"
+    },
+    {
+      "id": "A_ai-infra_3",
+      "class": "A_exact_symbol",
+      "query": "common_download_remove",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/download.cpp",
+      "target_symbol": "common_download_remove"
+    },
+    {
+      "id": "A_databases-core_0",
+      "class": "A_exact_symbol",
+      "query": "CanStoreViewTypes",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/catalog/catalog_entry/view_catalog_entry.cpp",
+      "target_symbol": "CanStoreViewTypes"
+    },
+    {
+      "id": "A_databases-core_1",
+      "class": "A_exact_symbol",
+      "query": "RegisterBitConstructors",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/catalog/default/default_types.cpp",
+      "target_symbol": "RegisterBitConstructors"
+    },
+    {
+      "id": "A_databases-core_2",
+      "class": "A_exact_symbol",
+      "query": "stream_schema",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/common/adbc/adbc.cpp",
+      "target_symbol": "stream_schema"
+    },
+    {
+      "id": "A_databases-core_3",
+      "class": "A_exact_symbol",
+      "query": "InitializeChild",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/common/arrow/arrow_converter.cpp",
+      "target_symbol": "InitializeChild"
+    },
+    {
+      "id": "A_kubernetes_0",
+      "class": "A_exact_symbol",
+      "query": "cleanupForInclude",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/genkubedocs/postprocessing.go",
+      "target_symbol": "cleanupForInclude"
+    },
+    {
+      "id": "A_kubernetes_1",
+      "class": "A_exact_symbol",
+      "query": "SetServiceResolverForTests",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/kube-apiserver/app/server.go",
+      "target_symbol": "SetServiceResolverForTests"
+    },
+    {
+      "id": "A_kubernetes_2",
+      "class": "A_exact_symbol",
+      "query": "NewControllerDescriptors",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/kube-controller-manager/app/controller_descriptor.go",
+      "target_symbol": "NewControllerDescriptors"
+    },
+    {
+      "id": "A_kubernetes_3",
+      "class": "A_exact_symbol",
+      "query": "clientConfig",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/kube-controller-manager/app/controllermanager.go",
+      "target_symbol": "clientConfig"
+    },
+    {
+      "id": "A_linux-core_0",
+      "class": "A_exact_symbol",
+      "query": "bd_init_fs_context",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bdev.c",
+      "target_symbol": "bd_init_fs_context"
+    },
+    {
+      "id": "A_linux-core_1",
+      "class": "A_exact_symbol",
+      "query": "bfqg_stats_init",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bfq-cgroup.c",
+      "target_symbol": "bfqg_stats_init"
+    },
+    {
+      "id": "A_linux-core_2",
+      "class": "A_exact_symbol",
+      "query": "bfq_update_next_in_service",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bfq-wf2q.c",
+      "target_symbol": "bfq_update_next_in_service"
+    },
+    {
+      "id": "A_linux-core_3",
+      "class": "A_exact_symbol",
+      "query": "bio_add_hw_folio",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bio.c",
+      "target_symbol": "bio_add_hw_folio"
+    },
+    {
+      "id": "A_polyglot-stdlib_0",
+      "class": "A_exact_symbol",
+      "query": "_mi_free_delayed_block",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Include/internal/mimalloc/mimalloc/internal.h",
+      "target_symbol": "_mi_free_delayed_block"
+    },
+    {
+      "id": "A_polyglot-stdlib_1",
+      "class": "A_exact_symbol",
+      "query": "_Py_CheckEmscriptenSignals",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Include/internal/pycore_emscripten_signal.h",
+      "target_symbol": "_Py_CheckEmscriptenSignals"
+    },
+    {
+      "id": "A_polyglot-stdlib_2",
+      "class": "A_exact_symbol",
+      "query": "_PyStaticObject_CheckUnicode",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Include/internal/pycore_global_objects_fini.h",
+      "target_symbol": "_PyStaticObject_CheckUnicode"
+    },
+    {
+      "id": "A_polyglot-stdlib_3",
+      "class": "A_exact_symbol",
+      "query": "_PyFrame_SetStackPointer",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Include/internal/pycore_interpframe.h",
+      "target_symbol": "_PyFrame_SetStackPointer"
+    }
+  ],
+  "class_B_zero_stem_nl": [
+    {
+      "id": "B_linux-core_0",
+      "class": "B_zero_stem_nl",
+      "query": "multi-queue block device hardware dispatch tag set request submission",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/blk-mq.c"
+    },
+    {
+      "id": "B_linux-core_1",
+      "class": "B_zero_stem_nl",
+      "query": "budget fair queueing disk I/O scheduler weight slice preemption",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bfq-iosched.c"
+    },
+    {
+      "id": "B_linux-core_2",
+      "class": "B_zero_stem_nl",
+      "query": "authenticated encryption with associated data cipher transform request",
+      "target_shard": "linux-core",
+      "target_rel_path": "crypto/aead.c"
+    },
+    {
+      "id": "B_linux-core_3",
+      "class": "B_zero_stem_nl",
+      "query": "SHA-256 cryptographic message digest compression state rounds",
+      "target_shard": "linux-core",
+      "target_rel_path": "crypto/sha256_generic.c"
+    },
+    {
+      "id": "B_ai-infra_4",
+      "class": "B_zero_stem_nl",
+      "query": "blockwise quantized matrix weight packing and dequantization dot product",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-quants.c"
+    },
+    {
+      "id": "B_ai-infra_5",
+      "class": "B_zero_stem_nl",
+      "query": "GPU rotary positional embedding angle frequency cosine sine kernel",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/ggml/src/ggml-cuda/rope.cu"
+    },
+    {
+      "id": "B_ai-infra_6",
+      "class": "B_zero_stem_nl",
+      "query": "beam search top-p nucleus temperature token sampling logits filtering",
+      "target_shard": "ai-infra",
+      "target_rel_path": "transformers/src/transformers/generation/logits_process.py"
+    },
+    {
+      "id": "B_ai-infra_7",
+      "class": "B_zero_stem_nl",
+      "query": "fused SiLU GELU gated feed-forward GPU activation kernel",
+      "target_shard": "ai-infra",
+      "target_rel_path": "vllm/csrc/activation_kernels.cu"
+    },
+    {
+      "id": "B_databases-core_8",
+      "class": "B_zero_stem_nl",
+      "query": "write ahead log recovery checkpoint redo record replay",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/storage/wal_replay.cpp"
+    },
+    {
+      "id": "B_databases-core_9",
+      "class": "B_zero_stem_nl",
+      "query": "vectorized columnar hash aggregation group by execution operator",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/execution/operator/aggregate/physical_hash_aggregate.cpp"
+    },
+    {
+      "id": "B_databases-core_10",
+      "class": "B_zero_stem_nl",
+      "query": "B-tree index page split sibling pointer insertion latch coupling",
+      "target_shard": "databases-core",
+      "target_rel_path": "postgres/src/backend/access/nbtree/nbtinsert.c"
+    },
+    {
+      "id": "B_databases-core_11",
+      "class": "B_zero_stem_nl",
+      "query": "memory pressure LRU LFU cache key eviction sampling pool",
+      "target_shard": "databases-core",
+      "target_rel_path": "valkey/src/evict.c"
+    },
+    {
+      "id": "B_kubernetes_12",
+      "class": "B_zero_stem_nl",
+      "query": "pod placement node filtering scoring priority plugin framework",
+      "target_shard": "kubernetes",
+      "target_rel_path": "pkg/scheduler/framework/runtime/framework.go"
+    },
+    {
+      "id": "B_kubernetes_13",
+      "class": "B_zero_stem_nl",
+      "query": "horizontal replica count autoscaling metric target calculation",
+      "target_shard": "kubernetes",
+      "target_rel_path": "pkg/controller/podautoscaler/horizontal.go"
+    },
+    {
+      "id": "B_kubernetes_14",
+      "class": "B_zero_stem_nl",
+      "query": "cluster service endpoint iptables NAT packet forwarding rules",
+      "target_shard": "kubernetes",
+      "target_rel_path": "pkg/proxy/iptables/proxier.go"
+    },
+    {
+      "id": "B_kubernetes_15",
+      "class": "B_zero_stem_nl",
+      "query": "controller reconciliation delayed retry priority heap workqueue",
+      "target_shard": "kubernetes",
+      "target_rel_path": "staging/src/k8s.io/client-go/util/workqueue/delaying_queue.go"
+    },
+    {
+      "id": "B_polyglot-stdlib_16",
+      "class": "B_zero_stem_nl",
+      "query": "cooperative event loop coroutine selector callback scheduling",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Lib/asyncio/base_events.py"
+    },
+    {
+      "id": "B_polyglot-stdlib_17",
+      "class": "B_zero_stem_nl",
+      "query": "generational cyclic reference count garbage collector traversal sweep",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Python/gc.c"
+    },
+    {
+      "id": "B_polyglot-stdlib_18",
+      "class": "B_zero_stem_nl",
+      "query": "generic dynamic object protocol arithmetic sequence mapping dispatch",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "cpython/Objects/abstract.c"
+    },
+    {
+      "id": "B_polyglot-stdlib_19",
+      "class": "B_zero_stem_nl",
+      "query": "compiler SSA basic block instruction topological dependency scheduling",
+      "target_shard": "polyglot-stdlib",
+      "target_rel_path": "go/src/cmd/compile/internal/ssa/schedule.go"
+    }
+  ],
+  "class_C_multihop_ast": [
+    {
+      "id": "C_ai-infra_0",
+      "class": "C_multihop_ast",
+      "query": "common_params_parser_init calls helper common_arg",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/arg.cpp",
+      "hop_rel_path": "llama.cpp/common/arg.h",
+      "expected_dep": "llama.cpp/common/arg.cpp -> llama.cpp/common/arg.h"
+    },
+    {
+      "id": "C_ai-infra_1",
+      "class": "C_multihop_ast",
+      "query": "analyze_tool_calls calls helper repeat",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/chat-diff-analyzer.cpp",
+      "hop_rel_path": "llama.cpp/common/peg-parser.h",
+      "expected_dep": "llama.cpp/common/chat-diff-analyzer.cpp -> llama.cpp/common/peg-parser.h"
+    },
+    {
+      "id": "C_ai-infra_2",
+      "class": "C_multihop_ast",
+      "query": "tts_norm_item calls helper g_jinja_debug",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/chat-tts-norm.cpp",
+      "hop_rel_path": "llama.cpp/common/jinja/runtime.h",
+      "expected_dep": "llama.cpp/common/chat-tts-norm.cpp -> llama.cpp/common/jinja/runtime.h"
+    },
+    {
+      "id": "C_ai-infra_3",
+      "class": "C_multihop_ast",
+      "query": "common_chat_templates_apply_legacy calls helper common_chat_params",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/chat.cpp",
+      "hop_rel_path": "llama.cpp/common/chat.h",
+      "expected_dep": "llama.cpp/common/chat.cpp -> llama.cpp/common/chat.h"
+    },
+    {
+      "id": "C_databases-core_0",
+      "class": "C_multihop_ast",
+      "query": "CreateDefaultEntry calls helper optional_ptr",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/catalog/catalog_set.cpp",
+      "hop_rel_path": "duckdb/src/include/duckdb/catalog/catalog_set.hpp",
+      "expected_dep": "duckdb/src/catalog/catalog_set.cpp -> duckdb/src/include/duckdb/catalog/catalog_set.hpp"
+    },
+    {
+      "id": "C_databases-core_1",
+      "class": "C_multihop_ast",
+      "query": "FetchTopCollection calls helper max_width",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/common/box_renderer.cpp",
+      "hop_rel_path": "duckdb/src/include/duckdb/common/box_renderer.hpp",
+      "expected_dep": "duckdb/src/common/box_renderer.cpp -> duckdb/src/include/duckdb/common/box_renderer.hpp"
+    },
+    {
+      "id": "C_databases-core_2",
+      "class": "C_multihop_ast",
+      "query": "IsChildPathOf calls helper ColumnIndex",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/common/column_index.cpp",
+      "hop_rel_path": "duckdb/src/include/duckdb/common/column_index.hpp",
+      "expected_dep": "duckdb/src/common/column_index.cpp -> duckdb/src/include/duckdb/common/column_index.hpp"
+    },
+    {
+      "id": "C_databases-core_3",
+      "class": "C_multihop_ast",
+      "query": "GetAggregateRewritePolicyValues calls helper AggregateRewritePolicy",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/common/enum_util.cpp",
+      "hop_rel_path": "duckdb/src/include/duckdb/common/enum_util.hpp",
+      "expected_dep": "duckdb/src/common/enum_util.cpp -> duckdb/src/include/duckdb/common/enum_util.hpp"
+    },
+    {
+      "id": "C_kubernetes_0",
+      "class": "C_multihop_ast",
+      "query": "loadImportRestrictions calls helper WithContext",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/importverifier/importverifier.go",
+      "hop_rel_path": "staging/src/k8s.io/client-go/tools/record/event.go",
+      "expected_dep": "cmd/importverifier/importverifier.go -> staging/src/k8s.io/client-go/tools/record/event.go"
+    },
+    {
+      "id": "C_kubernetes_1",
+      "class": "C_multihop_ast",
+      "query": "newDeploymentController calls helper Enabled",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/kube-controller-manager/app/apps.go",
+      "hop_rel_path": "staging/src/k8s.io/apiserver/pkg/audit/context.go",
+      "expected_dep": "cmd/kube-controller-manager/app/apps.go -> staging/src/k8s.io/apiserver/pkg/audit/context.go"
+    },
+    {
+      "id": "C_kubernetes_2",
+      "class": "C_multihop_ast",
+      "query": "makeLeaderElectionConfig calls helper MkdirAll",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/kube-scheduler/app/options/options.go",
+      "hop_rel_path": "pkg/kubelet/container/os.go",
+      "expected_dep": "cmd/kube-scheduler/app/options/options.go -> pkg/kubelet/container/os.go"
+    },
+    {
+      "id": "C_kubernetes_3",
+      "class": "C_multihop_ast",
+      "query": "JoinConfiguration calls helper TypeMeta",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/kubeadm/app/apis/kubeadm/v1/types.go",
+      "hop_rel_path": "cmd/kubeadm/app/apis/kubeadm/types.go",
+      "expected_dep": "cmd/kubeadm/app/apis/kubeadm/v1/types.go -> cmd/kubeadm/app/apis/kubeadm/types.go"
+    },
+    {
+      "id": "C_linux-core_0",
+      "class": "C_multihop_ast",
+      "query": "_BLK_CGROUP_RWSTAT_H calls helper _BLK_CGROUP_PRIVATE_H",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/blk-cgroup-rwstat.h",
+      "hop_rel_path": "block/blk-cgroup.h",
+      "expected_dep": "block/blk-cgroup-rwstat.h -> block/blk-cgroup.h"
+    },
+    {
+      "id": "C_linux-core_1",
+      "class": "C_multihop_ast",
+      "query": "blkcg_exit_disk calls helper pd_to_tg",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/blk-cgroup.c",
+      "hop_rel_path": "block/blk-throttle.h",
+      "expected_dep": "block/blk-cgroup.c -> block/blk-throttle.h"
+    },
+    {
+      "id": "C_linux-core_2",
+      "class": "C_multihop_ast",
+      "query": "blk_sync_queue calls helper request_queue",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/blk-core.c",
+      "hop_rel_path": "block/blk-ioprio.h",
+      "expected_dep": "block/blk-core.c -> block/blk-ioprio.h"
+    },
+    {
+      "id": "C_linux-core_3",
+      "class": "C_multihop_ast",
+      "query": "blk_crypto_fallback_start_using_mode calls helper bio_crypt_ctx_back_mergeable",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/blk-crypto-fallback.c",
+      "hop_rel_path": "block/blk-crypto-internal.h",
+      "expected_dep": "block/blk-crypto-fallback.c -> block/blk-crypto-internal.h"
+    }
+  ],
+  "class_D_kvlayer_override": [
+    {
+      "id": "D_ai-infra_0",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_00 chat-auto-parser.h",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/chat-auto-parser.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_00",
+      "override_val": "0xBEEF0000",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_00 0xBEEF0000\n/* === FILE: llama.cpp/common/chat-auto-parser.h:29-41 | diff_split (struct_specifier) === */\n\nstruct diff_split {\n    std::string prefix;\n    std::string suffix;\n    std::string left;\n    std::string right;\n\n    bool operator==(struct diff_split & other) const {\n        return prefix == other.prefix && suffix == other.suffix && left == other.left && right == other.right;\n    }\n};\n\n// Result of compare_variants containing diff and original outputs\n"
+    },
+    {
+      "id": "D_ai-infra_1",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_01 chat.h",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/chat.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_01",
+      "override_val": "0xBEEF0001",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_01 0xBEEF0001\n/* === FILE: llama.cpp/common/chat.h:234-239 | common_chat_tool_choice (enum_specifier) === */\n\nenum common_chat_tool_choice {\n    COMMON_CHAT_TOOL_CHOICE_AUTO,\n    COMMON_CHAT_TOOL_CHOICE_REQUIRED,\n    COMMON_CHAT_TOOL_CHOICE_NONE,\n};\n"
+    },
+    {
+      "id": "D_ai-infra_2",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_02 common.h",
+      "target_shard": "ai-infra",
+      "target_rel_path": "llama.cpp/common/common.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_02",
+      "override_val": "0xBEEF0002",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_02 0xBEEF0002\n/* === FILE: llama.cpp/common/common.h:387-391 | common_params_speculative_ngram_cache (struct_specifier) === */\n\nstruct common_params_speculative_ngram_cache {\n    std::string lookup_cache_static;  // path of static ngram cache file for lookup decoding\n    std::string lookup_cache_dynamic; // path of dynamic ngram cache file for lookup decoding\n};\n"
+    },
+    {
+      "id": "D_databases-core_0",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_03 duckdb.h",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/include/duckdb.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_03",
+      "override_val": "0xBEEF0003",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_03 0xBEEF0003\n/* === FILE: duckdb/src/include/duckdb.h:365-418 | duckdb_error_type (type_definition) === */\ntypedef enum duckdb_error_type {\n\tDUCKDB_ERROR_INVALID = 0,\n\tDUCKDB_ERROR_OUT_OF_RANGE = 1,\n\tDUCKDB_ERROR_CONVERSION = 2,\n\tDUCKDB_ERROR_UNKNOWN_TYPE = 3,\n\tDUCKDB_ERROR_DECIMAL = 4,\n\tDUCKDB_ERROR_MISMATCH_TYPE = 5,\n\tDUCKDB_ERROR_DIVIDE_BY_ZERO = 6,\n\tDUCKDB_ERROR_OBJECT_SIZE = 7,\n\tDUCKDB_ERROR_INVALID_TYPE = 8,\n\tDUCKDB_ERROR_SERIALIZATION = 9,\n\tDUCKDB_ERROR_TRANSACTION = 10,\n\tDUCKDB_ERROR_NOT_IMPLEMENTED = 11,\n\tDUCKDB_ERROR_EXPRESSION = 12,\n\tDUCKDB_ERROR_CATALOG = 13,\n\tDUCKDB_ERROR_PARSER = 14,\n\tDUCKDB_"
+    },
+    {
+      "id": "D_databases-core_1",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_04 adbc.h",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/include/duckdb/common/adbc/adbc.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_04",
+      "override_val": "0xBEEF0004",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_04 0xBEEF0004\n/* === FILE: duckdb/src/include/duckdb/common/adbc/adbc.h:111-159 | ArrowArrayStream (struct_specifier) === */\n\nstruct ArrowArrayStream {\n\t// Callback to get the stream type\n\t// (will be the same for all arrays in the stream).\n\t//\n\t// Return value: 0 if successful, an `errno`-compatible error code otherwise.\n\t//\n\t// If successful, the ArrowSchema must be released independently from the stream.\n\tint (*get_schema)(struct ArrowArrayStream *, struct ArrowSchema *out);\n\n\t// Callback to get the next array\n\t// (if no error and the array is released, the stream has ended)\n\t//\n\t// Return value: 0 if su"
+    },
+    {
+      "id": "D_databases-core_2",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_05 options.h",
+      "target_shard": "databases-core",
+      "target_rel_path": "duckdb/src/include/duckdb/common/adbc/options.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_05",
+      "override_val": "0xBEEF0005",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_05 0xBEEF0005\n/* === FILE: duckdb/src/include/duckdb/common/adbc/options.h:1-14 === */\n////////////////////////////////////////////////////////////////////\n////////////////////////////////////////////////////////////////////\n// THIS FILE IS GENERATED BY apache/arrow, DO NOT EDIT MANUALLY //\n////////////////////////////////////////////////////////////////////\n////////////////////////////////////////////////////////////////////\n\n// Licensed to the Apache Software Foundation (ASF) under one\n// or more contributor license agreements.  See the NOTICE file\n// distributed with this work for additional information\n"
+    },
+    {
+      "id": "D_kubernetes_0",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_06 gen_kubectl_docs.go",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/gendocs/gen_kubectl_docs.go",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_06",
+      "override_val": "0xBEEF0006",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_06 0xBEEF0006\n/* === FILE: cmd/gendocs/gen_kubectl_docs.go:30-52 | main (function_declaration) === */\n\nfunc main() {\n\t// use os.Args instead of \"flags\" because \"flags\" will mess up the man pages!\n\tpath := \"docs/\"\n\tif len(os.Args) == 2 {\n\t\tpath = os.Args[1]\n\t} else if len(os.Args) > 2 {\n\t\tfmt.Fprintf(os.Stderr, \"usage: %s [output directory]\\n\", os.Args[0])\n\t\tos.Exit(1)\n\t}\n\n\toutDir, err := genutils.OutDir(path)\n\tif err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"failed to get output directory: %v\\n\", err)\n\t\tos.Exit(1)\n\t}\n\n\t// Set environment variables used by kubectl so the output is consistent,\n\t// regardless of wher"
+    },
+    {
+      "id": "D_kubernetes_1",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_07 gotemplate.go",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/gotemplate/gotemplate.go",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_07",
+      "override_val": "0xBEEF0007",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_07 0xBEEF0007\n/* === FILE: cmd/gotemplate/gotemplate.go:37-85 | main (function_declaration) === */\n\nfunc main() {\n\tkvs := make(map[string]string)\n\n\tfor _, keyValue := range os.Args[1:] {\n\t\tindex := strings.Index(keyValue, \"=\")\n\t\tif index <= 0 {\n\t\t\tfmt.Fprintf(os.Stderr, \"optional arguments must be of the form <key>=<value>, got instead: %q\\n\", keyValue)\n\t\t\tos.Exit(1)\n\t\t}\n\t\tkvs[keyValue[0:index]] = keyValue[index+1:]\n\t}\n\n\tif err := generate(os.Stdin, os.Stdout, kvs); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"Error: %v\\n\", err)\n\t\tos.Exit(1)\n\t}\n}\n\nfunc generate(in io.Reader, out io.Writer, data interface{}) error"
+    },
+    {
+      "id": "D_kubernetes_2",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_08 main.go",
+      "target_shard": "kubernetes",
+      "target_rel_path": "cmd/import-boss/main.go",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_08",
+      "override_val": "0xBEEF0008",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_08 0xBEEF0008\n/* === FILE: cmd/import-boss/main.go:375-410 | verifyRules (method_declaration) === */\n\t\t\t\tif !rule.Transitive && !isDirect[imp] {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\tmatching := selectors[i][j].MatchString(imp)\n\t\t\t\tif !matching {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\tmatched = true\n\t\t\t\tklog.V(6).Infof(\"selector %v matches %q\", rule.SelectorRegexp, imp)\n\n\t\t\t\tdisp := rule.Evaluate(imp)\n\t\t\t\tif disp == DepAllowed {\n\t\t\t\t\tdecided = true\n\t\t\t\t\tbreak // no further rules, next file\n\t\t\t\t} else if disp == DepForbidden {\n\t\t\t\t\terrs = append(errs, fmt.Errorf(\"%q %s %q is forbidden by %s\", pkg.PkgPath, relate(imp), imp, file.path))\n\t"
+    },
+    {
+      "id": "D_linux-core_0",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_09 badblocks.c",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/badblocks.c",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_09",
+      "override_val": "0xBEEF0009",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_09 0xBEEF0009\n/* === FILE: block/badblocks.c:259-280 === */\n *        +------------------------+-----+-----+-----+---+-----+--+\n *     Since the bad blocks table is not full anymore, re-try again for the\n *     origin setting range S. Now the setting range S3 can be inserted into the\n *     bad blocks table with previous freed slot from multiple ranges merge.\n * 6.2) Front merge after overwrite\n *    In the following example, in bad blocks table, E1 is an acked bad blocks\n *    range and E2 is an unacked bad blocks range, therefore they are not able\n *    to merge into a larger range. The setting bad blocks"
+    },
+    {
+      "id": "D_linux-core_1",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_10 bfq-iosched.c",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bfq-iosched.c",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_10",
+      "override_val": "0xBEEF000A",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_10 0xBEEF000A\n/* === FILE: block/bfq-iosched.c:205-237 | bfq_merge_time_limit (declaration) === */\n\n/*\n * Time limit for merging (see comments in bfq_setup_cooperator). Set\n * to the slowest value that, in our tests, proved to be effective in\n * removing false positives, while not causing true positives to miss\n * queue merging.\n *\n * As can be deduced from the low time limit below, queue merging, if\n * successful, happens at the very beginning of the I/O of the involved\n * cooperating processes, as a consequence of the arrival of the very\n * first requests from each cooperator.  After that, there is very\n "
+    },
+    {
+      "id": "D_linux-core_2",
+      "class": "D_kvlayer_override",
+      "query": "KVHAWK_SCALE_OVERRIDE_MAGIC_11 bfq-iosched.h",
+      "target_shard": "linux-core",
+      "target_rel_path": "block/bfq-iosched.h",
+      "override_sym": "KVHAWK_SCALE_OVERRIDE_MAGIC_11",
+      "override_val": "0xBEEF000B",
+      "override_text": "/* KVHAWK LIVE OVERLAY */\n#define KVHAWK_SCALE_OVERRIDE_MAGIC_11 0xBEEF000B\n/* === FILE: block/bfq-iosched.h:208-213 | bfq_entity::in_groups_with_pending_reqs (field_declaration) === */\n\t/* flag, set if the entity is counted in groups_with_pending_reqs */\n\tbool in_groups_with_pending_reqs;\n#endif\n\n\t/* last child queue of entity created (for non-leaf entities) */\n\tstruct bfq_queue *last_bfqq_created;\n"
+    }
+  ],
+  "neg24_abstention": [
+    {
+      "id": "NEG_00",
+      "query": "Explain the biochemical pathway of photosynthesis in C4 tropical grasses."
+    },
+    {
+      "id": "NEG_01",
+      "query": "What treaty ended the Thirty Years War in Westphalia in 1648?"
+    },
+    {
+      "id": "NEG_02",
+      "query": "Describe the culinary technique for emulsifying hollandaise sauce without curdling."
+    },
+    {
+      "id": "NEG_03",
+      "query": "How do emperor penguins thermoregulate during Antarctic winter huddles?"
+    },
+    {
+      "id": "NEG_04",
+      "query": "Summarize the architectural flying buttress design of Notre-Dame de Chartres."
+    },
+    {
+      "id": "NEG_05",
+      "query": "What are the primary symptoms of equine laminitis in thoroughbred horses?"
+    },
+    {
+      "id": "NEG_06",
+      "query": "Explain how Gregorian chant neumes evolved into four-line staff notation."
+    },
+    {
+      "id": "NEG_07",
+      "query": "Describe the soil pH requirements for cultivating highbush blueberries."
+    },
+    {
+      "id": "NEG_08",
+      "query": "What caused the collapse of the Bronze Age Mycenaean palace economies?"
+    },
+    {
+      "id": "NEG_09",
+      "query": "How does sonar echolocation differ between bottlenose dolphins and horseshoe bats?"
+    },
+    {
+      "id": "NEG_10",
+      "query": "Explain the rules of en passant capture and castling in tournament chess."
+    },
+    {
+      "id": "NEG_11",
+      "query": "Describe the geological formation of columnar basalt at Giant's Causeway."
+    },
+    {
+      "id": "NEG_12",
+      "query": "What is the pharmacological mechanism of beta-blocker antihypertensive drugs?"
+    },
+    {
+      "id": "NEG_13",
+      "query": "Summarize the plot and themes of Gabriel Garcia Marquez's One Hundred Years of Solitude."
+    },
+    {
+      "id": "NEG_14",
+      "query": "How do honeybees communicate floral distance via the waggle dance?"
+    },
+    {
+      "id": "NEG_15",
+      "query": "Explain the difference between impressionist and pointillist brushwork techniques."
+    },
+    {
+      "id": "NEG_16",
+      "query": "What are the orbital resonance ratios of Jupiter's Galilean moons Io Europa Ganymede?"
+    },
+    {
+      "id": "NEG_17",
+      "query": "Describe traditional Japanese mortise and tenon joinery used in wooden temples."
+    },
+    {
+      "id": "NEG_18",
+      "query": "How do coral polyps form symbiotic relationships with zooxanthellae algae?"
+    },
+    {
+      "id": "NEG_19",
+      "query": "Explain the tax depreciation schedule for residential rental property under IRS MACRS."
+    },
+    {
+      "id": "NEG_20",
+      "query": "What acoustic properties make Stradivarius violin spruce soundboards distinctive?"
+    },
+    {
+      "id": "NEG_21",
+      "query": "Describe the migratory navigation of monarch butterflies to Michoacan forests."
+    },
+    {
+      "id": "NEG_22",
+      "query": "How is sourdough starter wild yeast lactobacillus fermentation maintained?"
+    },
+    {
+      "id": "NEG_23",
+      "query": "Explain the tectonic subduction mechanics of the Cascadia megathrust fault."
+    }
+  ]
+}

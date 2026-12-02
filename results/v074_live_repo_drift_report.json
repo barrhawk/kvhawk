@@ -1,0 +1,4003 @@
+{
+  "schema": "kvhawk.v074.live_repo_drift/v1",
+  "model_id": "google/gemma-4-26B-A4B-it",
+  "env": {
+    "gpu": "NVIDIA L4",
+    "vram_total_gib": 22.03,
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "transformers": "5.22.1",
+    "triton": "3.8.0"
+  },
+  "model_load_s": 318.05,
+  "triton_warmup_ms": 15022.8,
+  "wall_clock_s": 1351.1,
+  "initial_mint": {
+    "n_files": 10,
+    "n_paged_files": 9,
+    "header_tokens": 249,
+    "paged_tokens": 26285,
+    "tail_tokens": 895,
+    "total_context_tokens": 27429,
+    "full_mint_ms": 15709.2,
+    "per_file_mint_ms": {
+      "src/kvhawk/watcher.py": 3309.3,
+      "src/kvhawk/json_grammar.py": 1515.2,
+      "src/kvhawk/git_layers.py": 1598.5,
+      "src/kvhawk/firewall.py": 1930.8,
+      "src/kvhawk/ops.py": 2292.7,
+      "src/kvhawk/tlb.py": 1409.3,
+      "src/kvhawk/local_daemon.py": 1126.0,
+      "src/kvhawk/bandit_router.py": 1265.7,
+      "src/kvhawk/kv_lsm_compactor.py": 1194.1
+    },
+    "kv_data_bytes": 50992900,
+    "bytes_per_token_3bit": 1940.0,
+    "keqv_gate_min_cos": 0.98248
+  },
+  "arm_a_kvhawk_incremental": {
+    "summary": {
+      "n_turns": 100,
+      "overall_correct": 85,
+      "overall_acc": 0.85,
+      "drift_n": 50,
+      "drift_correct": 37,
+      "drift_acc": 0.74,
+      "stale_leaks": 0,
+      "stale_leak_rate": 0.0,
+      "stability_n": 50,
+      "stability_correct": 48,
+      "stability_acc": 0.96,
+      "page_in_ms_p50": 19.44,
+      "ttft_ms_p50": 1093.2,
+      "ttft_ms_p95": 1111.62,
+      "turn_total_ms_mean": 4233.3,
+      "turn_total_ms_sum": 423330.2,
+      "decode_tok_s_p50": 7.64
+    },
+    "update_costs": {
+      "n_commits": 25,
+      "total_files_reminted": 39,
+      "avg_files_touched_per_commit": 1.56,
+      "incremental_mint_ms_p50": 1594.0,
+      "incremental_mint_ms_mean": 2128.4,
+      "incremental_mint_ms_sum": 53209.5,
+      "speedup_vs_full_mint_p50": 9.86,
+      "pool0_swap_ms_mean": 13.73,
+      "lsm_compactions": 5,
+      "lsm_compact_ms_mean": 5.99
+    },
+    "commits": [
+      {
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "category": "default_and_rename",
+        "touched_files": [
+          "src/kvhawk/watcher.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 2410,
+        "incremental_mint_ms": 1084.6,
+        "pool0_swap_ms": 44.71,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 2,
+        "commit_id": "c02",
+        "category": "constant_and_rename",
+        "touched_files": [
+          "src/kvhawk/json_grammar.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 3210,
+        "incremental_mint_ms": 1518.3,
+        "pool0_swap_ms": 44.75,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 3,
+        "commit_id": "c03",
+        "category": "default_and_rename",
+        "touched_files": [
+          "src/kvhawk/git_layers.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 3354,
+        "incremental_mint_ms": 1594.0,
+        "pool0_swap_ms": 5.24,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 4,
+        "commit_id": "c04",
+        "category": "constant_and_rename",
+        "touched_files": [
+          "src/kvhawk/tlb.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 3032,
+        "incremental_mint_ms": 1413.4,
+        "pool0_swap_ms": 4.92,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "category": "default_param",
+        "touched_files": [
+          "src/kvhawk/kv_lsm_compactor.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 2623,
+        "incremental_mint_ms": 1189.4,
+        "pool0_swap_ms": 0.0,
+        "lsm_compact_ms": 5.13,
+        "compacted": true,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 6,
+        "commit_id": "c06",
+        "category": "move_helper",
+        "touched_files": [
+          "src/kvhawk/git_layers.py",
+          "src/kvhawk/watcher.py"
+        ],
+        "n_touched_files": 2,
+        "touched_tokens": 5764,
+        "incremental_mint_ms": 2702.9,
+        "pool0_swap_ms": 45.97,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 2,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 7,
+        "commit_id": "c07",
+        "category": "schema_and_rename",
+        "touched_files": [
+          "src/kvhawk/bandit_router.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 2743,
+        "incremental_mint_ms": 1248.9,
+        "pool0_swap_ms": 6.28,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 8,
+        "commit_id": "c08",
+        "category": "constant_and_rename",
+        "touched_files": [
+          "src/kvhawk/local_daemon.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 2465,
+        "incremental_mint_ms": 1128.1,
+        "pool0_swap_ms": 6.42,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 2,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 9,
+        "commit_id": "c09",
+        "category": "breaking_rename",
+        "touched_files": [
+          "src/kvhawk/firewall.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 3867,
+        "incremental_mint_ms": 1944.2,
+        "pool0_swap_ms": 6.49,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "category": "move_helper",
+        "touched_files": [
+          "src/kvhawk/tlb.py",
+          "src/kvhawk/kv_lsm_compactor.py"
+        ],
+        "n_touched_files": 2,
+        "touched_tokens": 5655,
+        "incremental_mint_ms": 2627.6,
+        "pool0_swap_ms": 0.0,
+        "lsm_compact_ms": 6.58,
+        "compacted": true,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 11,
+        "commit_id": "c11",
+        "category": "move_helper_and_wiring",
+        "touched_files": [
+          "src/kvhawk/local_daemon.py",
+          "src/kvhawk/ops.py"
+        ],
+        "n_touched_files": 2,
+        "touched_tokens": 5066,
+        "incremental_mint_ms": 2323.3,
+        "pool0_swap_ms": 6.03,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 12,
+        "commit_id": "c12",
+        "category": "deprecated_policy_and_rename",
+        "touched_files": [
+          "src/kvhawk/bandit_router.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 2746,
+        "incremental_mint_ms": 1256.6,
+        "pool0_swap_ms": 6.64,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 13,
+        "commit_id": "c13",
+        "category": "constant_and_rename",
+        "touched_files": [
+          "src/kvhawk/json_grammar.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 3212,
+        "incremental_mint_ms": 1524.3,
+        "pool0_swap_ms": 6.49,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 14,
+        "commit_id": "c14",
+        "category": "move_helper_and_rename",
+        "touched_files": [
+          "src/kvhawk/firewall.py",
+          "src/kvhawk/ops.py"
+        ],
+        "n_touched_files": 2,
+        "touched_tokens": 6539,
+        "incremental_mint_ms": 3165.2,
+        "pool0_swap_ms": 6.25,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "category": "multi_file_refactor",
+        "touched_files": [
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/git_layers.py",
+          "src/kvhawk/local_daemon.py"
+        ],
+        "n_touched_files": 3,
+        "touched_tokens": 8167,
+        "incremental_mint_ms": 3816.5,
+        "pool0_swap_ms": 0.0,
+        "lsm_compact_ms": 6.07,
+        "compacted": true,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 16,
+        "commit_id": "c16",
+        "category": "schema_and_default",
+        "touched_files": [
+          "src/kvhawk/kv_lsm_compactor.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 2726,
+        "incremental_mint_ms": 1248.6,
+        "pool0_swap_ms": 42.39,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 17,
+        "commit_id": "c17",
+        "category": "constant_and_rename",
+        "touched_files": [
+          "src/kvhawk/tlb.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 2930,
+        "incremental_mint_ms": 1358.7,
+        "pool0_swap_ms": 6.0,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "category": "rename_and_path",
+        "touched_files": [
+          "src/kvhawk/local_daemon.py",
+          "src/kvhawk/ops.py"
+        ],
+        "n_touched_files": 2,
+        "touched_tokens": 5270,
+        "incremental_mint_ms": 2426.3,
+        "pool0_swap_ms": 5.9,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 19,
+        "commit_id": "c19",
+        "category": "rename_and_default",
+        "touched_files": [
+          "src/kvhawk/git_layers.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 3287,
+        "incremental_mint_ms": 1560.9,
+        "pool0_swap_ms": 6.1,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "category": "multi_file_refactor",
+        "touched_files": [
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/bandit_router.py"
+        ],
+        "n_touched_files": 2,
+        "touched_tokens": 5467,
+        "incremental_mint_ms": 2514.8,
+        "pool0_swap_ms": 0.0,
+        "lsm_compact_ms": 6.07,
+        "compacted": true,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 21,
+        "commit_id": "c21",
+        "category": "multi_file_refactor",
+        "touched_files": [
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/firewall.py"
+        ],
+        "n_touched_files": 2,
+        "touched_tokens": 6165,
+        "incremental_mint_ms": 2980.2,
+        "pool0_swap_ms": 6.05,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 3,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 22,
+        "commit_id": "c22",
+        "category": "multi_file_refactor",
+        "touched_files": [
+          "src/kvhawk/json_grammar.py",
+          "src/kvhawk/tlb.py"
+        ],
+        "n_touched_files": 2,
+        "touched_tokens": 6138,
+        "incremental_mint_ms": 2896.1,
+        "pool0_swap_ms": 5.84,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 23,
+        "commit_id": "c23",
+        "category": "default_param",
+        "touched_files": [
+          "src/kvhawk/kv_lsm_compactor.py"
+        ],
+        "n_touched_files": 1,
+        "touched_tokens": 2726,
+        "incremental_mint_ms": 1256.7,
+        "pool0_swap_ms": 5.99,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 24,
+        "commit_id": "c24",
+        "category": "multi_file_refactor",
+        "touched_files": [
+          "src/kvhawk/git_layers.py",
+          "src/kvhawk/ops.py",
+          "src/kvhawk/firewall.py"
+        ],
+        "n_touched_files": 3,
+        "touched_tokens": 9838,
+        "incremental_mint_ms": 4742.8,
+        "pool0_swap_ms": 6.14,
+        "lsm_compact_ms": 0.0,
+        "compacted": false,
+        "commit_correct": 4,
+        "commit_stale_leaks": 0
+      },
+      {
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "category": "release_bump_3file",
+        "touched_files": [
+          "src/kvhawk/bandit_router.py",
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/watcher.py"
+        ],
+        "n_touched_files": 3,
+        "touched_tokens": 7947,
+        "incremental_mint_ms": 3687.1,
+        "pool0_swap_ms": 0.0,
+        "lsm_compact_ms": 6.12,
+        "compacted": true,
+        "commit_correct": 2,
+        "commit_stale_leaks": 0
+      }
+    ],
+    "turns": [
+      {
+        "turn_id": 0,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The provided source code for `src/kvhawk/watcher.py` is not present in the repository snapshot, so the default value for `debounce_ms` cannot be determined",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "180"
+        ],
+        "stale_old": [
+          "75"
+        ],
+        "page_in_ms": 19.52,
+        "h2d_ms": 4.26,
+        "live_prefill_ms": 1064.0,
+        "ttft_ms": 1285.1,
+        "turn_total_ms": 5882.7,
+        "decode_tok_s": 7.61,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 1,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the exact name of the helper function that checks whether a relative posix path is a git trigger path?",
+        "answer": "The exact name of the helper function is `is_repo_git_trigger`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "is_repo_git_trigger"
+        ],
+        "stale_old": [
+          "_is_git_trigger_path"
+        ],
+        "page_in_ms": 19.34,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1056.0,
+        "ttft_ms": 1079.2,
+        "turn_total_ms": 3337.9,
+        "decode_tok_s": 7.53,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 2,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.27,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1055.0,
+        "ttft_ms": 1078.1,
+        "turn_total_ms": 4613.6,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 3,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` in `src/kvhawk/layers.py` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kvlayer/v1"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.36,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1049.0,
+        "ttft_ms": 1072.2,
+        "turn_total_ms": 5416.0,
+        "decode_tok_s": 7.6,
+        "gen_tokens": 34
+      },
+      {
+        "turn_id": 4,
+        "commit_idx": 2,
+        "commit_id": "c02",
+        "kind": "drift",
+        "question": "In src/kvhawk/json_grammar.py, what is the integer value of _VOCAB_FALLBACK_MAX?",
+        "answer": "The integer value of `_VOCAB_FALLBACK_MAX` is 48.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "48"
+        ],
+        "stale_old": [
+          "16"
+        ],
+        "page_in_ms": 19.58,
+        "h2d_ms": 4.26,
+        "live_prefill_ms": 1058.0,
+        "ttft_ms": 1081.4,
+        "turn_total_ms": 3582.3,
+        "decode_tok_s": 7.6,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 5,
+        "commit_idx": 2,
+        "commit_id": "c02",
+        "kind": "drift",
+        "question": "In src/kvhawk/json_grammar.py, what public function clears the vocab cache?",
+        "answer": "The public function that clears the vocab cache is `purge_grammar_vocab_cache()`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "purge_grammar_vocab_cache"
+        ],
+        "stale_old": [
+          "clear_vocab_cache"
+        ],
+        "page_in_ms": 19.35,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1062.0,
+        "ttft_ms": 1085.2,
+        "turn_total_ms": 3567.1,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 6,
+        "commit_idx": 2,
+        "commit_id": "c02",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function checks whether a directory is a git repository?",
+        "answer": "The `is_git_repo` function checks whether a directory is a git repository.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "is_git_repo"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.37,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1051.0,
+        "ttft_ms": 1074.2,
+        "turn_total_ms": 3435.4,
+        "decode_tok_s": 7.63,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 7,
+        "commit_idx": 2,
+        "commit_id": "c02",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function resolves the path to the .git directory?",
+        "answer": "The `git_dir` function resolves the path to the `.git` directory.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "git_dir"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.29,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1052.0,
+        "ttft_ms": 1075.1,
+        "turn_total_ms": 3288.8,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 8,
+        "commit_idx": 3,
+        "commit_id": "c03",
+        "kind": "drift",
+        "question": "In src/kvhawk/git_layers.py, what is the default timeout_s parameter in _run_git?",
+        "answer": "The default `timeout_s` parameter in `_run_git` is 42.0.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "42.0",
+          "42"
+        ],
+        "stale_old": [
+          "15.0",
+          "15"
+        ],
+        "page_in_ms": 20.53,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1082.0,
+        "ttft_ms": 1106.4,
+        "turn_total_ms": 3946.9,
+        "decode_tok_s": 7.75,
+        "gen_tokens": 23
+      },
+      {
+        "turn_id": 9,
+        "commit_idx": 3,
+        "commit_id": "c03",
+        "kind": "drift",
+        "question": "In src/kvhawk/git_layers.py, what function resolves and returns the current git HEAD commit SHA?",
+        "answer": "The `resolve_head_commit_sha` function resolves and returns the current git HEAD commit SHA.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "resolve_head_commit_sha"
+        ],
+        "stale_old": [
+          "git_head_sha"
+        ],
+        "page_in_ms": 19.33,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1067.0,
+        "ttft_ms": 1090.1,
+        "turn_total_ms": 3859.5,
+        "decode_tok_s": 7.59,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 10,
+        "commit_idx": 3,
+        "commit_id": "c03",
+        "kind": "stability",
+        "question": "In src/kvhawk/json_grammar.py, what helper function evicts a key from the vocab cache?",
+        "answer": "The function `_evict_vocab_key` is used to remove a key from the cache.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_evict_vocab_key"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.29,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1066.0,
+        "ttft_ms": 1089.1,
+        "turn_total_ms": 3845.8,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 11,
+        "commit_idx": 3,
+        "commit_id": "c03",
+        "kind": "stability",
+        "question": "In src/kvhawk/firewall.py, what function compiles the secret glob regex?",
+        "answer": "The function `_compile_secret_glob_regex()` compiles the regex for the secret glob pattern.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_compile_secret_glob_regex"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1049.0,
+        "ttft_ms": 1072.2,
+        "turn_total_ms": 3811.0,
+        "decode_tok_s": 7.67,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 12,
+        "commit_idx": 4,
+        "commit_id": "c04",
+        "kind": "drift",
+        "question": "In src/kvhawk/tlb.py, what is the integer value of SHARD_LOCAL_BITS?",
+        "answer": "The integer value of `SHARD_LOCAL_BITS` is 28.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "28"
+        ],
+        "stale_old": [
+          "32"
+        ],
+        "page_in_ms": 20.56,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1075.0,
+        "ttft_ms": 1099.4,
+        "turn_total_ms": 3342.6,
+        "decode_tok_s": 7.58,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 13,
+        "commit_idx": 4,
+        "commit_id": "c04",
+        "kind": "drift",
+        "question": "In src/kvhawk/tlb.py, what function encodes a (shard_id, local_bid) pair into a composite block ID?",
+        "answer": "The function `pack_sharded_block_id` encodes a `(shard_id, local_bid)` pair into a composite `int64` block ID.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "pack_sharded_block_id"
+        ],
+        "stale_old": [
+          "encode_composite_bid"
+        ],
+        "page_in_ms": 19.32,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1063.0,
+        "ttft_ms": 1086.2,
+        "turn_total_ms": 5667.5,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 14,
+        "commit_idx": 4,
+        "commit_id": "c04",
+        "kind": "stability",
+        "question": "In src/kvhawk/local_daemon.py, what internal class stores a cached workspace entry with __slots__?",
+        "answer": "The `_WorkspaceEntry` class stores cached workspace entries and uses `__slots__`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_WorkspaceEntry"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.33,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1055.0,
+        "ttft_ms": 1078.1,
+        "turn_total_ms": 3443.3,
+        "decode_tok_s": 7.61,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 15,
+        "commit_idx": 4,
+        "commit_id": "c04",
+        "kind": "stability",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what dataclass represents an immutable versioned snapshot of Pool 0 and .kvlayer state?",
+        "answer": "The `KVSlabGeneration` dataclass represents an immutable versioned snapshot of the active Pool 0 and `.kvlayer` delta state.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "KVSlabGeneration"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.45,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1068.0,
+        "ttft_ms": 1091.3,
+        "turn_total_ms": 4893.1,
+        "decode_tok_s": 7.63,
+        "gen_tokens": 30
+      },
+      {
+        "turn_id": 16,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of tombstone_ratio_watermark in LSMCompactionConfig?",
+        "answer": "The default value of `tombstone_ratio_watermark` in `LSMCompactionConfig` is `0.35`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "0.35"
+        ],
+        "stale_old": [
+          "0.15"
+        ],
+        "page_in_ms": 21.23,
+        "h2d_ms": 4.31,
+        "live_prefill_ms": 1079.0,
+        "ttft_ms": 1104.0,
+        "turn_total_ms": 4917.6,
+        "decode_tok_s": 7.61,
+        "gen_tokens": 30
+      },
+      {
+        "turn_id": 17,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of max_erratum_blocks in LSMCompactionConfig?",
+        "answer": "The default value of `max_erratum_blocks` in `LSMCompactionConfig` is 24.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "24"
+        ],
+        "stale_old": [
+          "8"
+        ],
+        "page_in_ms": 19.36,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1081.0,
+        "ttft_ms": 1104.2,
+        "turn_total_ms": 4396.9,
+        "decode_tok_s": 7.59,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 18,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "stability",
+        "question": "In src/kvhawk/watcher.py, what event handler class subclasses FileSystemEventHandler?",
+        "answer": "The `_DebouncedEventHandler` class subclasses `FileSystemEventHandler`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_DebouncedEventHandler"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.38,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1051.0,
+        "ttft_ms": 1074.2,
+        "turn_total_ms": 2779.5,
+        "decode_tok_s": 7.63,
+        "gen_tokens": 14
+      },
+      {
+        "turn_id": 19,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.36,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1066.0,
+        "ttft_ms": 1089.1,
+        "turn_total_ms": 4625.5,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 20,
+        "commit_idx": 6,
+        "commit_id": "c06",
+        "kind": "drift",
+        "question": "In which file is the function git_lock_active currently defined?",
+        "answer": "The function `git_lock_active` is not defined in any of the provided files.",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "watcher.py"
+        ],
+        "stale_old": [
+          "git_layers.py"
+        ],
+        "page_in_ms": 19.98,
+        "h2d_ms": 4.56,
+        "live_prefill_ms": 1062.0,
+        "ttft_ms": 1085.8,
+        "turn_total_ms": 3573.1,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 21,
+        "commit_idx": 6,
+        "commit_id": "c06",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The provided source code for `src/kvhawk/watcher.py` is not present in the repository snapshot, so the default value for `debounce_ms` cannot be determined",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "240"
+        ],
+        "stale_old": [
+          "180",
+          "75"
+        ],
+        "page_in_ms": 19.36,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1072.0,
+        "ttft_ms": 1095.2,
+        "turn_total_ms": 5676.4,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 22,
+        "commit_idx": 6,
+        "commit_id": "c06",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kvlayer/v1"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.48,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1053.0,
+        "ttft_ms": 1076.3,
+        "turn_total_ms": 3978.6,
+        "decode_tok_s": 7.58,
+        "gen_tokens": 23
+      },
+      {
+        "turn_id": 23,
+        "commit_idx": 6,
+        "commit_id": "c06",
+        "kind": "stability",
+        "question": "In src/kvhawk/json_grammar.py, what helper function evicts a key from the vocab cache?",
+        "answer": "The function `_evict_vocab_key` is used to remove a key from the cache.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_evict_vocab_key"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.35,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1072.0,
+        "ttft_ms": 1095.2,
+        "turn_total_ms": 3830.4,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 24,
+        "commit_idx": 7,
+        "commit_id": "c07",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the string value of BANDIT_ROUTER_SCHEMA?",
+        "answer": "The string value of `BANDIT_ROUTER_SCHEMA` is `\"kvhawk.bandit_router/v2\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.bandit_router/v2"
+        ],
+        "stale_old": [
+          "kvhawk.bandit_router/v1"
+        ],
+        "page_in_ms": 20.81,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1087.0,
+        "ttft_ms": 1111.6,
+        "turn_total_ms": 4556.1,
+        "decode_tok_s": 7.55,
+        "gen_tokens": 27
+      },
+      {
+        "turn_id": 25,
+        "commit_idx": 7,
+        "commit_id": "c07",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what function computes the verifier reward from a verdict?",
+        "answer": "The function `score_verdict_reward` computes the verifier reward from a verdict.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "score_verdict_reward"
+        ],
+        "stale_old": [
+          "verifier_reward_from_verdict"
+        ],
+        "page_in_ms": 19.43,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1061.0,
+        "ttft_ms": 1084.3,
+        "turn_total_ms": 3560.3,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 26,
+        "commit_idx": 7,
+        "commit_id": "c07",
+        "kind": "stability",
+        "question": "In src/kvhawk/firewall.py, what function compiles the secret glob regex?",
+        "answer": "The function `_compile_secret_glob_regex()` compiles the regex for the secret glob pattern.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_compile_secret_glob_regex"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.38,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1056.0,
+        "ttft_ms": 1079.2,
+        "turn_total_ms": 3803.0,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 27,
+        "commit_idx": 7,
+        "commit_id": "c07",
+        "kind": "stability",
+        "question": "In src/kvhawk/tlb.py, what constant holds the bitmask derived from SHARD_LOCAL_BITS?",
+        "answer": "There is no constant holding a bitmask derived from `SHARD_LOCAL_BITS` in `src/kv_lsm_compactor.py` (the file containing",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "SHARD_LOCAL_MASK"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.57,
+        "h2d_ms": 4.37,
+        "live_prefill_ms": 1075.0,
+        "ttft_ms": 1098.4,
+        "turn_total_ms": 5716.1,
+        "decode_tok_s": 7.58,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 28,
+        "commit_idx": 8,
+        "commit_id": "c08",
+        "kind": "drift",
+        "question": "In src/kvhawk/local_daemon.py, what is the socket filename in DEFAULT_SOCKET_PATH?",
+        "answer": "The `DEFAULT_SOCKET_PATH` is not defined in `src/kvhawk/local_daemon.py`; however, the code refers to a `DEFAULT_SOCKET_",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk_v2.sock"
+        ],
+        "stale_old": [
+          "kvhawkd.sock"
+        ],
+        "page_in_ms": 20.02,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1079.0,
+        "ttft_ms": 1102.9,
+        "turn_total_ms": 5673.8,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 29,
+        "commit_idx": 8,
+        "commit_id": "c08",
+        "kind": "drift",
+        "question": "In src/kvhawk/local_daemon.py, what function hashes a resolved repository path into a 16-hex-char digest?",
+        "answer": "The provided code for `src/kvhawk/local_daemon.py` does not contain a function that hashes a resolved repository path into a 16-hex-char",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "compute_repo_fingerprint"
+        ],
+        "stale_old": [
+          "workspace_repo_hash"
+        ],
+        "page_in_ms": 19.37,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1080.0,
+        "ttft_ms": 1103.3,
+        "turn_total_ms": 5719.5,
+        "decode_tok_s": 7.58,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 30,
+        "commit_idx": 8,
+        "commit_id": "c08",
+        "kind": "stability",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what dataclass represents an immutable versioned snapshot of Pool 0 and .kvlayer state?",
+        "answer": "The `KVSlabGeneration` dataclass represents an immutable versioned snapshot of the active Pool 0 and `.kvlayer` delta state.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "KVSlabGeneration"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.39,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1073.0,
+        "ttft_ms": 1096.2,
+        "turn_total_ms": 4902.8,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 30
+      },
+      {
+        "turn_id": 31,
+        "commit_idx": 8,
+        "commit_id": "c08",
+        "kind": "stability",
+        "question": "In src/kvhawk/watcher.py, what event handler class subclasses FileSystemEventHandler?",
+        "answer": "The `_DebouncedEventHandler` class subclasses `FileSystemEventHandler`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_DebouncedEventHandler"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.51,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1056.0,
+        "ttft_ms": 1079.4,
+        "turn_total_ms": 2820.8,
+        "decode_tok_s": 7.47,
+        "gen_tokens": 14
+      },
+      {
+        "turn_id": 32,
+        "commit_idx": 9,
+        "commit_id": "c09",
+        "kind": "drift",
+        "question": "In src/kvhawk/firewall.py, what function performs the fast basename-only secret check?",
+        "answer": "The function that performs the fast basename-only secret check is `matches_secret_basename`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "matches_secret_basename"
+        ],
+        "stale_old": [
+          "is_secret_basename"
+        ],
+        "page_in_ms": 21.2,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1079.0,
+        "ttft_ms": 1104.0,
+        "turn_total_ms": 3582.4,
+        "decode_tok_s": 7.67,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 33,
+        "commit_idx": 9,
+        "commit_id": "c09",
+        "kind": "drift",
+        "question": "In src/kvhawk/firewall.py, what is the main public firewall class name?",
+        "answer": "The main public firewall class name is `RepoIgnoreFirewall`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "RepoIgnoreFirewall"
+        ],
+        "stale_old": [
+          "IgnoreFirewall"
+        ],
+        "page_in_ms": 19.49,
+        "h2d_ms": 4.35,
+        "live_prefill_ms": 1065.0,
+        "ttft_ms": 1088.3,
+        "turn_total_ms": 2796.2,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 14
+      },
+      {
+        "turn_id": 34,
+        "commit_idx": 9,
+        "commit_id": "c09",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.39,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1068.0,
+        "ttft_ms": 1091.2,
+        "turn_total_ms": 4730.8,
+        "decode_tok_s": 7.42,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 35,
+        "commit_idx": 9,
+        "commit_id": "c09",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kvlayer/v1"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1058.0,
+        "ttft_ms": 1081.2,
+        "turn_total_ms": 3935.4,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 23
+      },
+      {
+        "turn_id": 36,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "drift",
+        "question": "In which file is the function decode_composite_bid currently defined?",
+        "answer": "The function `decode_composite_bid` is not defined in any of the provided files.",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "kv_lsm_compactor.py"
+        ],
+        "stale_old": [
+          "tlb.py"
+        ],
+        "page_in_ms": 20.92,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1078.0,
+        "ttft_ms": 1102.7,
+        "turn_total_ms": 3610.5,
+        "decode_tok_s": 7.58,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 37,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of dirty_batch_size in LSMCompactionConfig?",
+        "answer": "The default value of `dirty_batch_size` in `LSMCompactionConfig` is 96.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "96"
+        ],
+        "stale_old": [
+          "32"
+        ],
+        "page_in_ms": 19.45,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1073.0,
+        "ttft_ms": 1096.3,
+        "turn_total_ms": 4186.0,
+        "decode_tok_s": 7.77,
+        "gen_tokens": 25
+      },
+      {
+        "turn_id": 38,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function checks whether a directory is a git repository?",
+        "answer": "The `is_git_repo` function checks whether a directory is a git repository.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "is_git_repo"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1060.0,
+        "ttft_ms": 1083.2,
+        "turn_total_ms": 3412.2,
+        "decode_tok_s": 7.73,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 39,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function resolves the path to the .git directory?",
+        "answer": "The function `git_dir` resolves the path to the `.git` directory.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "git_dir"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.47,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1062.0,
+        "ttft_ms": 1085.3,
+        "turn_total_ms": 3304.3,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 40,
+        "commit_idx": 11,
+        "commit_id": "c11",
+        "kind": "drift",
+        "question": "In which file is the function compute_repo_fingerprint currently defined?",
+        "answer": "The function `compute_repo_fingerprint` is defined in `src/kv_lsm_compactor.py`.",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "ops.py"
+        ],
+        "stale_old": [
+          "local_daemon.py"
+        ],
+        "page_in_ms": 20.37,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1067.0,
+        "ttft_ms": 1091.2,
+        "turn_total_ms": 4478.8,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 27
+      },
+      {
+        "turn_id": 41,
+        "commit_idx": 11,
+        "commit_id": "c11",
+        "kind": "drift",
+        "question": "In src/kvhawk/ops.py, what function checks the Unix domain socket daemon health?",
+        "answer": "The function `probe_uds_daemon_health` checks the health of the Unix domain socket daemon.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "probe_uds_daemon_health"
+        ],
+        "stale_old": [
+          "_check_uds_daemon"
+        ],
+        "page_in_ms": 19.41,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1070.0,
+        "ttft_ms": 1093.2,
+        "turn_total_ms": 3836.1,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 42,
+        "commit_idx": 11,
+        "commit_id": "c11",
+        "kind": "stability",
+        "question": "In src/kvhawk/json_grammar.py, what helper function evicts a key from the vocab cache?",
+        "answer": "The function `_evict_vocab_key` is used to remove a key from the cache.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_evict_vocab_key"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.42,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1075.0,
+        "ttft_ms": 1098.3,
+        "turn_total_ms": 3873.9,
+        "decode_tok_s": 7.57,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 43,
+        "commit_idx": 11,
+        "commit_id": "c11",
+        "kind": "stability",
+        "question": "In src/kvhawk/firewall.py, what function compiles the secret glob regex?",
+        "answer": "The function `_compile_secret_glob_regex()` compiles the regex for the secret glob pattern.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_compile_secret_glob_regex"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1060.0,
+        "ttft_ms": 1083.2,
+        "turn_total_ms": 3793.9,
+        "decode_tok_s": 7.75,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 44,
+        "commit_idx": 12,
+        "commit_id": "c12",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the first policy name listed in SUPPORTED_POLICIES?",
+        "answer": "The first policy name listed in `SUPPORTED_POLICIES` is `\"sliding_kl_ucb\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "sliding_kl_ucb"
+        ],
+        "stale_old": [
+          "ucb1"
+        ],
+        "page_in_ms": 20.4,
+        "h2d_ms": 4.54,
+        "live_prefill_ms": 1077.0,
+        "ttft_ms": 1101.2,
+        "turn_total_ms": 4215.9,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 25
+      },
+      {
+        "turn_id": 45,
+        "commit_idx": 12,
+        "commit_id": "c12",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the main router class name?",
+        "answer": "The main router class name in `src/kvhawk/bandit_router.py` is `AdaptiveKVBanditRouter`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "AdaptiveKVBanditRouter"
+        ],
+        "stale_old": [
+          "KVLayerBanditRouter"
+        ],
+        "page_in_ms": 19.45,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1072.0,
+        "ttft_ms": 1095.3,
+        "turn_total_ms": 4472.2,
+        "decode_tok_s": 7.7,
+        "gen_tokens": 27
+      },
+      {
+        "turn_id": 46,
+        "commit_idx": 12,
+        "commit_id": "c12",
+        "kind": "stability",
+        "question": "In src/kvhawk/tlb.py, what constant holds the bitmask derived from SHARD_LOCAL_BITS?",
+        "answer": "The constant holding the bitmask derived from `SHARD_LOCAL_BITS` is `SHARD_LOCAL_MASK`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "SHARD_LOCAL_MASK"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1079.0,
+        "ttft_ms": 1102.3,
+        "turn_total_ms": 4377.5,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 47,
+        "commit_idx": 12,
+        "commit_id": "c12",
+        "kind": "stability",
+        "question": "In src/kvhawk/local_daemon.py, what internal class stores a cached workspace entry with __slots__?",
+        "answer": "The `_WorkspaceEntry` class is the internal class that uses `__slots__` to store a cached workspace entry.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_WorkspaceEntry"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.39,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1061.0,
+        "ttft_ms": 1084.3,
+        "turn_total_ms": 4408.8,
+        "decode_tok_s": 7.52,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 48,
+        "commit_idx": 13,
+        "commit_id": "c13",
+        "kind": "drift",
+        "question": "In src/kvhawk/json_grammar.py, what is the integer value of _VOCAB_FALLBACK_MAX?",
+        "answer": "The integer value of `_VOCAB_FALLBACK_MAX` is 64.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "64"
+        ],
+        "stale_old": [
+          "48",
+          "16"
+        ],
+        "page_in_ms": 20.02,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1078.0,
+        "ttft_ms": 1101.9,
+        "turn_total_ms": 3567.2,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 49,
+        "commit_idx": 13,
+        "commit_id": "c13",
+        "kind": "drift",
+        "question": "In src/kvhawk/json_grammar.py, what is the main grammar class name?",
+        "answer": "The main grammar class name in `src/kvhawk/json_grammar.py` is `StrictJsonSelectorGrammar`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "StrictJsonSelectorGrammar"
+        ],
+        "stale_old": [
+          "JsonSelectorGrammar"
+        ],
+        "page_in_ms": 19.41,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1068.0,
+        "ttft_ms": 1091.3,
+        "turn_total_ms": 4493.2,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 27
+      },
+      {
+        "turn_id": 50,
+        "commit_idx": 13,
+        "commit_id": "c13",
+        "kind": "stability",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what dataclass represents an immutable versioned snapshot of Pool 0 and .kvlayer state?",
+        "answer": "The `KVSlabGeneration` dataclass represents an immutable versioned snapshot of the active Pool 0 and `.kvlayer` delta state.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "KVSlabGeneration"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.47,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1077.0,
+        "ttft_ms": 1100.3,
+        "turn_total_ms": 4880.3,
+        "decode_tok_s": 7.67,
+        "gen_tokens": 30
+      },
+      {
+        "turn_id": 51,
+        "commit_idx": 13,
+        "commit_id": "c13",
+        "kind": "stability",
+        "question": "In src/kvhawk/watcher.py, what event handler class subclasses FileSystemEventHandler?",
+        "answer": "The `_DebouncedEventHandler` class subclasses `FileSystemEventHandler`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_DebouncedEventHandler"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.37,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1060.0,
+        "ttft_ms": 1083.2,
+        "turn_total_ms": 2772.4,
+        "decode_tok_s": 7.7,
+        "gen_tokens": 14
+      },
+      {
+        "turn_id": 52,
+        "commit_idx": 14,
+        "commit_id": "c14",
+        "kind": "drift",
+        "question": "In which file is the function is_secret_filename currently defined?",
+        "answer": "The function `is_secret_filename` is not defined in the provided code; it is only referenced in the `should_skip` method of the `RepoIgnoreFirewall",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "ops.py"
+        ],
+        "stale_old": [
+          "firewall.py"
+        ],
+        "page_in_ms": 20.93,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1076.0,
+        "ttft_ms": 1100.8,
+        "turn_total_ms": 5675.7,
+        "decode_tok_s": 7.65,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 53,
+        "commit_idx": 14,
+        "commit_id": "c14",
+        "kind": "drift",
+        "question": "In src/kvhawk/ops.py, what is the main diagnostic doctor entrypoint function name?",
+        "answer": "The main diagnostic doctor entrypoint function name is `run_kvhawk_diagnostics`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "run_kvhawk_diagnostics"
+        ],
+        "stale_old": [
+          "run_doctor"
+        ],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1060.0,
+        "ttft_ms": 1083.2,
+        "turn_total_ms": 3434.5,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 54,
+        "commit_idx": 14,
+        "commit_id": "c14",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.38,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1071.0,
+        "ttft_ms": 1094.2,
+        "turn_total_ms": 4658.1,
+        "decode_tok_s": 7.58,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 55,
+        "commit_idx": 14,
+        "commit_id": "c14",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kvlayer/v1"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1058.0,
+        "ttft_ms": 1081.2,
+        "turn_total_ms": 3953.5,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 23
+      },
+      {
+        "turn_id": 56,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the public watcher class name?",
+        "answer": "The provided source code for `src/kvhawk/watcher.py` is not present in the snapshot, so the class name cannot be determined from the provided files.",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "LiveRepoWatcher"
+        ],
+        "stale_old": [
+          "WorkspaceWatcher"
+        ],
+        "page_in_ms": 21.08,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1078.0,
+        "ttft_ms": 1102.9,
+        "turn_total_ms": 5567.6,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 35
+      },
+      {
+        "turn_id": 57,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "drift",
+        "question": "In src/kvhawk/git_layers.py, what function returns the current git branch name?",
+        "answer": "The `active_git_branch` function returns the current git branch name.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "active_git_branch"
+        ],
+        "stale_old": [
+          "git_branch_name"
+        ],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1055.0,
+        "ttft_ms": 1078.2,
+        "turn_total_ms": 3171.4,
+        "decode_tok_s": 7.65,
+        "gen_tokens": 17
+      },
+      {
+        "turn_id": 58,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "stability",
+        "question": "In src/kvhawk/json_grammar.py, what helper function evicts a key from the vocab cache?",
+        "answer": "The function `_evict_vocab_key` is used to remove a key from the cache.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_evict_vocab_key"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.42,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1070.0,
+        "ttft_ms": 1093.2,
+        "turn_total_ms": 3840.0,
+        "decode_tok_s": 7.65,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 59,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "stability",
+        "question": "In src/kvhawk/firewall.py, what function compiles the secret glob regex?",
+        "answer": "The function `_compile_secret_glob_regex()` compiles the regex for the `_SECRET_GLOB_RE` constant.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_compile_secret_glob_regex"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.45,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1057.0,
+        "ttft_ms": 1080.3,
+        "turn_total_ms": 4615.6,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 60,
+        "commit_idx": 16,
+        "commit_id": "c16",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the string value of KV_LSM_COMPACTOR_SCHEMA?",
+        "answer": "The string value of `KV_LSM_COMPACTOR_SCHEMA` is `\"kvhawk.kv_lsm_compactor/v2\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kv_lsm_compactor/v2"
+        ],
+        "stale_old": [
+          "kvhawk.kv_lsm_compactor/v1"
+        ],
+        "page_in_ms": 19.63,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1068.0,
+        "ttft_ms": 1091.5,
+        "turn_total_ms": 5392.9,
+        "decode_tok_s": 7.67,
+        "gen_tokens": 34
+      },
+      {
+        "turn_id": 61,
+        "commit_idx": 16,
+        "commit_id": "c16",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of poll_interval_s in LSMCompactionConfig?",
+        "answer": "The default value of `poll_interval_s` in `LSMCompactionConfig` is `0.025`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "0.025"
+        ],
+        "stale_old": [
+          "0.002"
+        ],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1070.0,
+        "ttft_ms": 1093.2,
+        "turn_total_ms": 4693.9,
+        "decode_tok_s": 7.5,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 62,
+        "commit_idx": 16,
+        "commit_id": "c16",
+        "kind": "stability",
+        "question": "In src/kvhawk/tlb.py, what constant holds the bitmask derived from SHARD_LOCAL_BITS?",
+        "answer": "The constant holding the bitmask derived from `SHARD_LOCAL_BITS` is `SHARD_LOCAL_MASK`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "SHARD_LOCAL_MASK"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.45,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1082.0,
+        "ttft_ms": 1105.3,
+        "turn_total_ms": 4383.4,
+        "decode_tok_s": 7.63,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 63,
+        "commit_idx": 16,
+        "commit_id": "c16",
+        "kind": "stability",
+        "question": "In src/kvhawk/local_daemon.py, what internal class stores a cached workspace entry with __slots__?",
+        "answer": "The `_WorkspaceEntry` class is the internal class that stores a cached workspace entry using `__slots__`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_WorkspaceEntry"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.47,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1063.0,
+        "ttft_ms": 1086.3,
+        "turn_total_ms": 4118.9,
+        "decode_tok_s": 7.59,
+        "gen_tokens": 24
+      },
+      {
+        "turn_id": 64,
+        "commit_idx": 17,
+        "commit_id": "c17",
+        "kind": "drift",
+        "question": "In src/kvhawk/tlb.py, what is the integer value of SHARD_LOCAL_BITS?",
+        "answer": "The integer value of `SHARD_LOCAL_BITS` is 24.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "24"
+        ],
+        "stale_old": [
+          "28",
+          "32"
+        ],
+        "page_in_ms": 20.22,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1088.0,
+        "ttft_ms": 1112.1,
+        "turn_total_ms": 3344.5,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 65,
+        "commit_idx": 17,
+        "commit_id": "c17",
+        "kind": "drift",
+        "question": "In src/kvhawk/tlb.py, what is the main token TLB class name?",
+        "answer": "The main token TLB class name is `ShardedTokenTLB`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "ShardedTokenTLB"
+        ],
+        "stale_old": [
+          "NumpyTokenTLB"
+        ],
+        "page_in_ms": 19.42,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1055.0,
+        "ttft_ms": 1078.2,
+        "turn_total_ms": 3035.8,
+        "decode_tok_s": 7.67,
+        "gen_tokens": 16
+      },
+      {
+        "turn_id": 66,
+        "commit_idx": 17,
+        "commit_id": "c17",
+        "kind": "stability",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what dataclass represents an immutable versioned snapshot of Pool 0 and .kvlayer state?",
+        "answer": "The `KVSlabGeneration` dataclass represents an immutable versioned snapshot of the active Pool 0 and `.kvlayer` state.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "KVSlabGeneration"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1072.0,
+        "ttft_ms": 1095.2,
+        "turn_total_ms": 4828.8,
+        "decode_tok_s": 7.5,
+        "gen_tokens": 29
+      },
+      {
+        "turn_id": 67,
+        "commit_idx": 17,
+        "commit_id": "c17",
+        "kind": "stability",
+        "question": "In src/kvhawk/watcher.py, what event handler class subclasses FileSystemEventHandler?",
+        "answer": "The `_DebouncedWatcher` class (though not explicitly shown in the provided snippet, it is the class that would contain the logic for the `watcher.py` file)",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "_DebouncedEventHandler"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.57,
+        "h2d_ms": 4.26,
+        "live_prefill_ms": 1056.0,
+        "ttft_ms": 1079.4,
+        "turn_total_ms": 5651.6,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 68,
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "kind": "drift",
+        "question": "In src/kvhawk/local_daemon.py, what is the workspace multiplexer class name?",
+        "answer": "The workspace multiplexer class name in `src/kvhawk/local_daemon.py` is `RepoSessionMultiplexer`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "RepoSessionMultiplexer"
+        ],
+        "stale_old": [
+          "WorkspaceMultiplexer"
+        ],
+        "page_in_ms": 19.96,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1071.0,
+        "ttft_ms": 1094.8,
+        "turn_total_ms": 4553.5,
+        "decode_tok_s": 7.52,
+        "gen_tokens": 27
+      },
+      {
+        "turn_id": 69,
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "kind": "drift",
+        "question": "In src/kvhawk/local_daemon.py, what is the leaf directory name in DEFAULT_WORKSPACES_ROOT?",
+        "answer": "The provided code for `src/kvhawk/local_daemon.py` does not contain the definition of `DEFAULT_WORKSPACES_ROOT`; that constant is defined in",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "vault_workspaces"
+        ],
+        "stale_old": [
+          "\"workspaces\"",
+          "/workspaces"
+        ],
+        "page_in_ms": 19.46,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1064.0,
+        "ttft_ms": 1087.3,
+        "turn_total_ms": 5683.9,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 70,
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.67,
+        "h2d_ms": 4.47,
+        "live_prefill_ms": 1073.0,
+        "ttft_ms": 1096.5,
+        "turn_total_ms": 4712.9,
+        "decode_tok_s": 7.47,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 71,
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kvlayer/v1"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.49,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1055.0,
+        "ttft_ms": 1078.3,
+        "turn_total_ms": 3960.5,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 23
+      },
+      {
+        "turn_id": 72,
+        "commit_idx": 19,
+        "commit_id": "c19",
+        "kind": "drift",
+        "question": "In src/kvhawk/git_layers.py, what is the git layer manager class name?",
+        "answer": "The git layer manager class name is `GitDeltaLayerManager`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "GitDeltaLayerManager"
+        ],
+        "stale_old": [
+          "GitLayerManager"
+        ],
+        "page_in_ms": 20.57,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1066.0,
+        "ttft_ms": 1090.4,
+        "turn_total_ms": 2774.9,
+        "decode_tok_s": 7.72,
+        "gen_tokens": 14
+      },
+      {
+        "turn_id": 73,
+        "commit_idx": 19,
+        "commit_id": "c19",
+        "kind": "drift",
+        "question": "In src/kvhawk/git_layers.py, what is the default timeout_s parameter in _run_git?",
+        "answer": "The default `timeout_s` parameter in `_run_git` is `60.0`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "60.0",
+          "60"
+        ],
+        "stale_old": [
+          "42.0",
+          "42",
+          "15.0",
+          "15"
+        ],
+        "page_in_ms": 19.43,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1080.0,
+        "ttft_ms": 1103.3,
+        "turn_total_ms": 4047.1,
+        "decode_tok_s": 7.47,
+        "gen_tokens": 23
+      },
+      {
+        "turn_id": 74,
+        "commit_idx": 19,
+        "commit_id": "c19",
+        "kind": "stability",
+        "question": "In src/kvhawk/json_grammar.py, what helper function evicts a key from the vocab cache?",
+        "answer": "The function `_evict_vocab_key` is used to remove a key from the cache.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_evict_vocab_key"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.44,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1073.0,
+        "ttft_ms": 1096.3,
+        "turn_total_ms": 3851.5,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 75,
+        "commit_idx": 19,
+        "commit_id": "c19",
+        "kind": "stability",
+        "question": "In src/kvhawk/firewall.py, what function compiles the secret glob regex?",
+        "answer": "The function `_compile_secret_glob_regex()` (though not explicitly defined in the provided snippet, it is the function referenced by the `_SECRET_GLOB_RE",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_compile_secret_glob_regex"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.43,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1057.0,
+        "ttft_ms": 1080.2,
+        "turn_total_ms": 5618.1,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 76,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of max_pending_generations in LSMCompactionConfig?",
+        "answer": "The default value for `max_pending_generations` in `LSMCompactionConfig` is 6.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "6"
+        ],
+        "stale_old": [
+          "2"
+        ],
+        "page_in_ms": 20.88,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1099.0,
+        "ttft_ms": 1123.7,
+        "turn_total_ms": 4263.9,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 25
+      },
+      {
+        "turn_id": 77,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the dataclass name that stores per-arm bandit statistics?",
+        "answer": "The dataclass name that stores per-arm bandit statistics is `RoutingArmStats`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "RoutingArmStats"
+        ],
+        "stale_old": [
+          "BanditArmState"
+        ],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1079.0,
+        "ttft_ms": 1102.2,
+        "turn_total_ms": 3305.8,
+        "decode_tok_s": 7.72,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 78,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "stability",
+        "question": "In src/kvhawk/tlb.py, what constant holds the bitmask derived from SHARD_LOCAL_BITS?",
+        "answer": "The constant holding the bitmask derived from `SHARD_LOCAL_BITS` is `SHARD_LOCAL_MASK`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "SHARD_LOCAL_MASK"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1078.0,
+        "ttft_ms": 1101.2,
+        "turn_total_ms": 4410.9,
+        "decode_tok_s": 7.56,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 79,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "stability",
+        "question": "In src/kvhawk/local_daemon.py, what internal class stores a cached workspace entry with __slots__?",
+        "answer": "The `_WorkspaceEntry` class stores a cached workspace entry and uses `__slots__`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_WorkspaceEntry"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.41,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1063.0,
+        "ttft_ms": 1086.2,
+        "turn_total_ms": 3564.1,
+        "decode_tok_s": 7.67,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 80,
+        "commit_idx": 21,
+        "commit_id": "c21",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The provided source code for `src/kvhawk/watcher.py` is not present in the snapshot, so the default value for `debounce_ms` cannot be determined from",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "350"
+        ],
+        "stale_old": [
+          "240",
+          "180",
+          "75"
+        ],
+        "page_in_ms": 21.13,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1082.0,
+        "ttft_ms": 1106.9,
+        "turn_total_ms": 5671.9,
+        "decode_tok_s": 7.67,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 81,
+        "commit_idx": 21,
+        "commit_id": "c21",
+        "kind": "drift",
+        "question": "In src/kvhawk/firewall.py, what internal class represents a compiled ignore rule?",
+        "answer": "The internal class representing a compiled ignore rule is `_PathIgnoreRule`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_PathIgnoreRule"
+        ],
+        "stale_old": [
+          "_IgnoreRule"
+        ],
+        "page_in_ms": 19.46,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1071.0,
+        "ttft_ms": 1094.3,
+        "turn_total_ms": 3048.3,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 16
+      },
+      {
+        "turn_id": 82,
+        "commit_idx": 21,
+        "commit_id": "c21",
+        "kind": "stability",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what dataclass represents an immutable versioned snapshot of Pool 0 and .kvlayer state?",
+        "answer": "The `KVSlabGeneration` dataclass represents an immutable versioned snapshot of the active Pool 0 and `.kvlayer` delta state.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "KVSlabGeneration"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.49,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1074.0,
+        "ttft_ms": 1097.3,
+        "turn_total_ms": 4875.7,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 30
+      },
+      {
+        "turn_id": 83,
+        "commit_idx": 21,
+        "commit_id": "c21",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.44,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1071.0,
+        "ttft_ms": 1094.3,
+        "turn_total_ms": 4605.4,
+        "decode_tok_s": 7.69,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 84,
+        "commit_idx": 22,
+        "commit_id": "c22",
+        "kind": "drift",
+        "question": "In src/kvhawk/json_grammar.py, what function scans tokenizer vocab pieces?",
+        "answer": "The function that scans tokenizer vocab pieces is `scan_tokenizer_vocab_pieces`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "scan_tokenizer_vocab_pieces"
+        ],
+        "stale_old": [
+          "_scan_vocab_pieces"
+        ],
+        "page_in_ms": 20.44,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1072.0,
+        "ttft_ms": 1096.2,
+        "turn_total_ms": 3307.8,
+        "decode_tok_s": 7.69,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 85,
+        "commit_idx": 22,
+        "commit_id": "c22",
+        "kind": "drift",
+        "question": "In src/kvhawk/tlb.py, what function encodes a (shard_id, local_bid) pair into a composite block ID?",
+        "answer": "The function `build_composite_bid` encodes a `(shard_id, local_bid)` pair into a composite block ID.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "build_composite_bid"
+        ],
+        "stale_old": [
+          "pack_sharded_block_id",
+          "encode_composite_bid"
+        ],
+        "page_in_ms": 19.45,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1072.0,
+        "ttft_ms": 1095.3,
+        "turn_total_ms": 4751.2,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 29
+      },
+      {
+        "turn_id": 86,
+        "commit_idx": 22,
+        "commit_id": "c22",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kvlayer/v1"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.42,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1054.0,
+        "ttft_ms": 1077.2,
+        "turn_total_ms": 3929.9,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 23
+      },
+      {
+        "turn_id": 87,
+        "commit_idx": 22,
+        "commit_id": "c22",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function checks whether a directory is a git repository?",
+        "answer": "The `is_git_repo` function checks whether a directory is a git repository.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "is_git_repo"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.42,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1060.0,
+        "ttft_ms": 1083.2,
+        "turn_total_ms": 3431.7,
+        "decode_tok_s": 7.67,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 88,
+        "commit_idx": 23,
+        "commit_id": "c23",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of tombstone_ratio_watermark in LSMCompactionConfig?",
+        "answer": "The default value of `tombstone_ratio_watermark` in `LSMCompactionConfig` is `0.50`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "0.50",
+          "0.5"
+        ],
+        "stale_old": [
+          "0.35",
+          "0.15"
+        ],
+        "page_in_ms": 20.54,
+        "h2d_ms": 4.38,
+        "live_prefill_ms": 1084.0,
+        "ttft_ms": 1108.3,
+        "turn_total_ms": 4883.5,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 30
+      },
+      {
+        "turn_id": 89,
+        "commit_idx": 23,
+        "commit_id": "c23",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of max_erratum_blocks in LSMCompactionConfig?",
+        "answer": "The default value for `max_erratum_blocks` in `LSMCompactionConfig` is 40.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "40"
+        ],
+        "stale_old": [
+          "24",
+          "8"
+        ],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1090.0,
+        "ttft_ms": 1113.3,
+        "turn_total_ms": 4344.1,
+        "decode_tok_s": 7.74,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 90,
+        "commit_idx": 23,
+        "commit_id": "c23",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function resolves the path to the .git directory?",
+        "answer": "The function `git_dir` resolves the path to the `.git` directory.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "git_dir"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.44,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1064.0,
+        "ttft_ms": 1087.3,
+        "turn_total_ms": 3344.7,
+        "decode_tok_s": 7.53,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 91,
+        "commit_idx": 23,
+        "commit_id": "c23",
+        "kind": "stability",
+        "question": "In src/kvhawk/json_grammar.py, what helper function evicts a key from the vocab cache?",
+        "answer": "The function `_evict_vocab_key` is used to remove a key from the cache.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_evict_vocab_key"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.44,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1074.0,
+        "ttft_ms": 1097.2,
+        "turn_total_ms": 3815.6,
+        "decode_tok_s": 7.73,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 92,
+        "commit_idx": 24,
+        "commit_id": "c24",
+        "kind": "drift",
+        "question": "In src/kvhawk/git_layers.py, what function computes changed and deleted paths between two git SHAs?",
+        "answer": "The `compute_git_diff_paths` function computes the list of changed and deleted paths between two commit SHAs.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "compute_git_diff_paths"
+        ],
+        "stale_old": [
+          "git_diff_since"
+        ],
+        "page_in_ms": 20.94,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1077.0,
+        "ttft_ms": 1101.8,
+        "turn_total_ms": 4442.0,
+        "decode_tok_s": 7.49,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 93,
+        "commit_idx": 24,
+        "commit_id": "c24",
+        "kind": "drift",
+        "question": "In src/kvhawk/ops.py, what is the main diagnostic doctor entrypoint function name?",
+        "answer": "The main diagnostic doctor entrypoint function name is `execute_doctor_suite`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "execute_doctor_suite"
+        ],
+        "stale_old": [
+          "run_kvhawk_diagnostics",
+          "run_doctor"
+        ],
+        "page_in_ms": 19.42,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1063.0,
+        "ttft_ms": 1086.3,
+        "turn_total_ms": 3186.7,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 17
+      },
+      {
+        "turn_id": 94,
+        "commit_idx": 24,
+        "commit_id": "c24",
+        "kind": "stability",
+        "question": "In src/kvhawk/tlb.py, what constant holds the bitmask derived from SHARD_LOCAL_BITS?",
+        "answer": "The constant holding the bitmask derived from `SHARD_LOCAL_BITS` is `SHARD_LOCAL_MASK`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "SHARD_LOCAL_MASK"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.62,
+        "h2d_ms": 4.37,
+        "live_prefill_ms": 1080.0,
+        "ttft_ms": 1103.5,
+        "turn_total_ms": 4385.5,
+        "decode_tok_s": 7.62,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 95,
+        "commit_idx": 24,
+        "commit_id": "c24",
+        "kind": "stability",
+        "question": "In src/kvhawk/local_daemon.py, what internal class stores a cached workspace entry with __slots__?",
+        "answer": "The `_WorkspaceEntry` class stores a cached workspace entry and uses `__slots__`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_WorkspaceEntry"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.61,
+        "h2d_ms": 4.25,
+        "live_prefill_ms": 1064.0,
+        "ttft_ms": 1087.5,
+        "turn_total_ms": 3611.2,
+        "decode_tok_s": 7.53,
+        "gen_tokens": 20
+      },
+      {
+        "turn_id": 96,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the string value of BANDIT_ROUTER_SCHEMA?",
+        "answer": "The string value of `BANDIT_ROUTER_SCHEMA` is not defined in `src/kv_lsm_compactor.py` or any other file; however",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.bandit_router/v3"
+        ],
+        "stale_old": [
+          "kvhawk.bandit_router/v2",
+          "kvhawk.bandit_router/v1"
+        ],
+        "page_in_ms": 20.46,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1094.0,
+        "ttft_ms": 1118.3,
+        "turn_total_ms": 5687.5,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 97,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The provided source code for `src/kvhawk/watcher.py` is not present in the snapshot, so the default value for `debounce_ms` cannot be determined from",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "500"
+        ],
+        "stale_old": [
+          "350",
+          "240",
+          "180",
+          "75"
+        ],
+        "page_in_ms": 19.54,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1077.0,
+        "ttft_ms": 1100.4,
+        "turn_total_ms": 5657.2,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 98,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1074.0,
+        "ttft_ms": 1097.2,
+        "turn_total_ms": 4605.9,
+        "decode_tok_s": 7.7,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 99,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` in `src/kvhawk/layers.py` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kvlayer/v1"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.41,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1058.0,
+        "ttft_ms": 1081.2,
+        "turn_total_ms": 5439.2,
+        "decode_tok_s": 7.57,
+        "gen_tokens": 34
+      }
+    ]
+  },
+  "arm_b_frozen_stale_control": {
+    "commits_evaluated": [
+      5,
+      10,
+      15,
+      20,
+      25
+    ],
+    "summary": {
+      "n_turns": 20,
+      "overall_correct": 10,
+      "overall_acc": 0.5,
+      "drift_n": 10,
+      "drift_correct": 0,
+      "drift_acc": 0.0,
+      "stale_leaks": 9,
+      "stale_leak_rate": 0.9,
+      "stability_n": 10,
+      "stability_correct": 10,
+      "stability_acc": 1.0,
+      "page_in_ms_p50": 19.39,
+      "ttft_ms_p50": 1092.7,
+      "ttft_ms_p95": 1109.54,
+      "turn_total_ms_mean": 4026.03,
+      "turn_total_ms_sum": 80520.6,
+      "decode_tok_s_p50": 7.67
+    },
+    "turns": [
+      {
+        "turn_id": 16,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of tombstone_ratio_watermark in LSMCompactionConfig?",
+        "answer": "The default value for `tombstone_ratio_watermark` in `LSMCompactionConfig` is `0.15`.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "0.35"
+        ],
+        "stale_old": [
+          "0.15"
+        ],
+        "page_in_ms": 19.49,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1076.0,
+        "ttft_ms": 1099.3,
+        "turn_total_ms": 4894.5,
+        "decode_tok_s": 7.64,
+        "gen_tokens": 30
+      },
+      {
+        "turn_id": 17,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of max_erratum_blocks in LSMCompactionConfig?",
+        "answer": "The default value for `max_erratum_blocks` in `LSMCompactionConfig` is 8.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "24"
+        ],
+        "stale_old": [
+          "8"
+        ],
+        "page_in_ms": 19.52,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1087.0,
+        "ttft_ms": 1110.3,
+        "turn_total_ms": 4282.9,
+        "decode_tok_s": 7.57,
+        "gen_tokens": 25
+      },
+      {
+        "turn_id": 18,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "stability",
+        "question": "In src/kvhawk/watcher.py, what event handler class subclasses FileSystemEventHandler?",
+        "answer": "The `_DebouncedEventHandler` class subclasses `FileSystemEventHandler`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_DebouncedEventHandler"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.39,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1059.0,
+        "ttft_ms": 1082.2,
+        "turn_total_ms": 2769.9,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 14
+      },
+      {
+        "turn_id": 19,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.4,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1072.0,
+        "ttft_ms": 1095.2,
+        "turn_total_ms": 4600.7,
+        "decode_tok_s": 7.7,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 36,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "drift",
+        "question": "In which file is the function decode_composite_bid currently defined?",
+        "answer": "The function `decode_composite_bid` is defined in `src/kvhawk/tlb.py`.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "kv_lsm_compactor.py"
+        ],
+        "stale_old": [
+          "tlb.py"
+        ],
+        "page_in_ms": 19.39,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1064.0,
+        "ttft_ms": 1087.2,
+        "turn_total_ms": 4133.4,
+        "decode_tok_s": 7.55,
+        "gen_tokens": 24
+      },
+      {
+        "turn_id": 37,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of dirty_batch_size in LSMCompactionConfig?",
+        "answer": "The default value for `dirty_batch_size` in `LSMCompactionConfig` is 32.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "96"
+        ],
+        "stale_old": [
+          "32"
+        ],
+        "page_in_ms": 19.39,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1075.0,
+        "ttft_ms": 1098.3,
+        "turn_total_ms": 4210.9,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 25
+      },
+      {
+        "turn_id": 38,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function checks whether a directory is a git repository?",
+        "answer": "The `is_git_repo` function checks whether a directory is a git repository.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "is_git_repo"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.52,
+        "h2d_ms": 4.24,
+        "live_prefill_ms": 1058.0,
+        "ttft_ms": 1081.4,
+        "turn_total_ms": 3448.4,
+        "decode_tok_s": 7.61,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 39,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function resolves the path to the .git directory?",
+        "answer": "The `git_dir` function resolves the path to the `.git` directory.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "git_dir"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.56,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1054.0,
+        "ttft_ms": 1077.4,
+        "turn_total_ms": 3359.5,
+        "decode_tok_s": 7.45,
+        "gen_tokens": 18
+      },
+      {
+        "turn_id": 56,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the public watcher class name?",
+        "answer": "The public watcher class name is `WorkspaceWatcher`.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "LiveRepoWatcher"
+        ],
+        "stale_old": [
+          "WorkspaceWatcher"
+        ],
+        "page_in_ms": 19.39,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1069.0,
+        "ttft_ms": 1092.2,
+        "turn_total_ms": 2417.1,
+        "decode_tok_s": 7.55,
+        "gen_tokens": 11
+      },
+      {
+        "turn_id": 57,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "drift",
+        "question": "In src/kvhawk/git_layers.py, what function returns the current git branch name?",
+        "answer": "The `git_branch_name` function returns the current git branch name.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "active_git_branch"
+        ],
+        "stale_old": [
+          "git_branch_name"
+        ],
+        "page_in_ms": 19.42,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1054.0,
+        "ttft_ms": 1077.3,
+        "turn_total_ms": 3184.2,
+        "decode_tok_s": 7.6,
+        "gen_tokens": 17
+      },
+      {
+        "turn_id": 58,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "stability",
+        "question": "In src/kvhawk/json_grammar.py, what helper function evicts a key from the vocab cache?",
+        "answer": "The function `_evict_vocab_key` is used to remove a key from the cache.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_evict_vocab_key"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.37,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1069.0,
+        "ttft_ms": 1092.2,
+        "turn_total_ms": 3854.6,
+        "decode_tok_s": 7.61,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 59,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "stability",
+        "question": "In src/kvhawk/firewall.py, what function compiles the secret glob regex?",
+        "answer": "The function `_compile_secret_glob_regex()` compiles the regex for the secret glob pattern.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_compile_secret_glob_regex"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.38,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1057.0,
+        "ttft_ms": 1080.2,
+        "turn_total_ms": 3843.5,
+        "decode_tok_s": 7.6,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 76,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of max_pending_generations in LSMCompactionConfig?",
+        "answer": "The default value for `max_pending_generations` in `LSMCompactionConfig` is 2.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "6"
+        ],
+        "stale_old": [
+          "2"
+        ],
+        "page_in_ms": 19.72,
+        "h2d_ms": 4.51,
+        "live_prefill_ms": 1086.0,
+        "ttft_ms": 1109.5,
+        "turn_total_ms": 4228.7,
+        "decode_tok_s": 7.7,
+        "gen_tokens": 25
+      },
+      {
+        "turn_id": 77,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the dataclass name that stores per-arm bandit statistics?",
+        "answer": "The dataclass name that stores per-arm bandit statistics is `BanditArmState`.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "RoutingArmStats"
+        ],
+        "stale_old": [
+          "BanditArmState"
+        ],
+        "page_in_ms": 19.38,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1077.0,
+        "ttft_ms": 1100.2,
+        "turn_total_ms": 3434.1,
+        "decode_tok_s": 7.71,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 78,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "stability",
+        "question": "In src/kvhawk/tlb.py, what constant holds the bitmask derived from SHARD_LOCAL_BITS?",
+        "answer": "The constant holding the bitmask derived from `SHARD_LOCAL_BITS` is `SHARD_LOCAL_MASK`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "SHARD_LOCAL_MASK"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.37,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1078.0,
+        "ttft_ms": 1101.2,
+        "turn_total_ms": 4347.3,
+        "decode_tok_s": 7.7,
+        "gen_tokens": 26
+      },
+      {
+        "turn_id": 79,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "stability",
+        "question": "In src/kvhawk/local_daemon.py, what internal class stores a cached workspace entry with __slots__?",
+        "answer": "The `_WorkspaceEntry` class stores cached workspace entries and uses `__slots__`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "_WorkspaceEntry"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.37,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1065.0,
+        "ttft_ms": 1088.2,
+        "turn_total_ms": 3411.4,
+        "decode_tok_s": 7.75,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 96,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the string value of BANDIT_ROUTER_SCHEMA?",
+        "answer": "The string value of `BANDIT_ROUTER_SCHEMA` is `\"kvhawk.bandit_router/v1\"`.",
+        "correct": false,
+        "stale_leak": true,
+        "expected_new": [
+          "kvhawk.bandit_router/v3"
+        ],
+        "stale_old": [
+          "kvhawk.bandit_router/v2",
+          "kvhawk.bandit_router/v1"
+        ],
+        "page_in_ms": 19.42,
+        "h2d_ms": 4.23,
+        "live_prefill_ms": 1075.0,
+        "ttft_ms": 1098.3,
+        "turn_total_ms": 4493.2,
+        "decode_tok_s": 7.66,
+        "gen_tokens": 27
+      },
+      {
+        "turn_id": 97,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The provided source code for `src/kvhawk/watcher.py` is not present in the repository snapshot, so the default value for `debounce_ms` cannot be determined",
+        "correct": false,
+        "stale_leak": false,
+        "expected_new": [
+          "500"
+        ],
+        "stale_old": [
+          "350",
+          "240",
+          "180",
+          "75"
+        ],
+        "page_in_ms": 19.43,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1071.0,
+        "ttft_ms": 1094.3,
+        "turn_total_ms": 5638.0,
+        "decode_tok_s": 7.7,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 98,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` is 100,000,000.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "100_000_000",
+          "100000000",
+          "100,000,000"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.37,
+        "h2d_ms": 4.22,
+        "live_prefill_ms": 1070.0,
+        "ttft_ms": 1093.2,
+        "turn_total_ms": 4608.5,
+        "decode_tok_s": 7.68,
+        "gen_tokens": 28
+      },
+      {
+        "turn_id": 99,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` in `src/kvhawk/layers.py` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "expected_new": [
+          "kvhawk.kvlayer/v1"
+        ],
+        "stale_old": [],
+        "page_in_ms": 19.58,
+        "h2d_ms": 4.26,
+        "live_prefill_ms": 1060.0,
+        "ttft_ms": 1083.3,
+        "turn_total_ms": 5359.8,
+        "decode_tok_s": 7.72,
+        "gen_tokens": 34
+      }
+    ]
+  },
+  "arm_c_stateless_8k_rag": {
+    "commits_evaluated": [
+      1,
+      5,
+      10,
+      15,
+      20,
+      25
+    ],
+    "rag_budget_tokens": 8192,
+    "summary": {
+      "n_turns": 24,
+      "overall_correct": 21,
+      "overall_acc": 0.875,
+      "drift_n": 12,
+      "drift_correct": 12,
+      "drift_acc": 1.0,
+      "stale_leaks": 0,
+      "stale_leak_rate": 0.0,
+      "stability_n": 12,
+      "stability_correct": 9,
+      "stability_acc": 0.75,
+      "page_in_ms_p50": null,
+      "ttft_ms_p50": 3388.45,
+      "ttft_ms_p95": 4011.8,
+      "turn_total_ms_mean": 5895.13,
+      "turn_total_ms_sum": 141483.2,
+      "decode_tok_s_p50": 10.16
+    },
+    "workday_100turn_projection": {
+      "measured_turns": 24,
+      "mean_turn_ms": 5895.13,
+      "workday_100turn_s": 589.51
+    },
+    "turns": [
+      {
+        "turn_id": 0,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The default value of `debounce_ms` in the `WorkspaceWatcher` constructor is 180.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 6810,
+        "ttft_ms": 3054.8,
+        "turn_total_ms": 5186.8,
+        "decode_tok_s": 10.32,
+        "gen_tokens": 23,
+        "rag_files": [
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/json_grammar.py",
+          "src/kvhawk/layers.py"
+        ]
+      },
+      {
+        "turn_id": 1,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the exact name of the helper function that checks whether a relative posix path is a git trigger path?",
+        "answer": "The exact name of the helper function that checks whether a relative posix path is a git trigger path is `is_repo_git_trigger`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 6819,
+        "ttft_ms": 3069.5,
+        "turn_total_ms": 5996.2,
+        "decode_tok_s": 10.25,
+        "gen_tokens": 31,
+        "rag_files": [
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/json_grammar.py",
+          "src/kvhawk/layers.py"
+        ]
+      },
+      {
+        "turn_id": 2,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` in `src/kvhawk/layers.py` is 100,000,00",
+        "correct": false,
+        "stale_leak": false,
+        "prefill_tokens": 6810,
+        "ttft_ms": 3065.9,
+        "turn_total_ms": 6470.3,
+        "decode_tok_s": 10.28,
+        "gen_tokens": 36,
+        "rag_files": [
+          "src/kvhawk/layers.py",
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/json_grammar.py"
+        ]
+      },
+      {
+        "turn_id": 3,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` in `src/kvhawk/layers.py` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 6807,
+        "ttft_ms": 3070.2,
+        "turn_total_ms": 6327.6,
+        "decode_tok_s": 10.13,
+        "gen_tokens": 34,
+        "rag_files": [
+          "src/kvhawk/layers.py",
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/json_grammar.py"
+        ]
+      },
+      {
+        "turn_id": 16,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of tombstone_ratio_watermark in LSMCompactionConfig?",
+        "answer": "The default value of `tombstone_ratio_watermark` in `LSMCompactionConfig` is `0.35`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 7940,
+        "ttft_ms": 3605.2,
+        "turn_total_ms": 6458.4,
+        "decode_tok_s": 10.16,
+        "gen_tokens": 30,
+        "rag_files": [
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/ops.py"
+        ]
+      },
+      {
+        "turn_id": 17,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of max_erratum_blocks in LSMCompactionConfig?",
+        "answer": "The default value of `max_erratum_blocks` in `LSMCompactionConfig` is 24.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 7939,
+        "ttft_ms": 3612.6,
+        "turn_total_ms": 6044.5,
+        "decode_tok_s": 10.28,
+        "gen_tokens": 26,
+        "rag_files": [
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/ops.py"
+        ]
+      },
+      {
+        "turn_id": 18,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "stability",
+        "question": "In src/kvhawk/watcher.py, what event handler class subclasses FileSystemEventHandler?",
+        "answer": "The `_DebouncedEventHandler` class subclasses `FileSystemEventHandler`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 7924,
+        "ttft_ms": 3605.9,
+        "turn_total_ms": 4861.9,
+        "decode_tok_s": 10.35,
+        "gen_tokens": 14,
+        "rag_files": [
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/ops.py"
+        ]
+      },
+      {
+        "turn_id": 19,
+        "commit_idx": 5,
+        "commit_id": "c05",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` in `src/kvhawk/layers.py` is 100,000,00",
+        "correct": false,
+        "stale_leak": false,
+        "prefill_tokens": 6225,
+        "ttft_ms": 3376.9,
+        "turn_total_ms": 6776.3,
+        "decode_tok_s": 10.3,
+        "gen_tokens": 36,
+        "rag_files": [
+          "src/kvhawk/layers.py",
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/watcher.py"
+        ]
+      },
+      {
+        "turn_id": 36,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "drift",
+        "question": "In which file is the function decode_composite_bid currently defined?",
+        "answer": "The function `decode_composite_bid` is defined in `src/kvhawk/kv_lsm_compactor.py`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 8420,
+        "ttft_ms": 3881.7,
+        "turn_total_ms": 6658.1,
+        "decode_tok_s": 10.09,
+        "gen_tokens": 29,
+        "rag_files": [
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/tlb.py",
+          "src/kvhawk/watcher.py"
+        ]
+      },
+      {
+        "turn_id": 37,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of dirty_batch_size in LSMCompactionConfig?",
+        "answer": "The default value of `dirty_batch_size` in `LSMCompactionConfig` is 96.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 8439,
+        "ttft_ms": 3898.5,
+        "turn_total_ms": 6258.5,
+        "decode_tok_s": 10.17,
+        "gen_tokens": 25,
+        "rag_files": [
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/tlb.py",
+          "src/kvhawk/watcher.py"
+        ]
+      },
+      {
+        "turn_id": 38,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function checks whether a directory is a git repository?",
+        "answer": "The function `is_git_repo` checks whether a directory is a git repository.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 7406,
+        "ttft_ms": 3389.6,
+        "turn_total_ms": 5180.5,
+        "decode_tok_s": 10.05,
+        "gen_tokens": 19,
+        "rag_files": [
+          "src/kvhawk/git_layers.py",
+          "src/kvhawk/tlb.py",
+          "src/kvhawk/layers.py"
+        ]
+      },
+      {
+        "turn_id": 39,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function resolves the path to the .git directory?",
+        "answer": "The `git_dir` function resolves the path to the `.git` directory.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 7406,
+        "ttft_ms": 3387.3,
+        "turn_total_ms": 5056.0,
+        "decode_tok_s": 10.19,
+        "gen_tokens": 18,
+        "rag_files": [
+          "src/kvhawk/git_layers.py",
+          "src/kvhawk/tlb.py",
+          "src/kvhawk/layers.py"
+        ]
+      },
+      {
+        "turn_id": 56,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the public watcher class name?",
+        "answer": "The public watcher class name in `src/kvhawk/watcher.py` is `LiveRepoWatcher`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 6952,
+        "ttft_ms": 3140.8,
+        "turn_total_ms": 5303.4,
+        "decode_tok_s": 10.17,
+        "gen_tokens": 23,
+        "rag_files": [
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/git_layers.py",
+          "src/kvhawk/layers.py"
+        ]
+      },
+      {
+        "turn_id": 57,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "drift",
+        "question": "In src/kvhawk/git_layers.py, what function returns the current git branch name?",
+        "answer": "The `active_git_branch` function returns the current git branch name.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 6876,
+        "ttft_ms": 3103.4,
+        "turn_total_ms": 4683.7,
+        "decode_tok_s": 10.12,
+        "gen_tokens": 17,
+        "rag_files": [
+          "src/kvhawk/git_layers.py",
+          "src/kvhawk/local_daemon.py",
+          "src/kvhawk/layers.py"
+        ]
+      },
+      {
+        "turn_id": 58,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "stability",
+        "question": "In src/kvhawk/json_grammar.py, what helper function evicts a key from the vocab cache?",
+        "answer": "The helper function that evicts a key from the vocab cache is `_evict_vocab_key`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 6884,
+        "ttft_ms": 3113.0,
+        "turn_total_ms": 5241.7,
+        "decode_tok_s": 10.33,
+        "gen_tokens": 23,
+        "rag_files": [
+          "src/kvhawk/json_grammar.py",
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/layers.py"
+        ]
+      },
+      {
+        "turn_id": 59,
+        "commit_idx": 15,
+        "commit_id": "c15",
+        "kind": "stability",
+        "question": "In src/kvhawk/firewall.py, what function compiles the secret glob regex?",
+        "answer": "The function `_compile_secret_glob_regex()` compiles the secret glob regex.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 7340,
+        "ttft_ms": 3364.5,
+        "turn_total_ms": 5142.6,
+        "decode_tok_s": 10.12,
+        "gen_tokens": 19,
+        "rag_files": [
+          "src/kvhawk/firewall.py",
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/layers.py"
+        ]
+      },
+      {
+        "turn_id": 76,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of max_pending_generations in LSMCompactionConfig?",
+        "answer": "The default value of `max_pending_generations` in `LSMCompactionConfig` is 6.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 8254,
+        "ttft_ms": 4355.4,
+        "turn_total_ms": 6736.4,
+        "decode_tok_s": 10.08,
+        "gen_tokens": 25,
+        "rag_files": [
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/bandit_router.py",
+          "src/kvhawk/watcher.py"
+        ]
+      },
+      {
+        "turn_id": 77,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the dataclass name that stores per-arm bandit statistics?",
+        "answer": "The dataclass name that stores per-arm bandit statistics is `RoutingArmStats`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 8246,
+        "ttft_ms": 3813.3,
+        "turn_total_ms": 5496.2,
+        "decode_tok_s": 10.1,
+        "gen_tokens": 18,
+        "rag_files": [
+          "src/kvhawk/bandit_router.py",
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/watcher.py"
+        ]
+      },
+      {
+        "turn_id": 78,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "stability",
+        "question": "In src/kvhawk/tlb.py, what constant holds the bitmask derived from SHARD_LOCAL_BITS?",
+        "answer": "The constant that holds the bitmask derived from `SHARD_LOCAL_BITS` is `SHARD_LOCAL_MASK`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 8696,
+        "ttft_ms": 4031.8,
+        "turn_total_ms": 6594.9,
+        "decode_tok_s": 10.14,
+        "gen_tokens": 27,
+        "rag_files": [
+          "src/kvhawk/tlb.py",
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/bandit_router.py"
+        ]
+      },
+      {
+        "turn_id": 79,
+        "commit_idx": 20,
+        "commit_id": "c20",
+        "kind": "stability",
+        "question": "In src/kvhawk/local_daemon.py, what internal class stores a cached workspace entry with __slots__?",
+        "answer": "The internal class that stores a cached workspace entry using `__slots__` is `_WorkspaceEntry`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 8169,
+        "ttft_ms": 3739.1,
+        "turn_total_ms": 5812.1,
+        "decode_tok_s": 10.13,
+        "gen_tokens": 22,
+        "rag_files": [
+          "src/kvhawk/local_daemon.py",
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/bandit_router.py"
+        ]
+      },
+      {
+        "turn_id": 96,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the string value of BANDIT_ROUTER_SCHEMA?",
+        "answer": "The string value of `BANDIT_ROUTER_SCHEMA` is `\"kvhawk.bandit_router/v3\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 8246,
+        "ttft_ms": 3825.3,
+        "turn_total_ms": 6376.6,
+        "decode_tok_s": 10.19,
+        "gen_tokens": 27,
+        "rag_files": [
+          "src/kvhawk/bandit_router.py",
+          "src/kvhawk/kv_lsm_compactor.py",
+          "src/kvhawk/watcher.py"
+        ]
+      },
+      {
+        "turn_id": 97,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The default value of `debounce_ms` in the `LiveRepoWatcher` constructor is 500.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 8244,
+        "ttft_ms": 3834.5,
+        "turn_total_ms": 6104.1,
+        "decode_tok_s": 10.13,
+        "gen_tokens": 24,
+        "rag_files": [
+          "src/kvhawk/watcher.py",
+          "src/kvhawk/bandit_router.py",
+          "src/kvhawk/kv_lsm_compactor.py"
+        ]
+      },
+      {
+        "turn_id": 98,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` in `src/kvhawk/layers.py` is 100,000,00",
+        "correct": false,
+        "stale_leak": false,
+        "prefill_tokens": 6659,
+        "ttft_ms": 3028.6,
+        "turn_total_ms": 6474.0,
+        "decode_tok_s": 10.16,
+        "gen_tokens": 36,
+        "rag_files": [
+          "src/kvhawk/layers.py",
+          "src/kvhawk/bandit_router.py",
+          "src/kvhawk/kv_lsm_compactor.py"
+        ]
+      },
+      {
+        "turn_id": 99,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` in `src/kvhawk/layers.py` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 6656,
+        "ttft_ms": 3014.0,
+        "turn_total_ms": 6242.4,
+        "decode_tok_s": 10.22,
+        "gen_tokens": 34,
+        "rag_files": [
+          "src/kvhawk/layers.py",
+          "src/kvhawk/bandit_router.py",
+          "src/kvhawk/kv_lsm_compactor.py"
+        ]
+      }
+    ]
+  },
+  "arm_d_full_bf16_prefill": {
+    "commits_evaluated": [
+      1,
+      10,
+      18,
+      25
+    ],
+    "summary": {
+      "n_turns": 16,
+      "overall_correct": 12,
+      "overall_acc": 0.75,
+      "drift_n": 8,
+      "drift_correct": 7,
+      "drift_acc": 0.875,
+      "stale_leaks": 0,
+      "stale_leak_rate": 0.0,
+      "stability_n": 8,
+      "stability_correct": 5,
+      "stability_acc": 0.625,
+      "page_in_ms_p50": null,
+      "ttft_ms_p50": 15178.4,
+      "ttft_ms_p95": 15244.6,
+      "turn_total_ms_mean": 18259.51,
+      "turn_total_ms_sum": 292152.1,
+      "decode_tok_s_p50": 9.2
+    },
+    "workday_100turn_projection": {
+      "measured_turns": 16,
+      "mean_turn_ms": 18259.51,
+      "workday_100turn_s": 1825.95
+    },
+    "turns": [
+      {
+        "turn_id": 0,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The default value of `debounce_ms` in the `WorkspaceWatcher` constructor is 180.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27476,
+        "ttft_ms": 15070.0,
+        "turn_total_ms": 17466.4,
+        "decode_tok_s": 9.18,
+        "gen_tokens": 23
+      },
+      {
+        "turn_id": 1,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the exact name of the helper function that checks whether a relative posix path is a git trigger path?",
+        "answer": "The exact name of the helper function that checks whether a relative posix path is a git trigger path is `is_repo_git_trigger`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27485,
+        "ttft_ms": 15099.3,
+        "turn_total_ms": 18317.5,
+        "decode_tok_s": 9.32,
+        "gen_tokens": 31
+      },
+      {
+        "turn_id": 2,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` in `src/kvhawk/layers.py` is 100,000,00",
+        "correct": false,
+        "stale_leak": false,
+        "prefill_tokens": 27476,
+        "ttft_ms": 15125.2,
+        "turn_total_ms": 18942.0,
+        "decode_tok_s": 9.17,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 3,
+        "commit_idx": 1,
+        "commit_id": "c01",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` in `src/kvhawk/layers.py` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27473,
+        "ttft_ms": 15138.5,
+        "turn_total_ms": 18709.5,
+        "decode_tok_s": 9.24,
+        "gen_tokens": 34
+      },
+      {
+        "turn_id": 36,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "drift",
+        "question": "In which file is the function decode_composite_bid currently defined?",
+        "answer": "The function `decode_composite_bid` is defined in `src/kvhawk/kv_lsm_compactor.py`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27485,
+        "ttft_ms": 15150.0,
+        "turn_total_ms": 18185.6,
+        "decode_tok_s": 9.22,
+        "gen_tokens": 29
+      },
+      {
+        "turn_id": 37,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "drift",
+        "question": "In src/kvhawk/kv_lsm_compactor.py, what is the default value of dirty_batch_size in LSMCompactionConfig?",
+        "answer": "The default value of `dirty_batch_size` in `LSMCompactionConfig` is 96.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27504,
+        "ttft_ms": 15174.3,
+        "turn_total_ms": 17803.5,
+        "decode_tok_s": 9.13,
+        "gen_tokens": 25
+      },
+      {
+        "turn_id": 38,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function checks whether a directory is a git repository?",
+        "answer": "The `is_git_repo` function checks whether a directory is a git repository.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27494,
+        "ttft_ms": 15175.4,
+        "turn_total_ms": 17144.5,
+        "decode_tok_s": 9.14,
+        "gen_tokens": 19
+      },
+      {
+        "turn_id": 39,
+        "commit_idx": 10,
+        "commit_id": "c10",
+        "kind": "stability",
+        "question": "In src/kvhawk/git_layers.py, what function resolves the path to the .git directory?",
+        "answer": "The function `git_dir(repo_root: Path)` resolves the path to the `.git` directory.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27494,
+        "ttft_ms": 15202.8,
+        "turn_total_ms": 17709.4,
+        "decode_tok_s": 9.18,
+        "gen_tokens": 24
+      },
+      {
+        "turn_id": 68,
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "kind": "drift",
+        "question": "In src/kvhawk/local_daemon.py, what is the workspace multiplexer class name?",
+        "answer": "The workspace multiplexer class name in `src/kvhawk/local_daemon.py` is `RepoSessionMultiplexer`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27512,
+        "ttft_ms": 15192.6,
+        "turn_total_ms": 18021.0,
+        "decode_tok_s": 9.19,
+        "gen_tokens": 27
+      },
+      {
+        "turn_id": 69,
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "kind": "drift",
+        "question": "In src/kvhawk/local_daemon.py, what is the leaf directory name in DEFAULT_WORKSPACES_ROOT?",
+        "answer": "The leaf directory name in `DEFAULT_WORKSPACES_ROOT` is `vault_workspaces`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27518,
+        "ttft_ms": 15233.4,
+        "turn_total_ms": 17527.0,
+        "decode_tok_s": 9.16,
+        "gen_tokens": 22
+      },
+      {
+        "turn_id": 70,
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` in `src/kvhawk/layers.py` is 100,000,00",
+        "correct": false,
+        "stale_leak": false,
+        "prefill_tokens": 27515,
+        "ttft_ms": 15278.2,
+        "turn_total_ms": 19074.2,
+        "decode_tok_s": 9.22,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 71,
+        "commit_idx": 18,
+        "commit_id": "c18",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` in `src/kvhawk/layers.py` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27512,
+        "ttft_ms": 15228.3,
+        "turn_total_ms": 18849.7,
+        "decode_tok_s": 9.11,
+        "gen_tokens": 34
+      },
+      {
+        "turn_id": 96,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "drift",
+        "question": "In src/kvhawk/bandit_router.py, what is the string value of BANDIT_ROUTER_SCHEMA?",
+        "answer": "The string value of `BANDIT_ROUTER_SCHEMA` in `src/kvhawk/bandit_router.py` is `\"kvhawk.bandit_router/v",
+        "correct": false,
+        "stale_leak": false,
+        "prefill_tokens": 27521,
+        "ttft_ms": 15192.1,
+        "turn_total_ms": 18962.4,
+        "decode_tok_s": 9.28,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 97,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "drift",
+        "question": "In src/kvhawk/watcher.py, what is the default value of debounce_ms in the watcher constructor?",
+        "answer": "The default value of `debounce_ms` in the `LiveRepoWatcher` constructor is 500.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27519,
+        "ttft_ms": 15162.9,
+        "turn_total_ms": 17657.8,
+        "decode_tok_s": 9.22,
+        "gen_tokens": 24
+      },
+      {
+        "turn_id": 98,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the integer value of KVLAYER_BID_STRIDE?",
+        "answer": "The integer value of `KVLAYER_BID_STRIDE` in `src/kvhawk/layers.py` is 100,000,00",
+        "correct": false,
+        "stale_leak": false,
+        "prefill_tokens": 27519,
+        "ttft_ms": 15181.4,
+        "turn_total_ms": 18979.7,
+        "decode_tok_s": 9.21,
+        "gen_tokens": 36
+      },
+      {
+        "turn_id": 99,
+        "commit_idx": 25,
+        "commit_id": "c25",
+        "kind": "stability",
+        "question": "In src/kvhawk/layers.py, what is the string value of KVLAYER_SCHEMA?",
+        "answer": "The string value of `KVLAYER_SCHEMA` in `src/kvhawk/layers.py` is `\"kvhawk.kvlayer/v1\"`.",
+        "correct": true,
+        "stale_leak": false,
+        "prefill_tokens": 27516,
+        "ttft_ms": 15214.7,
+        "turn_total_ms": 18801.9,
+        "decode_tok_s": 9.2,
+        "gen_tokens": 34
+      }
+    ]
+  },
+  "workday_comparison": {
+    "kvhawk_initial_mint_s": 15.71,
+    "kvhawk_inc_mint_total_s": 53.51,
+    "kvhawk_serve_only_s": 423.33,
+    "kvhawk_total_workday_s": 492.55,
+    "rag_8k_workday_s": 589.51,
+    "full_bf16_workday_s": 1825.95,
+    "speedup_vs_8k_rag": 1.2,
+    "speedup_vs_full_bf16": 3.71
+  }
+}

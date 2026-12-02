@@ -1,0 +1,494 @@
+{
+  "schema": "kvhawk.v050.block_spec_omarchy_report/v1",
+  "version": "0.5.0",
+  "branch": "feat/v050-block-spec-omarchy",
+  "architecture_clarity": {
+    "native_kvimage_gpu_paging": "3-bit Pre-RoPE KV tensor paging off NVMe into a local GPU model's KV cache (zero prefill) paired with Track A cartridge-backed block speculation and O(1) rollback.",
+    "kvhawk_mcp_system1_oracle": "Zero-PyTorch local CPU retrieval oracle (ONNX INT8 bge-small-en-v1.5 + lexical BM25/TLB + AST symbol graph + <1 MiB sidecar_v1) serving cross-layer provenance to frontier models."
+  },
+  "compute_ledger": {
+    "provider": "google_colab_only",
+    "modal_used": false,
+    "gpu_primary": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "gpu_primary_vram_gib": 94.97,
+    "gpu_compute_capability": "12.0",
+    "starting_balance_cu": 2375.1,
+    "ending_balance_cu": 2370.71,
+    "hard_floor_cu": 2370.1,
+    "hard_cap_cu": 5.0,
+    "total_cu_spent": 4.39,
+    "within_cap": true,
+    "active_assignments_after_stop": 0,
+    "usage_rate_after_stop_cu_per_hr": 0.0,
+    "session_notes": "4.39 CU cumulative across Wave 2 Blackwell G4 + fallback L4 diagnostic/fix iterations (2375.10 -> 2374.32 [0.78 CU initial G4] -> 2372.97 [1.35 CU L4 + unassigned orphan G4 terminated] -> 2371.53 [1.44 CU G4 deterministic MoE + Track B3] -> 2370.71 [0.82 CU final G4 E2B+26B verification])."
+  },
+  "track_a_gate_a3_live_cuda": {
+    "gemma4_e2b_it": {
+      "model_id": "google/gemma-4-E2B-it",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "allocated_vram_gib": 8.621,
+      "load_s": 39.03,
+      "prefill_tokens": 4143,
+      "prefill_s": 3.886,
+      "kvimage_total_blocks": 5778,
+      "n_indexed_blocks": 131,
+      "max_draft_k": 32,
+      "max_new_tokens": 128,
+      "logit_diff_probe": {
+        "C": 17,
+        "K": 16,
+        "max_abs_logit_diff": 10.990058,
+        "mean_abs_logit_diff": 1.86084,
+        "argmax_matches": 14,
+        "argmax_total": 17
+      },
+      "near_tie_margin_verified": 0.1,
+      "exact_token_match": true,
+      "k_sweep_exact_token_match": true,
+      "prompts": [
+        {
+          "prompt_name": "prompt_1_kernel_symbol_echo",
+          "exact_token_match": true,
+          "n_generated": 128,
+          "alpha_bar": 2.9091,
+          "acceptance_rate": 0.866,
+          "draft_lookup_us_p50": 3.265,
+          "verify_passes": 44,
+          "rollback_events": 1,
+          "recomputed_lower_tokens": 0,
+          "near_tie_guards_triggered": 1,
+          "stale_tombstone_drafts": 0,
+          "baseline_tok_per_s": 28.68,
+          "tok_per_s": 75.34,
+          "speedup_vs_1by1": 2.6271,
+          "kvlayer_tombstone_active": false
+        },
+        {
+          "prompt_name": "prompt_2_unified_diff_synthesis",
+          "exact_token_match": true,
+          "n_generated": 128,
+          "alpha_bar": 25.6,
+          "acceptance_rate": 1.0,
+          "draft_lookup_us_p50": 5.1,
+          "verify_passes": 5,
+          "rollback_events": 0,
+          "recomputed_lower_tokens": 0,
+          "near_tie_guards_triggered": 0,
+          "stale_tombstone_drafts": 0,
+          "baseline_tok_per_s": 28.6,
+          "tok_per_s": 617.91,
+          "speedup_vs_1by1": 21.6051,
+          "kvlayer_tombstone_active": true
+        },
+        {
+          "prompt_name": "prompt_3_mm_watermark_refactor",
+          "exact_token_match": true,
+          "n_generated": 128,
+          "alpha_bar": 6.0952,
+          "acceptance_rate": 0.9727,
+          "draft_lookup_us_p50": 3.21,
+          "verify_passes": 21,
+          "rollback_events": 1,
+          "recomputed_lower_tokens": 0,
+          "near_tie_guards_triggered": 0,
+          "stale_tombstone_drafts": 0,
+          "baseline_tok_per_s": 28.58,
+          "tok_per_s": 159.66,
+          "speedup_vs_1by1": 5.5863,
+          "kvlayer_tombstone_active": false
+        }
+      ],
+      "k_sweep": [
+        {
+          "K": 16,
+          "prompt_name": "prompt_1_kernel_symbol_echo",
+          "exact_token_match": true,
+          "alpha_bar": 2.9091,
+          "acceptance_rate": 0.866,
+          "tok_per_s": 75.96,
+          "speedup_vs_1by1": 2.6484,
+          "recomputed_lower_tokens": 0,
+          "near_tie_guards_triggered": 1
+        },
+        {
+          "K": 64,
+          "prompt_name": "prompt_1_kernel_symbol_echo",
+          "exact_token_match": true,
+          "alpha_bar": 2.9091,
+          "acceptance_rate": 0.5957,
+          "tok_per_s": 75.36,
+          "speedup_vs_1by1": 2.6277,
+          "recomputed_lower_tokens": 0,
+          "near_tie_guards_triggered": 1
+        }
+      ],
+      "mean_alpha_bar": 11.5348,
+      "mean_acceptance_rate": 0.9462,
+      "median_draft_lookup_us_p50": 3.265,
+      "mean_speedup_vs_1by1": 9.9395,
+      "recomputed_lower_tokens": 0,
+      "stale_tombstone_drafts": 0,
+      "gate_a3_pass": true
+    },
+    "gemma4_26b_a4b_it": {
+      "model_id": "google/gemma-4-26B-A4B-it",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "allocated_vram_gib": 47.032,
+      "attention_k_eq_v": true,
+      "num_hidden_layers": 30,
+      "num_experts": 128,
+      "top_k_experts": 8,
+      "moe_fast_c1_layers_patched": 30,
+      "prefill_tokens": 4143,
+      "max_draft_k": 32,
+      "max_new_tokens": 128,
+      "logit_diff_probe_default_bf16": {
+        "source_artifact": "wave2_harvest/wave2.log (Run 4, TF32-disabled IEEE FP32 attention)",
+        "C": 17,
+        "K": 16,
+        "max_abs_logit_diff": 8.056116,
+        "mean_abs_logit_diff": 0.954084,
+        "argmax_matches": 14,
+        "argmax_total": 17
+      },
+      "prompts_default_bf16_margin_1e3": [
+        {
+          "prompt_name": "prompt_1_kernel_symbol_echo",
+          "source_run": "run4_wave2_log",
+          "exact_token_match": false,
+          "n_generated": 128,
+          "alpha_bar": 2.7234,
+          "acceptance_rate": 0.3253,
+          "baseline_tok_per_s": 23.0,
+          "tok_per_s": 45.34,
+          "speedup_vs_1by1": 1.9711,
+          "recomputed_lower_tokens": 0,
+          "stale_tombstone_drafts": 0,
+          "kvlayer_tombstone_active": false
+        },
+        {
+          "prompt_name": "prompt_2_unified_diff_synthesis",
+          "source_run": "run4_wave2_log",
+          "exact_token_match": false,
+          "n_generated": 128,
+          "alpha_bar": 6.4,
+          "acceptance_rate": 0.48,
+          "baseline_tok_per_s": 22.96,
+          "tok_per_s": 83.21,
+          "speedup_vs_1by1": 3.624,
+          "recomputed_lower_tokens": 0,
+          "stale_tombstone_drafts": 0,
+          "kvlayer_tombstone_active": true
+        },
+        {
+          "prompt_name": "prompt_3_mm_watermark_refactor",
+          "source_run": "run4_wave2_log",
+          "exact_token_match": false,
+          "n_generated": 128,
+          "alpha_bar": 7.1111,
+          "acceptance_rate": 0.6111,
+          "baseline_tok_per_s": 23.06,
+          "tok_per_s": 95.52,
+          "speedup_vs_1by1": 4.1421,
+          "recomputed_lower_tokens": 0,
+          "stale_tombstone_drafts": 0,
+          "kvlayer_tombstone_active": false
+        }
+      ],
+      "run3_harvested_gate_a3_26b_json": {
+        "source_artifact": "wave2_harvest/gate_a3_26b.json (Run 3, pre-TF32-disable harvest)",
+        "logit_diff_probe": {
+          "C": 17,
+          "K": 16,
+          "max_abs_logit_diff": 21.186907,
+          "mean_abs_logit_diff": 1.146373,
+          "argmax_matches": 14,
+          "argmax_total": 17
+        },
+        "margin_1e3_mean_speedup_vs_1by1": 2.3785,
+        "margin_5_0_router_0_04_mean_speedup_vs_1by1": 0.8102,
+        "margin_5_0_router_0_04_total_guards": 311,
+        "prompts_margin_1e3": [
+          {
+            "prompt_name": "prompt_1_kernel_symbol_echo",
+            "exact_token_match": false,
+            "first_mismatch_index": 60,
+            "alpha_bar": 2.9091,
+            "acceptance_rate": 0.497,
+            "baseline_tok_per_s": 22.94,
+            "tok_per_s": 51.22,
+            "speedup_vs_1by1": 2.2328,
+            "recomputed_lower_tokens": 0,
+            "stale_tombstone_drafts": 0
+          },
+          {
+            "prompt_name": "prompt_2_unified_diff_synthesis",
+            "exact_token_match": false,
+            "first_mismatch_index": 91,
+            "alpha_bar": 5.12,
+            "acceptance_rate": 0.3759,
+            "baseline_tok_per_s": 22.9,
+            "tok_per_s": 61.45,
+            "speedup_vs_1by1": 2.6836,
+            "recomputed_lower_tokens": 0,
+            "stale_tombstone_drafts": 0
+          },
+          {
+            "prompt_name": "prompt_3_mm_watermark_refactor",
+            "exact_token_match": false,
+            "first_mismatch_index": 100,
+            "alpha_bar": 3.0476,
+            "acceptance_rate": 0.5733,
+            "baseline_tok_per_s": 22.92,
+            "tok_per_s": 50.86,
+            "speedup_vs_1by1": 2.2192,
+            "recomputed_lower_tokens": 0,
+            "stale_tombstone_drafts": 0
+          }
+        ]
+      },
+      "mean_alpha_bar": 5.4115,
+      "mean_speedup_vs_1by1": 3.2457,
+      "recomputed_lower_tokens": 0,
+      "stale_tombstone_drafts": 0,
+      "track_b3_exact_token_match": true,
+      "gate_a3_pass": false,
+      "honest_finding": "On 30-layer 128-expert sparse MoE 26B-A4B in BF16, replacing non-deterministic CUDA index_add_ in patch_gemma4_moe_fast_decode with deterministic permutation inversion restored 100% run-to-run determinism, 3.2457x mean speedup in Run 4 (1.9711x/3.624x/4.1421x at margin=1e-3, max_abs_logit_diff=8.056116) and 2.3785x in Run 3 (2.2328x/2.6836x/2.2192x, exact prefix 60/91/100 tokens), recomputed_lower_tokens==0, stale_tombstone_drafts==0, and 220/220 exact_token_match==True on Track B3 synthesis. Post-run audit identified why Run 3's 311 guards still diverged at exact tokens 60/91/100: _eval_exact_c1_fp32_logits_at_step previously discarded exact C=1 K/V slots and restored drifted C=K+1 K/V slots. Fixed in block_speculation.py (commit_kv=True, CPU-verified); live CUDA 26B-A4B re-verification deferred to v0.5.1 to strictly respect the 2370.10 CU Wave 2 hard floor (0.61 CU remaining)."
+    }
+  },
+  "track_b1_toolchain_and_shortlist": {
+    "linux_upstream_tag": "v7.3.6",
+    "linux_upstream_sha": "1a0388846138eda9f6eb4258ff227a223afc2f52",
+    "omarchy_head_sha": "c56cbe9235d9eea93d4963283effca5b980e40ef",
+    "omarchy_pkgs_head_sha": "339e637a6f6aad1e4945744d223264dca38cf5c9",
+    "kernel_patches_count": 120,
+    "rust_kernel_ready": false,
+    "rust_missing_tools": [
+      "llvm-ar",
+      "ld.lld",
+      "bindgen"
+    ],
+    "gcc_version": "gcc (GCC) 16.2.1 20260819 (Red Hat 16.2.1-2)",
+    "clang_version": "clang version 22.1.8 (Fedora 22.1.8-4.fc44)",
+    "rustc_version": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "shortlisted_targets": [
+      {
+        "id": "T1_BRCMFMAC_PCIE_D3_RESUME_WEDGE",
+        "priority": 1,
+        "selected_for_wave2_b3": true,
+        "subsystem": "drivers/net/wireless/broadcom/brcm80211/brcmfmac",
+        "upstream_file": "drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c",
+        "carried_patch": "pkgbuilds/linux-omarchy/0680-wifi-brcmfmac-pcie-ignore-missing-d3-ack-without-wowl.patch",
+        "issue_refs": [
+          "omacom/omarchy#17124"
+        ],
+        "git_apply_check_rc": 0,
+        "checkpatch_carried_rc": 0,
+        "local_compile_smoke_rc": 0
+      },
+      {
+        "id": "T2_XHCI_CANCEL_RING_TDS_NULL_DEREF",
+        "priority": 2,
+        "selected_for_wave2_b3": false,
+        "subsystem": "drivers/usb/host/xhci",
+        "upstream_file": "drivers/usb/host/xhci-ring.c",
+        "carried_patch": "pkgbuilds/linux-omarchy/0611-usb-xhci-give-back-tds-and-clean-up-ep0-after-disconnect.patch",
+        "issue_refs": [
+          "omacom/omarchy-pkgs#2180"
+        ],
+        "git_apply_check_rc": 0,
+        "checkpatch_carried_rc": 0,
+        "local_compile_smoke_rc": 0
+      },
+      {
+        "id": "T3_SOF_SDW_XPS13_0E53_DUPLICATE_QUIRK_OVERRIDE",
+        "priority": 3,
+        "selected_for_wave2_b3": false,
+        "subsystem": "sound/soc/intel/boards/sof_sdw",
+        "upstream_file": "sound/soc/intel/boards/sof_sdw.c",
+        "carried_patch": "pkgbuilds/linux-omarchy/0521-xps13-sof-quirk.patch",
+        "issue_refs": [
+          "omacom/omarchy#20466"
+        ],
+        "git_apply_check_rc": 0,
+        "checkpatch_carried_rc": 0,
+        "local_compile_smoke_rc": 0
+      }
+    ],
+    "selected_target_id": "T1_BRCMFMAC_PCIE_D3_RESUME_WEDGE"
+  },
+  "track_b2_omarchy_cartridge_and_mcp": {
+    "ref": "omarchy-kernel:v0.5.0",
+    "mode": "hybrid_cpu",
+    "model_id": "Xenova/bge-small-en-v1.5",
+    "vector_dim": 384,
+    "n_files": 719,
+    "n_blocks": 5778,
+    "n_symbols": 5750,
+    "n_graph_edges": 9726,
+    "total_artifact_bytes": 27007397,
+    "content_sha256": "21bb9e7394b07d64399562164f6e308b207a059c5311f7d0aa994be2941339ae",
+    "image_verified": true,
+    "namespaces": [
+      "issues",
+      "linux-patches",
+      "linux-upstream",
+      "omarchy",
+      "omarchy-pkgs"
+    ],
+    "namespace_block_counts": {
+      "issues": 519,
+      "linux-patches": 649,
+      "linux-upstream": 3072,
+      "omarchy": 367,
+      "omarchy-pkgs": 1171
+    },
+    "dedup": {
+      "total_files_scanned": 847,
+      "unique_files_staged": 719,
+      "deduplicated_files": 128,
+      "dedup_bytes_saved": 848281
+    },
+    "sidecar_v1": {
+      "dir": "sidecar_v1",
+      "total_bytes": 24112,
+      "max_bytes": 1048576,
+      "under_1mib": true,
+      "alias_terms": 671,
+      "alias_edges": 1549,
+      "adapter_dim": 384,
+      "adapter_rank": 16,
+      "loaded_cartridge_id": "omarchy-kernel:v0.5.0",
+      "verified_load": true
+    },
+    "mcp_session": {
+      "mount_ms": 109.505,
+      "mounted_blocks": 5778,
+      "sidecar_loaded": true,
+      "zero_pytorch_ok": true,
+      "stdio_subprocess_verified": true,
+      "stdio_roundtrip_ms": 2031.8
+    },
+    "cross_layer_queries": [
+      {
+        "id": "Q1_HARDWARE_AUDIO_PCI_SSID_QUIRK",
+        "query": "Dell XPS 13 DX13260 1028:0e53 SOC_SDW_SIDECAR_AMPS sof_sdw_ssid_quirk_table",
+        "sidecar_expanded": true,
+        "wall_latency_ms": 87.91,
+        "distinct_layers_hit": [
+          "issues",
+          "linux-patches",
+          "linux-upstream",
+          "omarchy-pkgs"
+        ],
+        "cross_layer_verified": true,
+        "top_hit_rel_path": "linux-patches/0521-xps13-sof-quirk.patch",
+        "top_hit_block_id": 744
+      },
+      {
+        "id": "Q2_CARRIED_PATCH_COLLISION_BORE_SCHED",
+        "query": "CONFIG_SCHED_BORE 0110-bore-7.0.1 fair.c sched_burst linux-omarchy",
+        "sidecar_expanded": true,
+        "wall_latency_ms": 61.74,
+        "distinct_layers_hit": [
+          "linux-patches",
+          "omarchy-pkgs"
+        ],
+        "cross_layer_verified": true,
+        "top_hit_rel_path": "omarchy-pkgs/pkgbuilds/linux-omarchy-eevdf/PKGBUILD",
+        "top_hit_block_id": 4829
+      },
+      {
+        "id": "Q3_ISSUE_TO_ROOT_CAUSE_PATCH_MAPPING",
+        "query": "MacBook BCM43602 brcmfmac deep suspend wowl_enabled",
+        "sidecar_expanded": true,
+        "wall_latency_ms": 80.1,
+        "distinct_layers_hit": [
+          "issues",
+          "linux-patches",
+          "linux-upstream",
+          "omarchy"
+        ],
+        "cross_layer_verified": true,
+        "top_hit_rel_path": "linux-patches/0680-wifi-brcmfmac-pcie-ignore-missing-d3-ack-without-wowl.patch",
+        "top_hit_block_id": 788
+      }
+    ]
+  },
+  "track_b3_synthesis_and_kernel_verification": {
+    "target_id": "T1_BRCMFMAC_PCIE_D3_RESUME_WEDGE",
+    "issue_ref": "omacom/omarchy#17124",
+    "carried_patch": "pkgbuilds/linux-omarchy/0680-wifi-brcmfmac-pcie-ignore-missing-d3-ack-without-wowl.patch",
+    "model_id": "google/gemma-4-26B-A4B-it",
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "prefill_tokens": 4650,
+    "paged_block_ids": [
+      483,
+      484,
+      485,
+      486,
+      487,
+      788,
+      2250,
+      2270,
+      2271
+    ],
+    "telemetry": {
+      "exact_token_match": true,
+      "n_generated": 220,
+      "alpha_bar": 3.1429,
+      "acceptance_rate": 0.2033,
+      "draft_lookup_us_p50": 4.675,
+      "draft_lookup_us_p95": 9.01,
+      "verify_passes": 70,
+      "fallback_1tok_passes": 37,
+      "drafted_tokens": 738,
+      "accepted_draft_tokens": 150,
+      "rollback_events": 29,
+      "recomputed_lower_tokens": 0,
+      "near_tie_guards_triggered": 183,
+      "stale_tombstone_drafts": 0,
+      "baseline_tok_per_s": 22.87,
+      "tok_per_s": 16.73,
+      "speedup_vs_1by1": 0.7315,
+      "draft_sources": {
+        "kvlayer": 0,
+        "active_tail": 9,
+        "kvimage": 24,
+        "miss": 37
+      }
+    },
+    "patch_file": "0681-wifi-brcmfmac-pcie-require-d3-ack-and-valid-intmask-on-resume.patch",
+    "patch_sha256": "ecdaf626bf9445882258e3adbd021043ac7a04085d7773349b751ef3650e42ab",
+    "patch_b2sum": "912a033e5cb5ebad3ca6eba7ab9ff063ae3a3ea28161b50a46d8521acc23a560d8beab029688ef7a9cebc743a806aa73e61ad00b8704c91c11d3c4fc1ae9e804",
+    "patch_bytes": 1843,
+    "git_apply_check_rc": 0,
+    "pkgbuild_diff_apply_check_rc": 0,
+    "checkpatch_rc": 0,
+    "checkpatch_errors": 0,
+    "checkpatch_warnings": 0,
+    "checkpatch_checks": 0,
+    "kbuild_rc": 0,
+    "kbuild_target": "drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.o",
+    "kbuild_object_bytes": 39440,
+    "kbuild_object_sha256": "9d36f5443c47dc639c98b1a33403f2ebec15e227acffc24d802baad94664bebd",
+    "unit_test_rc": 0,
+    "unit_tests_passed": 5,
+    "unit_tests_total": 5
+  },
+  "track_b4_shipback_manifest": {
+    "staged_artifacts": [
+      "0681-wifi-brcmfmac-pcie-require-d3-ack-and-valid-intmask-on-resume.patch",
+      "PR_DRAFT.md",
+      "PKGBUILD.diff",
+      "provenance_trace.json",
+      "kbuild_pcie.log",
+      "checkpatch.log",
+      "unit_test.log",
+      "test_brcmfmac_d3_resume_unit.c"
+    ],
+    "auto_pr_opened": false,
+    "lkml_emailed": false,
+    "human_review_required": true
+  }
+}

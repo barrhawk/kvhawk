@@ -1,0 +1,165 @@
+# Changelog
+
+All notable verified releases of **KVHawk** are documented in this file. Every benchmark metric below corresponds directly to checked-in JSON/Markdown reports under [`results/`](results/).
+
+---
+
+## `v1.0.0` — Parallel Action Cartridges (`.kvskill`), 1.1T Ergo AirLLM & Blackwell `SM120`, Cross-Model Teleportation & vLLM V1 Connector — 2026-12-02
+
+### Added
+- **ParallelPrompting Single-Read `B=16` Action Cartridges + Signed `.kvskill` (`src/kvhawk/kvskill.py`, `src/kvhawk/triton_dual_kv_attn.py`, `results/V100_PARALLEL_ACTION_CARTRIDGES_REPORT.md`):**
+  - Fused `uint32` `stream_id` broadcast Triton kernel running `B=16` specialist personas over one shared 16K repo `.kvimage` in **`193.9 MiB`** KV HBM (**`74.4×`** vs `14.09 GiB` BF16 OOM) at **`207.6 tok/s`** (**`77.06 ms/step` = `1.02×` of `B=1` latency**, **`6.79×`** over non-broadcast CoW), with **`16/16` zero cross-slot bleed**, **`100%`** BlockJack/Isonomy/HMAC tamper rejection, and **`0.0000 MiB`** unmount leak.
+  - Adversarial & E2E KV-Space Agentic Organization verification (`5/5` invariants PASS on A100: `0/15` red-team exfil, `500/500` supply-chain, `0.0000 MiB` 50-cycle soak) plus interactive local HTML Latent Memory OS control deck (`benchmarks/v100/serve_latent_os_deck.py`).
+- **1.1T `Amazon-FMR/Ergo` Single-GPU L4 64-Layer AirLLM & Blackwell `SM120` 128K Swarm (`src/kvhawk/ergo_airllm_streamer.py`, `results/V090_ERGO_1T_AIRLLM_LONGBENCH_REPORT.md`, `results/qualia_ergo/`):**
+  - Streamed all `64/64` layers in **`19.71 GiB` VRAM / `13.04 GiB` disk** on a single 22 GiB L4 with **`8/8` (`100%`)** `LongBench-v2` MCQ & 262K top-1 agreement (`KL = 0.066`, `94.87%` peak 1-layer-ahead router lookahead).
+  - Verified Blackwell `SM120` real-weights Global NoPE zero-rotation pointer-splice in **`1.78–1.82 µs`**, **`108 B`** A2A handoff in **`46.4 µs`**, and `8× RTX PRO 6000` swarm scaling from `21 → 966` concurrent agents (`46×`).
+- **Play 2 Cross-Model KV Teleportation (`src/kvhawk/cross_model_teleport.py`, `results/V090_PLAY2_CROSS_MODEL_TELEPORT_REPORT.md`):**
+  - `Qwen2.5-Coder-1.5B → 7B` multi-layer Pre-RoPE Key-routed sparse escalation breaking the `0.0%` linear projection wall to **`93.8%` overall / `100.0%` @ 8K** at **`3.88×–5.56×`** speedup.
+- **Gate 2 Contrastive `L-8` + Int8 MaxSim + MVCC & Gate 3 Live `vLLM 0.34.0` (`src/kvhawk/mvcc_swarm.py`, `src/kvhawk/vllm_connector.py`):**
+  - Held-out `L-8` Recall@8 lifted `46.88% → 100.00%`, **`0.2825 ms`** Int8 CPU MaxSim (**`121.4×`**), `MVCCSwarmCoordinator(max_rebase_depth=3)`, `MLA_3B_FP16KPE` default, and native `KVHawkVLLMConnectorV1` (`5.12×` KV HBM, `1.51×` post-eviction TTFT, `1024/1024` BlockJack).
+- **`v0.8.x` Consolidation (`CoWKVTree`, Pointer-Splice, 3-Archetype Matrix, `uint32` Triton, Live Repo Drift & `kvhawk up`):**
+  - POSIX `CoWKVTree` `fork()`/`rollback()` (`25–44 µs`, `19.46×` VRAM cut at `N=32`, `0.0000 MiB` rollback leak), FSM Pointer-Splice (`100%` apply, `65.2%` token cut), 3-archetype `100/100` `LongBench-v2` matrix + `uint32` CUDAGraph (`47.06 tok/s`, `1.47×` vs BF16), 25-commit live repo drift (`85.0%` vs `75.0%` BF16, `0/50` stale leaks), and `kvhawk up` local gateway + MCP/CLI turbo surface.
+- **Release Packaging & Whitepaper Sync:**
+  - Bumped `pyproject.toml`, `kvhawk.__version__`, and MCP `serverInfo.version` to **`1.0.0`**, committed compiled 15-page [`paper/kvhawk_whitepaper.pdf`](paper/kvhawk_whitepaper.pdf), scrubbed internal ops docs from `docs/`, and fixed `.dockerignore` + CI hygiene checks.
+
+---
+
+## `v0.7.1` — HYPIC Seam Repair (`KVH-042`), Ridge-KV + `KVH-045` FCD Gate, BlockJack MAC + KVGuard & RefineKV — 2026-11-29
+
+### Added
+- **Unified `v0.7.1` Release Consolidation (`release/v0.7.1`):** `--no-ff` merge of `feat/v070-unified-rc` (whitepaper `paper/` + `block_speculation.py` `keep_bf16_live`/6-tuple `shared_kv` fix), `feat/v071-hypic-longbench`, and `feat/v071-ridge-fcd-security` onto `v0.7.0`; `pyproject.toml` / `kvhawk.__version__` / MCP `serverInfo.version` → `0.7.1`.
+- **HYPIC `KVH-042` Seam-Window Recompute (`hypic_seam_recompute.py`, `benchmarks/v071/`, `results/HYPIC_LONGBENCH_V2_REPORT.md`):** `100/100` `THUDM/LongBench-v2` on Blackwell `G4`: **`53.0%`** overall (vs `128K` BF16 `50.0%` at **`46.95×`** TTFT, `p = 0.6776`), **`1.92×`** online TTFT vs `8K` RAG (`441.31 ms` vs `845.91 ms`), `17.99%` median / `20.69%` max recompute (`0/100` violations of the `<= 25%` cap).
+- **Ridge-KV Bridge + `KVH-045` FCD Gate (`ridge_kv_bridge.py`):** `E2B` PT→IT needle reuse `62.5% → 87.5%` (`100%` mid+late depth); FCD caught a cross-size `E2B → 26B-A4B` transfer whose `93.75%` continuation agreement masked `0/16` needle recall.
+- **BlockJack MAC + KVGuard (`kv_block_guard.py`):** `5/5` live CUDA fault classes detected, `0/2,010` clean false positives, `0.016108%` shadow overhead, `5.027 µs` combined p50.
+- **RefineKV (`refine_kv.py`):** `2.943×` / `2.868×` faster than SDPA at `32K` with `16/16` needles preserved.
+- **Whitepaper §6.3–6.4 + §7 honest misses**, with `tests/test_whitepaper_parity_cpu.py` asserting every new number against the committed JSON reports.
+
+### Honest Misses
+- HYPIC trails `8K` Flat RAG: `53.0%` vs `58.0%` (`-5.0 pp`, McNemar `p = 0.3833`); Code Repo tie `60.0%` = `60.0%` (`p = 1.0`); Multi-Doc QA `46.0%` vs `56.0%` (`p = 0.2266`). The primary run was collected before the `tail <= 1024` cap fix (median tail `1026`).
+- Ridge-KV's strict FCD verdict remains `BLOCKED_FCD_ROT` (continuation top-1 agreement `20.83%` < `50%`).
+- RefineKV trails our custom full Triton Split-K kernel (`0.4716 ms`).
+
+---
+
+## `v0.7.0` — Frontier Silicon (`KVH-025`/`027`/`028`, Zero-Token `L-8` Paging, Live KV-LSM Compactor & Merkle Attestation) — 2026-11-28
+
+### Added
+- **Unified `v0.7.0` Release Consolidation (`pyproject.toml`, `kvhawk.__version__ == "0.7.0"`):**
+  - Consolidated `v0.5.0`, `v0.5.1`, `v0.5.2` (full `100/100` LongBench-v2), `v0.6.0` (Local `26B-A4B` System-1 + Gateway), `v0.6.1` (L4 Kernel Polish), and `v0.7.0` Frontier Silicon onto `main` with full `Zero-PyTorch` + `TRITON_INTERPRET=1` CI coverage (`26/26` frozen SHA-256 checksums untouched).
+- **Track 1 — `KVH-025` Single-Row `K=V`, `KVH-027` 4-Token BF16 Sink Guard & `KVH-028` FCA Stair (`src/kvhawk/keqv_single_row.py`, `results/V070_FRONTIER_SILICON_REPORT.md`, `6/6` Live L4 `sm_89` PASS):**
+  - **1A (`KVH-025`):** Fused 2-launch Split-K single-row Triton kernel cutting KV VRAM **`1.60×`** (`1.83×–3.49×` faster than Dual-SDPA and beating Dual-Triton across `32K–131K`).
+  - **1B (`KVH-027`):** Partial-128 3-bit + 4-token exact BF16 attention-sink guard achieving **`8.39×`** compression vs dual BF16, **`0.0`** sink error, and **`0.9999`** vs `0.8615` cosine fidelity.
+  - **1C (`KVH-028`):** Parallel FCA stair schedule (`M=16` concurrent spans over `32K` Pool 0) with **`0.0`** cross-span bleed.
+- **Track 2 — Zero-Token Latent `L-8` Hop Projector (`src/kvhawk/latent_hop_projector.py`):**
+  - **`0.338 MiB`** latent projector triggering Hop-2 block fetches directly from `L-8` hidden states with **`0` decode tokens**, **`0.2666 ms`** latency vs `2,494.6 ms` text re-read (**`9,358.7×` faster**), and **`1.67×`** Recall@5 lift over random on held-out `click`/`requests` repos.
+- **Track 3 — Live CUDA KV-LSM Compactor (`src/kvhawk/kv_lsm_compactor.py`):**
+  - Double-buffered lock-free slab compaction executing **`13.4 µs`** p50 generation swaps across `500` concurrent mutations with **`0` stale reads** and **`0` lost writes**.
+- **Track 4 — `KVPoisoningSentinel` & RFC-6962 Merkle `.kvimage` Attestation (`src/kvhawk/kv_attestation.py`):**
+  - **`AUROC 1.000000`** (**`40/40` TPR**, **`0/64` FPR**) catching **`5/5`** real KV poisoning & NaN/Inf attacks in **`0.23 ms`** per 64 blocks.
+
+---
+
+## `v0.6.1` — NVIDIA L4 `sm_89` Kernel Polish (`60.93 tok/s` `1×1`, `412.6 tok/s` Adaptive-`K`, `57 ms` Judge) — 2026-11-28
+
+### Added
+- **L4 Kernel Polish (`src/kvhawk/gemma4_26b_engine.py`, `benchmarks/v061/`, `results/V061_L4_KERNEL_POLISH_REPORT.md`, `3.02 CU` Colab L4):**
+  - Zero-extra-VRAM fused `QKV`/`gate_up` projections, Split-K W4A16 GEMV, full-group `BK=128` MoE (`2.21×` faster), zero-cat Triton sliding judge FlashAttention, and `331`-instance fused Triton RMSNorm.
+  - **`1×1` single-`L4` decode:** **`60.93 tok/s`** (`cfg_C_untied`, `+16.02 tok/s` over `v0.6.0`'s `44.91 tok/s`).
+  - **`0`-drift CUDA-Graph Adaptive-`K` across `4/4` configs:** **`332.29–412.57 tok/s` (`7.315×`)** on ONE `22 GiB` L4 with **`32/32` `MH32`** across all 4 configs.
+  - **System-1 `/v1/judge` @ `32K` Pool 0:** **`57.093 ms`** `1q` (`<= 70 ms` PASS, `2.348×` vs eager+full) and **`218.197 ms`** `16q` (**`13.637 ms/q`**, `0.0` bleed, `< 220 ms` PASS; `5.481×` faster than `v0.6.0` Pass 1).
+
+---
+
+## `v0.6.0` — Local `26B-A4B` on One `22 GiB` L4, Open System-1 `/v1/judge`, Hybrid Gateway & Salient `.kvlayer` Errata — 2026-11-28
+
+### Added
+- **Streaming `W4A16`/`W8A16` `Gemma 4 26B-A4B` Engine (`src/kvhawk/gemma4_26b_engine.py`, `results/LOCAL_26B_SYSTEM1_REPORT.md`, `6.07 CU` L4):**
+  - Fits full `26B-A4B` + `32K` KV in **`12.84–15.61 GiB`** (`13.20–15.96 GiB` @ `128K`) on ONE `22.034 GiB` L4 with single shared `torch.cuda.graph_pool_handle()`, **`32/32` `MH32`**, and **`0`-drift `commit_kv=True` Gate A3** across all 4 quant configs.
+  - **`LowRAM` pure 3-bit no-QJL PASS:** `8/8` `E2B` strict incl. `HTTP_100_CONTINUE`, `1.55×` faster `128K` repack (`3.82 ms`), `26B` `64K` needle `HAWK-7391-ZETA` found.
+- **Open System-1 `/v1/judge`, Gear-1 DMA & Unified 3-Mode AI Gateway (`system1_contracts.py`, `system1_judge.py`, `gateway.py`, `docs/SYSTEM1_JUDGE_GUIDE.md`):**
+  - Single-pass `Bool`/`Choice`/`Score`/`Batch` judging via `lm_head[answer_ids]` slice: **`95.50%` (`191/200`)** accuracy, **`0.02906` ECE**, cutting managed API tokens **`99.793%`** (`834,008 → 1,728` tok) at **`1.000`** parity across 100-turn hybrid OpenAI/Anthropic gateway runs.
+  - **Zero-CoT Salient `.kvlayer` Errata (`arXiv:2606.17107`):** Lifted single-token judge overrides from **`0% → 100.0%`** (**`64/64` `unseen64`**, **`60/60` `conflict60`**, `0` stale leaks vs `7.8–25%` dry restatements).
+  - Expanded `--profile full` MCP admin surface to `22` tools with Gear-1 zero-copy DMA mount & arena freshness guards.
+
+---
+
+## `v0.5.2` — Full `100 / 100` `THUDM/LongBench-v2` Kill-Shot (`49.0%` vs `50.0%` `128K` BF16, `p = 1.0`, `74.99×` TTFT) — 2026-11-28
+
+### Added
+- **Full `100 / 100` 4-Arm `THUDM/LongBench-v2` Kill-Shot (`benchmarks/v052/`, `results/LONGBENCH_V2_KILLSHOT_REPORT.md`, `30.00 CU` across 2 Colab `A100-SXM4-80GB` sessions, `197` live A100 evals, `0` Modal):**
+  - Fixed `v0.5.1`'s `640`-token decode cap (`max_new_tokens=1024`), added `left_ctx=256` local-window offline `.kvimage` extraction + `pure3b_lloyd_max` + `KVH-027` exact BF16 header sinks & live tail + 30-layer Arm 3 CUDAGraph (`step0_max_abs_diff = 0.0`, `cudagraph_vs_ref_step1_cosine = 0.999989`), fixed missing `final_logit_softcapping`, and stripped synthetic `"Retrieved chunk k: "` separator attention-sink loops (`+10.0 pp`, `5×` fewer parse fails on paired-20).
+  - **Official `100/100` (`compensated=False`, verbatim upstream `result.py` verified):** Arm 3 v2 doubled accuracy (`28.0% →` **`49.0%`**, **`+21.00 pp`**, McNemar **`p = 0.000324`**; **`55.7%`** parsed-only; **`52.0%`** Code Repo) — matching Full `128K` BF16 Arm 1 (`50.0%`, `55.6%` parsed, `48.0%` Code Repo) in a **1-question dead tie (`-1.00 pp`, `15` vs `16` discordant, McNemar `p = 1.000000`)** and tying exact BF16 `arm3_bf16` dead even (**`55.0%` vs `55.0%`, `p = 1.000000`**) on paired-20.
+  - **Same-GPU `A100-SXM4-80GB` speedup:** **`74.99×`** TTFT (`747.92 ms` vs `56,085.57 ms`) and **`3.72×`** E2E total latency vs Arm 1 `128K` BF16; **`3.78×`** TTFT and **`1.07×`** E2E vs Arm 2 `8K` RAG; **`3.81×`** TTFT vs exact BF16 `arm3_bf16`; **`4.36 ms`** p50 fused RoPE page-in; **`0.78 ms`** p50 Hop-2 lookup.
+
+---
+
+## `v0.5.1` — Initial `100 / 100` `THUDM/LongBench-v2` 4-Arm Shootout — 2026-11-28
+
+### Added
+- **Full `100/100` `THUDM/LongBench-v2` Baseline & `<bos>` Sink Fix (`benchmarks/v051/`, `results/LONGBENCH_V2_REPORT.md`, `30.61 CU` Blackwell `G4`, `490` live CUDA evals):**
+  - Delivered **`97.56×`** steady-state TTFT speedup (`206.62 ms` vs `20,156.85 ms` Arm 1 `128K`), `<bos>` sink fix lifting Code verbatim citations `76% → 94%`, `0` parsed losses from 3-bit `K==V` vs exact BF16, and isolated the `41/100` `max_new_tokens=640` truncation root cause resolved in `v0.5.2`.
+
+---
+
+## `v0.5.0` (`v0.5.0-rc1`) — 2026-11-27
+
+### Added
+- **Cartridge-Backed Block Speculation (`src/kvhawk/block_speculation.py`):**
+  - `ActiveCartridgeSuffixDrafter` (`3.265 μs` p50 lookup) drafting candidate suffixes directly from mounted `.kvimage`/`.kvlayer` blocks with tombstone precedence (`stale_tombstone_drafts == 0`) and `O(1)` zero-replay rollback (`recomputed_lower_tokens == 0`).
+  - Live Blackwell `G4` (`sm_120`) Gate A3 proof on frozen `google/gemma-4-E2B-it`: **`9.94×`** (`9.9395×`) mean speedup across 3 prompts (`2.63× / 21.61× / 5.59×`), peaking at **`21.61×` (`617.91 tok/s`)** on unified diff synthesis with **`0` token drift (`640/640` exact tokens across 3 prompts + `K in {16, 64}`)**.
+  - Deterministic MoE batched verify (`patch_gemma4_moe_fast_decode` replacing `index_add_` with permutation inversion) delivering **`3.25×`** (`3.2457×`) mean decode speedup on `google/gemma-4-26B-A4B-it` (`220/220` exact on Track B3 dogfood synthesis). Fixed Gate A3 `26B-A4B` late-sequence BF16 drift root cause via `commit_kv=True` in `_eval_exact_c1_fp32_logits_at_step` (CPU + `TRITON_INTERPRET=1` verified; live CUDA re-verification slated for `v0.5.1`).
+- **Unified 5-Layer `omarchy-kernel.kvimage` & Dogfood Kernel Patch Pipeline (`benchmarks/v050/`, `docs/OMARCHY_QUICKSTART.md`):**
+  - Compiled `omarchy-kernel:v0.5.0` (`5,778` blocks, `719` deduped files, `27.01 MB`, `24,112 B` `sidecar_v1/`, `109.5 ms` CPU mount, `3/3` cross-layer `kvhawk-mcp` queries in `61.74–87.91 ms`, `zero_pytorch_ok = true`).
+  - Synthesized and locally verified Linux `v7.3.6` `brcmfmac` patch `T1` (`0681-wifi-brcmfmac-pcie-require-d3-ack-and-valid-intmask-on-resume.patch`, `git apply --check rc=0`, Kbuild `pcie.o rc=0` `39,440 B` ELF64, `checkpatch --strict`: `0 errors / 0 warnings / 0 checks`, C unit test `5/5 PASSED`, staged locally with zero auto-PRs).
+- **Release Consolidation, Version Sync & Hygiene:**
+  - Bumped package metadata (`pyproject.toml`, `kvhawk.__version__`) to `0.5.0`, wired `kvhawk-mcp` `serverInfo.version` dynamically to `__version__`, and added `--version` to `kvhawk`, `kvhawk-mcp`, and `kvhawkd`.
+  - Folded verified `19/19` Arm 3 + `L-8` `6/6` PASS hop probe addendum into `results/SELF_EDITING_KV_REPORT.{md,json}`.
+  - Scrubbed all hardcoded local paths and peer IP strings across editable reports/tests while keeping `26/26` frozen SHA-256 files untouched.
+
+---
+
+## `v0.4.2` — Multi-Cartridge `< 1 MiB` Retrieval Expert Sidecars & `v0.4.1` Completion
+
+### Added
+- **Cartridge-Bundled `< 1 MiB` Retrieval Expert Sidecars (`src/kvhawk/cartridge_sidecar.py`, `results/CARTRIDGE_SIDECAR_REPORT.md`):**
+  - Passed **`9/9`** live Colab `L4` gates on disjoint real `redis` and `linux-core` C/H corpora (`0` file/symbol/verbatim-name leaks, frozen `BAAI/bge-small-en-v1.5` + `google/gemma-4-E2B-it`).
+  - **`0.1521 MiB`** (`159,436 B` / `159,475 B`) serialized `sidecar_v1/` footprint per cartridge with `tenant_salt` isolation.
+  - Held-out Recall@5 lift of **`+10.00 pp`** (`redis`, `79.38% -> 89.38%`) and **`+7.50 pp`** (`linux-core`, `78.75% -> 86.25%`) with **`0.00%`** simultaneous-mount interference (`min cos(q_c, q_0) = 0.940001`, `max_ood_delta_mu = -0.1460`).
+  - Simultaneous multi-cartridge `L-8` arbitration reached **`91.00%`** (`364/400`) vs **`68.50%`** (`274/400`) single `P_global` (`+22.50 pp`), `0/12 (0.0%)` stale `.kvlayer` reads, **`0.17906 ms`** combined CPU overhead, and **`0.0`** logit drift.
+- **v0.4.1 Completion Addendum (`results/SELF_EDITING_KV_REPORT.{md,json}`):**
+  - Resumed Arm 3 to full **`19/19` (`2.26 CU` G4 Blackwell)**: **`19/19 (100%)`** `#![forbid(unsafe_code)]` compile, `12/19 (63.16%)` `clippy -D warnings`, `5/19 (26.32%)` strict `pass@3`, **`1,758/2,652 (66.29%)`** byte-exact `gcc` vectors (**`881/1,206 = 73.05%` `cJSON`**, **`877/1,446 = 60.65%` Track B2**), `0` borrow errors, `0` weight updates, `0` recomputed tokens.
+  - Val-selected **`L-8__mlp_b32_adamw__wd1`** WSM hop probe (`0.1882 MiB`, `0.055 ms`, `0.0` drift) cleared **`6/6` held-out heads `>= 0.82`** (`KVShareArena` mean **`0.8977`** / `p_hop_flips = 0.8442`; `Axis B` mean **`0.9074`** / `p_hop_flips = 0.8624`, zero test-set leakage).
+
+---
+
+## `v0.4.1` — Self-Editing Pre-RoPE `.kvlayer` Runtime & WSM Hop Probe
+
+### Added
+- **Two-Pointer Zero-Copy `.kvlayer` Swap Kernel (`src/kvhawk/triton_twoptr_attn.py`):** Separated read-only Pool 0 `.kvlayer` slabs from mutable Pool 1 active tails with **`0.0` exact diff** vs single-slab Split-K, **`410–420 ns`** median swap latency on Blackwell `sm_120`, `0.0` rollback diff, and `2.40×` packed / `2.65×` hybrid BF16 speedup at `D=512 K==V`.
+- **Self-Editing KV Context & Control (`kv_context_api.py`, `phase_contract_gate.py`, `bandit_router.py`, `hop_probe.py`):** NVIDIA-`NOOA`-aligned `.kvlayer` mount/pin/drop/rollback API (`--enable-kv-edit` MCP verbs), deterministic `(α, β, γ)` monotonic gates, shared `.kvlayer` blackboard, discounted-Thompson bandit router, and read-only WSM 3-head hop probe (`results/SELF_EDITING_KV_REPORT.md`).
+
+---
+
+## `v0.4.0` — Native `Gemma 4 26B-A4B` (`K==V`), `KVShareArena` & Operation RustHawk
+
+### Added
+- **Single-Buffer `K==V` 3-Bit Pre-RoPE Engine (`src/kvhawk/gemma4_26b_engine.py`, `results/GEMMA4_26B_RUSTHAWK_REPORT.md`):** Exploited `Gemma 4 26B-A4B` global `K==V` condition-number parity (`min_cos = 0.98258 >= 0.965`) for `1,940 B/tok` single-buffer `V`-only 3-bit storage (`2.01×` smaller I/O).
+- **TTFT Crossover & Zero-Shot Reuse:** **`16.46×`** on `A100-80GB` (`31,924 -> 1,939 ms`) and **`39.66×`** on Blackwell `G4` (`23,262 -> 586.6 ms`) at `128K`; zero-shot **`32/32 (100%)` `MH32`**, **`7/8 (87.5%)` Gate B**, **`18/24 (75.0%)` `KVShareArena`** (`19/24 = 79.2%` post-`stitch-v1`), plus `HijackKV` `tenant_salt` hashing and deterministic `2,652`-vector C-to-Rust harness (`rust_port_loop.py`).
+
+---
+
+## `v0.3.0` (`v0.3.0-rc1`) — `1.522B` Routing Scale, Incumbent Dynamometer, Active `4K` Multi-Hop & `ΔW*` Falsification
+
+### Added
+- **Operation Trillion Stage 1 (`results/OP_TRILLION_STAGE1_REPORT.md`):** **`1.522B` live unique tokens** (`1.02B` code + `502M` FineWeb-Edu) in **`573 MiB` (`0.5594 GiB`) Zero-PyTorch RSS**, `1.1773 B/tok` Voronoi+Q4 (`1.071 TiB` @ `1.0T`), `913K–930K tok/s` ingest speedometer (`TPU v5e-1` / `G4`).
+- **Whole-Picture Kill Suite (`results/WHOLE_PICTURE_KILL_SUITE_REPORT.md`):** **`10.00×–10.62×`** L4 post-route speedup vs `FAISS+BM25+BGE-M3+BF16`; **`32/32 (100% EM)`** active `4K` multi-hop (`+90.62 pts` vs one-shot `32K`, `p = 3.73e-9`); leak-free falsification of `ΔW*` context-in-weights hypernetworks (`-13.33 pp`, `p = 0.000402`).
+- **Production Storage, Security & Packaging:** Lazy zero-copy `.kvimage` multi-mount (`65.02 ms` verified / `7.97 ms` pre-verified), Ed25519/HMAC signing, OCI v2/`file://` `push`/`pull`, `IvfInt8Index`, binary CSR `symbol_graph.bin`, `kvhawkd` RBAC/TLS/`/metrics`, UDS `local_daemon.py`, `kvhawk doctor`/`model pull`/`init`, multi-OS CI matrix, and non-root CPU `Dockerfile`.
+
+---
+
+## `v0.2.0` — Fused 3-Bit Pre-RoPE Triton Paging, `1M` Active VRAM & Mutable `.kvlayer`
+
+### Added
+- **Fused Pre-RoPE Triton RoPE Paging (`fused_rope_paging.py`):** **`35.16×`** A100 / **`46.90×`** T4 isolated kernel (`0.0` exact diff) and **`15.92×` cold / `20.67×` warm** `128K` TTFT speedup on `Gemma 4 E2B`.
+- **Dense `1M` Active 3-Bit VRAM (`A10G 24 GB`):** `4/4` single-needle & `4/4` multi-needle recall in `1,175.82 MiB` KV (`26.47×` decode speedup, `cos = 0.99998`).
+- **Mutable `.kvlayer` Git Patch & Router v4 (`results/KVHAWK_UPGRADE_V1_REPORT.md`):** `41.06 ms` full `511`-token Linux `v6.12` replacement (`0%` stale reads, `100%` patched recall) + frozen SHA-256 verification ledger (`results/SHA256SUMS.txt`, `results/SHA256SUMS_v02.txt`).

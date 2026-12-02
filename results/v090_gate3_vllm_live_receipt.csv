@@ -1,0 +1,4 @@
+arm_id,arm_label,cold_ttft_ms,warm_ttft_p50_ms,warm_ttft_p95_ms,post_mutation_ttft_p50_ms,post_mutation_ttft_p95_ms,post_eviction_ttft_p50_ms,post_eviction_ttft_p95_ms,decode_tok_s_p50,tpot_p50_ms,active_kv_hbm_mib,peak_gpu_hbm_mib,accuracy_correct,accuracy_total,stale_leaks
+arm_a,"Stock vLLM (enable_prefix_caching=True, volatile HBM)",1302.61,49.99,53.04,962.75,1149.35,1288.75,1291.76,78.24,12.782,896.0,0.0,12,12,0
+arm_b,Stock vLLM + KVHawkVLLMConnectorV1 (kv_transfer_config),1320.77,48.86,49.28,965.73,1152.83,1291.73,1294.34,75.89,13.178,896.0,0.0,12,12,0
+arm_c,KVHawk Native 3-Bit (CoWKVTree + uint32 Split-K + CUDAGraph),12591.22,825.97,830.48,1953.88,2300.33,851.67,852.47,43.66,22.905,175.0,16061.96,11,12,0

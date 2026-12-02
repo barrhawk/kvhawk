@@ -1,0 +1,48 @@
+FROM nvidia/cuda:12.4.1-devel-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    KVHAWK_HOME=/var/lib/kvhawk \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:/usr/local/cuda/bin:${PATH}"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        software-properties-common \
+        ca-certificates \
+        curl \
+        git \
+        build-essential \
+    && add-apt-repository -y ppa:deadsnakes/ppa \
+    && apt-get update && apt-get install -y --no-install-recommends \
+        python3.12 \
+        python3.12-venv \
+        python3.12-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3.12 -m venv /opt/venv \
+    && /opt/venv/bin/python -m pip install --upgrade pip setuptools wheel
+
+RUN groupadd --system --gid 10001 kvhawk \
+    && useradd --system --uid 10001 --gid kvhawk --create-home --shell /usr/sbin/nologin kvhawk \
+    && mkdir -p /app /repo /var/lib/kvhawk \
+    && chown -R kvhawk:kvhawk /app /repo /var/lib/kvhawk
+
+WORKDIR /app
+
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+
+RUN /opt/venv/bin/python -m pip install --no-cache-dir ".[gpu,crypto]" \
+    && chown -R kvhawk:kvhawk /app /var/lib/kvhawk /opt/venv
+
+USER kvhawk
+
+EXPOSE 8742
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["python", "-c", "import sys, urllib.request; resp = urllib.request.urlopen('http://127.0.0.1:8742/health', timeout=3); sys.exit(0 if resp.status == 200 else 1)"]
+
+ENTRYPOINT ["kvhawk"]
+CMD ["up", "/repo", "--gpu", "--host", "0.0.0.0", "--port", "8742"]

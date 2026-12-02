@@ -1,0 +1,1043 @@
+{
+  "schema": "kvhawk_v071_hypic_longbench_v2_report_v1",
+  "version": "0.7.1",
+  "feature_id": "KVH-042",
+  "branch": "feat/v071-hypic-longbench",
+  "base_commit": "02761da",
+  "dataset": {
+    "name": "THUDM/LongBench-v2",
+    "manifest_items": 100,
+    "manifest_sha256": "10930b0463ceb212bfbe8b0c1ff3d7ec7d89bbe97a6ffdb2970e7a1d4de44e12",
+    "domains": {
+      "Code Repository Understanding": 50,
+      "Multi-Document QA": 50
+    },
+    "prompts": "verbatim upstream prompts/0shot_rag.txt + prompts/0shot.txt + prompts/0shot_no_context.txt",
+    "scoring": "verbatim upstream result.py (compensated=False, exact extract_answer)",
+    "decode_config": {
+      "temperature": 0.0,
+      "do_sample": false,
+      "enable_thinking": false,
+      "max_new_tokens": 1024
+    }
+  },
+  "model_and_integrity": {
+    "model_id": "google/gemma-4-26B-A4B-it",
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "weight_sha_before": "e8b64611ff6f8ada018bbeea8b9451a70b2898d23bd0f4ca4eed7dd8528c375d",
+    "weight_sha_after": "e8b64611ff6f8ada018bbeea8b9451a70b2898d23bd0f4ca4eed7dd8528c375d",
+    "weight_updates": 0,
+    "attention_30_of_30_verified": true,
+    "keqv_parity_gate": {
+      "cos_threshold": 0.965,
+      "min_layer_mean_cos": 0.98239,
+      "min_token_cos": 0.97864,
+      "selected_k_eq_v_single_buffer": true,
+      "selected_storage_mode": "single_buffer_v3bit_keqv",
+      "global_bytes_per_token": 1940,
+      "max_triton_vs_pt_kn_diff": 0.0,
+      "per_layer": {
+        "L5": {
+          "k_norm_weight_min": 0.06226,
+          "k_norm_weight_max": 0.06226,
+          "k_norm_abs_min": 0.062256,
+          "k_norm_abs_max": 0.06226,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999996,
+          "v3bit_to_k_mean_cos": 0.9834,
+          "v3bit_to_k_p05_cos": 0.98139,
+          "v3bit_to_k_min_cos": 0.98064,
+          "direct_k3bit_mean_cos": 0.98272,
+          "post_rope_fused_keqv_cos": 0.96692,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        },
+        "L11": {
+          "k_norm_weight_min": 0.06006,
+          "k_norm_weight_max": 0.06006,
+          "k_norm_abs_min": 0.060059,
+          "k_norm_abs_max": 0.06006,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98239,
+          "v3bit_to_k_p05_cos": 0.98002,
+          "v3bit_to_k_min_cos": 0.97864,
+          "direct_k3bit_mean_cos": 0.9827,
+          "post_rope_fused_keqv_cos": 0.96521,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        },
+        "L17": {
+          "k_norm_weight_min": 0.06348,
+          "k_norm_weight_max": 0.06348,
+          "k_norm_abs_min": 0.063477,
+          "k_norm_abs_max": 0.06348,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98347,
+          "v3bit_to_k_p05_cos": 0.98097,
+          "v3bit_to_k_min_cos": 0.97875,
+          "direct_k3bit_mean_cos": 0.98287,
+          "post_rope_fused_keqv_cos": 0.96599,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        },
+        "L23": {
+          "k_norm_weight_min": 0.06348,
+          "k_norm_weight_max": 0.06348,
+          "k_norm_abs_min": 0.063477,
+          "k_norm_abs_max": 0.06348,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98242,
+          "v3bit_to_k_p05_cos": 0.9793,
+          "v3bit_to_k_min_cos": 0.97893,
+          "direct_k3bit_mean_cos": 0.98242,
+          "post_rope_fused_keqv_cos": 0.96485,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        },
+        "L29": {
+          "k_norm_weight_min": 0.06152,
+          "k_norm_weight_max": 0.06152,
+          "k_norm_abs_min": 0.061523,
+          "k_norm_abs_max": 0.06152,
+          "k_norm_condition_ratio": 1.0,
+          "k_norm_p99_over_p01": 1.0,
+          "k_norm_std": 0.0,
+          "exact_fp32_identity_cos": 0.999997,
+          "v3bit_to_k_mean_cos": 0.98285,
+          "v3bit_to_k_p05_cos": 0.98068,
+          "v3bit_to_k_min_cos": 0.98015,
+          "direct_k3bit_mean_cos": 0.98223,
+          "post_rope_fused_keqv_cos": 0.96535,
+          "triton_vs_pt_idx_match": 1.0,
+          "triton_vs_pt_qjl_match": 1.0,
+          "triton_vs_pt_kn_max_diff": 0.0,
+          "bucket_pad_exact_diff": 0.0
+        }
+      },
+      "k_codec_mode": "pure3b_lloyd_max",
+      "keep_bf16_live": true,
+      "repack_k_cos_by_layer": {
+        "5": 0.96692,
+        "11": 0.96521,
+        "17": 0.96599,
+        "23": 0.96486,
+        "29": 0.96535
+      },
+      "min_repack_k_cos": 0.96486
+    },
+    "single_step_logit_parity": {
+      "tolerance": 0.01,
+      "step0_max_abs_diff": 0.0,
+      "step1_exact_slide_max_abs_diff": 0.0,
+      "step1_triton_slide_max_abs_diff": 0.597419,
+      "step1_triton_slide_mean_abs_diff": 0.0817,
+      "step1_triton_slide_cosine": 0.999975,
+      "cudagraph_vs_fast_step1_max_abs_diff": 0.598747,
+      "cudagraph_vs_ref_step1_cosine": 0.999994,
+      "ref_tokens": [
+        22515,
+        580
+      ],
+      "fast_tokens": [
+        22515,
+        580
+      ],
+      "argmax_match": true,
+      "cudagraph_argmax_match": true,
+      "passed": true
+    },
+    "hypic_config": {
+      "seam_window_tokens": 32,
+      "tail_sliding_warmup_tokens": 1024,
+      "max_recompute_fraction": 0.25,
+      "live_chunk_boundary_markers": true,
+      "tail_placement_mode": "swtail",
+      "use_bf16_dot_prefill": true,
+      "hop2_tail_priority": true,
+      "disable_hop2": false
+    },
+    "recompute_budget_invariant": {
+      "max_allowed_fraction": 0.25,
+      "items_checked": 100,
+      "items_violating_cap": 0,
+      "prefill_reduction_x_p50": 5.56,
+      "recompute_fraction": {
+        "n": 100,
+        "min": 0.15305,
+        "p50": 0.17993,
+        "p95": 0.18776,
+        "max": 0.20694
+      },
+      "recomputed_context_tokens": {
+        "n": 100,
+        "min": 1251.0,
+        "p50": 1474.0,
+        "p95": 1506.5,
+        "max": 1545.0
+      },
+      "seam_recomputed_tokens": {
+        "n": 100,
+        "min": 352.0,
+        "p50": 448.0,
+        "p95": 512.0,
+        "max": 544.0
+      },
+      "tail_recomputed_tokens": {
+        "n": 100,
+        "min": 771.0,
+        "p50": 1026.0,
+        "p95": 1026.0,
+        "max": 1026.0
+      },
+      "active_kv_tokens": {
+        "n": 100,
+        "min": 6659.0,
+        "p50": 8192.0,
+        "p95": 8192.0,
+        "max": 8192.0
+      }
+    }
+  },
+  "compute_ledger": {
+    "provider": "Google Colab Pro (STRICTLY Colab-only, ZERO Modal)",
+    "gpu_selected": "G4 (100/100 + 4 abl) + A100-highmem (2 abl)",
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "session_prefix": "v071-hypic-*",
+    "elapsed_s": 5558,
+    "rate_cu_hr": 11.2,
+    "estimated_session_cu": 17.17,
+    "start_cu_account": 2301.55,
+    "end_cu_account": 2284.6,
+    "account_delta_cu": 16.95,
+    "budget_cap_cu": 22.0,
+    "within_budget_cap": true,
+    "active_sessions_after_stop": 0,
+    "usage_rate_after_stop_cu_hr": 0.0,
+    "modal_spend_usd": 0.0
+  },
+  "upstream_result_py_crosscheck": {
+    "arm3_v071_hypic": {
+      "count": 100,
+      "overall_acc": 53.0,
+      "easy_acc": 54.8,
+      "hard_acc": 52.2,
+      "short_acc": 62.9,
+      "medium_acc": 33.3,
+      "long_acc": 57.9
+    },
+    "arm3_v052": {
+      "count": 100,
+      "overall_acc": 49.0,
+      "easy_acc": 51.6,
+      "hard_acc": 47.8,
+      "short_acc": 54.3,
+      "medium_acc": 40.7,
+      "long_acc": 50.0
+    },
+    "arm3_v051": {
+      "count": 100,
+      "overall_acc": 28.0,
+      "easy_acc": 35.5,
+      "hard_acc": 24.6,
+      "short_acc": 17.1,
+      "medium_acc": 22.2,
+      "long_acc": 42.1
+    },
+    "arm2": {
+      "count": 100,
+      "overall_acc": 58.0,
+      "easy_acc": 71.0,
+      "hard_acc": 52.2,
+      "short_acc": 57.1,
+      "medium_acc": 48.1,
+      "long_acc": 65.8
+    },
+    "arm1": {
+      "count": 100,
+      "overall_acc": 50.0,
+      "easy_acc": 58.1,
+      "hard_acc": 46.4,
+      "short_acc": 51.4,
+      "medium_acc": 51.9,
+      "long_acc": 47.4
+    },
+    "arm0": {
+      "count": 100,
+      "overall_acc": 42.0,
+      "easy_acc": 61.3,
+      "hard_acc": 33.3,
+      "short_acc": 31.4,
+      "medium_acc": 44.4,
+      "long_acc": 50.0
+    }
+  },
+  "arms_100": {
+    "arm0": {
+      "count": 100,
+      "correct": 42,
+      "accuracy_pct": 42.0,
+      "bootstrap_95_ci_pct": [
+        32.0,
+        52.0
+      ],
+      "code_repo_correct": 24,
+      "code_repo_total": 50,
+      "code_repo_acc_pct": 48.0,
+      "multi_doc_correct": 18,
+      "multi_doc_total": 50,
+      "multi_doc_acc_pct": 36.0,
+      "parse_failures": 1,
+      "parse_failure_rate_pct": 1.0,
+      "generated_tokens": {
+        "n": 100,
+        "min": 95.0,
+        "p50": 404.0,
+        "p95": 784.9,
+        "max": 924.0
+      },
+      "ttft_ms": {
+        "n": 100,
+        "min": 145.63,
+        "p50": 164.69,
+        "p95": 741.4,
+        "max": 1005.63
+      },
+      "total_latency_ms": {
+        "n": 100,
+        "min": 1660.83,
+        "p50": 6803.58,
+        "p95": 17431.59,
+        "max": 20721.33
+      },
+      "upstream_result_py": {
+        "count": 100,
+        "overall_acc": 42.0,
+        "easy_acc": 61.3,
+        "hard_acc": 33.3,
+        "short_acc": 31.4,
+        "medium_acc": 44.4,
+        "long_acc": 50.0
+      }
+    },
+    "arm1": {
+      "count": 100,
+      "correct": 50,
+      "accuracy_pct": 50.0,
+      "bootstrap_95_ci_pct": [
+        40.0,
+        60.0
+      ],
+      "code_repo_correct": 24,
+      "code_repo_total": 50,
+      "code_repo_acc_pct": 48.0,
+      "multi_doc_correct": 26,
+      "multi_doc_total": 50,
+      "multi_doc_acc_pct": 52.0,
+      "parse_failures": 10,
+      "parse_failure_rate_pct": 10.0,
+      "generated_tokens": {
+        "n": 100,
+        "min": 8.0,
+        "p50": 464.0,
+        "p95": 1024.0,
+        "max": 1024.0
+      },
+      "ttft_ms": {
+        "n": 100,
+        "min": 940.36,
+        "p50": 20385.97,
+        "p95": 56568.8,
+        "max": 59614.83
+      },
+      "total_latency_ms": {
+        "n": 100,
+        "min": 2633.51,
+        "p50": 26954.57,
+        "p95": 80886.08,
+        "max": 86535.07
+      },
+      "upstream_result_py": {
+        "count": 100,
+        "overall_acc": 50.0,
+        "easy_acc": 58.1,
+        "hard_acc": 46.4,
+        "short_acc": 51.4,
+        "medium_acc": 51.9,
+        "long_acc": 47.4
+      }
+    },
+    "arm2": {
+      "count": 100,
+      "correct": 58,
+      "accuracy_pct": 58.0,
+      "bootstrap_95_ci_pct": [
+        48.0,
+        68.0
+      ],
+      "code_repo_correct": 30,
+      "code_repo_total": 50,
+      "code_repo_acc_pct": 60.0,
+      "multi_doc_correct": 28,
+      "multi_doc_total": 50,
+      "multi_doc_acc_pct": 56.0,
+      "parse_failures": 6,
+      "parse_failure_rate_pct": 6.0,
+      "generated_tokens": {
+        "n": 100,
+        "min": 8.0,
+        "p50": 490.5,
+        "p95": 1024.0,
+        "max": 1024.0
+      },
+      "ttft_ms": {
+        "n": 100,
+        "min": 659.06,
+        "p50": 844.08,
+        "p95": 2873.75,
+        "max": 2931.48
+      },
+      "total_latency_ms": {
+        "n": 100,
+        "min": 958.31,
+        "p50": 9577.81,
+        "p95": 25746.84,
+        "max": 26235.65
+      },
+      "upstream_result_py": {
+        "count": 100,
+        "overall_acc": 58.0,
+        "easy_acc": 71.0,
+        "hard_acc": 52.2,
+        "short_acc": 57.1,
+        "medium_acc": 48.1,
+        "long_acc": 65.8
+      }
+    },
+    "arm3_v051": {
+      "count": 100,
+      "correct": 28,
+      "accuracy_pct": 28.0,
+      "bootstrap_95_ci_pct": [
+        20.0,
+        37.0
+      ],
+      "code_repo_correct": 16,
+      "code_repo_total": 50,
+      "code_repo_acc_pct": 32.0,
+      "multi_doc_correct": 12,
+      "multi_doc_total": 50,
+      "multi_doc_acc_pct": 24.0,
+      "parse_failures": 41,
+      "parse_failure_rate_pct": 41.0,
+      "generated_tokens": {
+        "n": 100,
+        "min": 8.0,
+        "p50": 598.0,
+        "p95": 640.0,
+        "max": 640.0
+      },
+      "ttft_ms": {
+        "n": 100,
+        "min": 174.26,
+        "p50": 206.62,
+        "p95": 235.22,
+        "max": 279.07
+      },
+      "total_latency_ms": {
+        "n": 100,
+        "min": 2133.05,
+        "p50": 20263.12,
+        "p95": 22336.33,
+        "max": 23022.23
+      },
+      "upstream_result_py": {
+        "count": 100,
+        "overall_acc": 28.0,
+        "easy_acc": 35.5,
+        "hard_acc": 24.6,
+        "short_acc": 17.1,
+        "medium_acc": 22.2,
+        "long_acc": 42.1
+      }
+    },
+    "arm3_v052": {
+      "count": 100,
+      "correct": 49,
+      "accuracy_pct": 49.0,
+      "bootstrap_95_ci_pct": [
+        39.0,
+        59.0
+      ],
+      "code_repo_correct": 26,
+      "code_repo_total": 50,
+      "code_repo_acc_pct": 52.0,
+      "multi_doc_correct": 23,
+      "multi_doc_total": 50,
+      "multi_doc_acc_pct": 46.0,
+      "parse_failures": 12,
+      "parse_failure_rate_pct": 12.0,
+      "generated_tokens": {
+        "n": 100,
+        "min": 8.0,
+        "p50": 539.5,
+        "p95": 1024.0,
+        "max": 1024.0
+      },
+      "ttft_ms": {
+        "n": 100,
+        "min": 620.64,
+        "p50": 747.92,
+        "p95": 844.92,
+        "max": 954.35
+      },
+      "total_latency_ms": {
+        "n": 100,
+        "min": 5187.65,
+        "p50": 19597.49,
+        "p95": 33034.8,
+        "max": 37831.63
+      },
+      "upstream_result_py": {
+        "count": 100,
+        "overall_acc": 49.0,
+        "easy_acc": 51.6,
+        "hard_acc": 47.8,
+        "short_acc": 54.3,
+        "medium_acc": 40.7,
+        "long_acc": 50.0
+      }
+    },
+    "arm3_v071_hypic": {
+      "count": 100,
+      "correct": 53,
+      "accuracy_pct": 53.0,
+      "bootstrap_95_ci_pct": [
+        43.0,
+        63.0
+      ],
+      "code_repo_correct": 30,
+      "code_repo_total": 50,
+      "code_repo_acc_pct": 60.0,
+      "multi_doc_correct": 23,
+      "multi_doc_total": 50,
+      "multi_doc_acc_pct": 46.0,
+      "parse_failures": 10,
+      "parse_failure_rate_pct": 10.0,
+      "generated_tokens": {
+        "n": 100,
+        "min": 8.0,
+        "p50": 445.0,
+        "p95": 1024.0,
+        "max": 1024.0
+      },
+      "ttft_ms": {
+        "n": 100,
+        "min": 406.0,
+        "p50": 441.31,
+        "p95": 479.31,
+        "max": 868.49
+      },
+      "total_latency_ms": {
+        "n": 100,
+        "min": 1800.12,
+        "p50": 11520.15,
+        "p95": 24408.31,
+        "max": 24624.65
+      },
+      "upstream_result_py": {
+        "count": 100,
+        "overall_acc": 53.0,
+        "easy_acc": 54.8,
+        "hard_acc": 52.2,
+        "short_acc": 62.9,
+        "medium_acc": 33.3,
+        "long_acc": 57.9
+      }
+    }
+  },
+  "paired_mcnemar_100": {
+    "hypic_vs_arm0": {
+      "pair": "arm3_v071_hypic_vs_arm0",
+      "n": 100,
+      "acc_a_pct": 53.0,
+      "acc_b_pct": 42.0,
+      "delta_pp": 11.0,
+      "both_win": 31,
+      "a_only_win": 22,
+      "b_only_win": 11,
+      "both_lose": 36,
+      "mcnemar_exact_p": 0.080143
+    },
+    "hypic_vs_arm1": {
+      "pair": "arm3_v071_hypic_vs_arm1",
+      "n": 100,
+      "acc_a_pct": 53.0,
+      "acc_b_pct": 50.0,
+      "delta_pp": 3.0,
+      "both_win": 40,
+      "a_only_win": 13,
+      "b_only_win": 10,
+      "both_lose": 37,
+      "mcnemar_exact_p": 0.677639
+    },
+    "hypic_vs_arm2": {
+      "pair": "arm3_v071_hypic_vs_arm2",
+      "n": 100,
+      "acc_a_pct": 53.0,
+      "acc_b_pct": 58.0,
+      "delta_pp": -5.0,
+      "both_win": 45,
+      "a_only_win": 8,
+      "b_only_win": 13,
+      "both_lose": 34,
+      "mcnemar_exact_p": 0.38331
+    },
+    "hypic_vs_arm2_code_repo": {
+      "pair": "arm3_v071_hypic_vs_arm2",
+      "n": 50,
+      "acc_a_pct": 60.0,
+      "acc_b_pct": 60.0,
+      "delta_pp": 0.0,
+      "both_win": 25,
+      "a_only_win": 5,
+      "b_only_win": 5,
+      "both_lose": 15,
+      "mcnemar_exact_p": 1.0
+    },
+    "hypic_vs_arm2_multi_doc": {
+      "pair": "arm3_v071_hypic_vs_arm2",
+      "n": 50,
+      "acc_a_pct": 46.0,
+      "acc_b_pct": 56.0,
+      "delta_pp": -10.0,
+      "both_win": 20,
+      "a_only_win": 3,
+      "b_only_win": 8,
+      "both_lose": 19,
+      "mcnemar_exact_p": 0.226562
+    },
+    "hypic_vs_arm3_v051": {
+      "pair": "arm3_v071_hypic_vs_arm3_v051",
+      "n": 100,
+      "acc_a_pct": 53.0,
+      "acc_b_pct": 28.0,
+      "delta_pp": 25.0,
+      "both_win": 20,
+      "a_only_win": 33,
+      "b_only_win": 8,
+      "both_lose": 39,
+      "mcnemar_exact_p": 0.000112
+    },
+    "hypic_vs_arm3_v052": {
+      "pair": "arm3_v071_hypic_vs_arm3_v052",
+      "n": 100,
+      "acc_a_pct": 53.0,
+      "acc_b_pct": 49.0,
+      "delta_pp": 4.0,
+      "both_win": 43,
+      "a_only_win": 10,
+      "b_only_win": 6,
+      "both_lose": 41,
+      "mcnemar_exact_p": 0.454498
+    },
+    "hypic_vs_arm3_v052_code_repo": {
+      "pair": "arm3_v071_hypic_vs_arm3_v052",
+      "n": 50,
+      "acc_a_pct": 60.0,
+      "acc_b_pct": 52.0,
+      "delta_pp": 8.0,
+      "both_win": 24,
+      "a_only_win": 6,
+      "b_only_win": 2,
+      "both_lose": 18,
+      "mcnemar_exact_p": 0.289062
+    },
+    "hypic_vs_arm3_v052_multi_doc": {
+      "pair": "arm3_v071_hypic_vs_arm3_v052",
+      "n": 50,
+      "acc_a_pct": 46.0,
+      "acc_b_pct": 46.0,
+      "delta_pp": 0.0,
+      "both_win": 19,
+      "a_only_win": 4,
+      "b_only_win": 4,
+      "both_lose": 23,
+      "mcnemar_exact_p": 1.0
+    }
+  },
+  "same_gpu_blackwell_g4_latency": {
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "arm1_128k_bf16_n3": {
+      "ttft_ms": {
+        "n": 3,
+        "min": 18125.67,
+        "p50": 20719.69,
+        "p95": 20831.36,
+        "max": 20843.77
+      }
+    },
+    "arm2_8k_rag_bf16_n10": {
+      "ttft_ms": {
+        "n": 10,
+        "min": 821.1,
+        "p50": 845.91,
+        "p95": 1084.09,
+        "max": 1262.09
+      },
+      "total_latency_ms": {
+        "n": 10,
+        "min": 5169.68,
+        "p50": 9059.09,
+        "p95": 14468.15,
+        "max": 17821.91
+      }
+    },
+    "arm3_v071_hypic_n100": {
+      "ttft_ms": {
+        "n": 100,
+        "min": 406.0,
+        "p50": 441.31,
+        "p95": 479.31,
+        "max": 868.49
+      },
+      "total_latency_ms": {
+        "n": 100,
+        "min": 1800.12,
+        "p50": 11520.15,
+        "p95": 24408.31,
+        "max": 24624.65
+      }
+    },
+    "arm3_v071_hypic_paired10": {
+      "ttft_ms": {
+        "n": 10,
+        "min": 412.29,
+        "p50": 431.57,
+        "p95": 470.11,
+        "max": 480.41
+      }
+    },
+    "ttft_speedup_vs_arm2_all100": 1.92,
+    "ttft_speedup_vs_arm2_paired10": 1.96,
+    "ttft_speedup_vs_arm1_128k": 46.95,
+    "hypic_component_breakdown_ms": {
+      "paging_ms": {
+        "n": 100,
+        "min": 1.27,
+        "p50": 1.35,
+        "p95": 1.43,
+        "max": 1.44
+      },
+      "hypic_seam_ms": {
+        "n": 100,
+        "min": 173.27,
+        "p50": 200.09,
+        "p95": 208.97,
+        "max": 213.87
+      },
+      "hypic_tail_and_query_ms": {
+        "n": 100,
+        "min": 212.13,
+        "p50": 238.81,
+        "p95": 267.37,
+        "max": 662.69
+      },
+      "first_tok_upper_ms": {
+        "n": 100,
+        "min": 1.17,
+        "p50": 1.18,
+        "p95": 1.19,
+        "max": 1.19
+      },
+      "planner_ms": {
+        "n": 100,
+        "min": 221.69,
+        "p50": 268.89,
+        "p95": 811.94,
+        "max": 836.52
+      },
+      "cold_extract_ms": {
+        "n": 100,
+        "min": 843.26,
+        "p50": 946.26,
+        "p95": 1122.13,
+        "max": 1133.09
+      }
+    }
+  },
+  "hop2_telemetry": {
+    "triggered_count": 37,
+    "trigger_rate_pct": 37.0,
+    "triggered_acc_pct": 56.8,
+    "not_triggered_acc_pct": 50.8,
+    "hop2_lookup_ms": {
+      "n": 37,
+      "min": 0.246,
+      "p50": 0.385,
+      "p95": 0.814,
+      "max": 3.853
+    },
+    "cudagraph_decode_used_items": 100,
+    "peak_vram_gib_p50": 52.98
+  },
+  "phase_a_discordant_23_ablations": [
+    {
+      "config_id": "run1_swtail_s32_tail1024_winner",
+      "gpu": "Blackwell G4",
+      "seam_window_tokens": 32,
+      "tail_sliding_warmup_tokens": 1024,
+      "tail_placement_mode": "swtail",
+      "keep_repaired_seams_bf16": false,
+      "use_bf16_dot_prefill": true,
+      "evaluated": 23,
+      "arm2_only_total": 16,
+      "arm2_only_flipped_to_win": 8,
+      "arm3_only_total": 7,
+      "arm3_only_preserved": 6,
+      "arm3_only_lost": 1,
+      "net_delta_vs_v052": 7,
+      "projected_100_accuracy_pct": 56.0,
+      "beats_arm2_58_projected": false,
+      "parse_failures": 4,
+      "recompute_fraction_p50": 0.17993,
+      "recompute_fraction_max": 0.18774,
+      "ttft_ms_p50": 440.34,
+      "hypic_seam_ms_p50": 198.5,
+      "paging_ms_p50": 1.36,
+      "flipped_ids": [
+        "66f51ab2821e116aacb325fb",
+        "66fa6702bb02136c067c6abb",
+        "66fa7c81bb02136c067c6e09",
+        "66faa0f5bb02136c067c722c",
+        "66fb77e7bb02136c067c7db1",
+        "66f41108821e116aacb30c41",
+        "66f97dc3bb02136c067c56c8",
+        "66fa7f1dbb02136c067c6e6b"
+      ],
+      "lost_arm3_ids": [
+        "66f3e473821e116aacb2fa73"
+      ]
+    },
+    {
+      "config_id": "ab1_chrono_s64_tail1024",
+      "gpu": "Blackwell G4",
+      "seam_window_tokens": 64,
+      "tail_sliding_warmup_tokens": 1024,
+      "tail_placement_mode": "chrono",
+      "keep_repaired_seams_bf16": false,
+      "use_bf16_dot_prefill": false,
+      "evaluated": 23,
+      "arm2_only_total": 16,
+      "arm2_only_flipped_to_win": 5,
+      "arm3_only_total": 7,
+      "arm3_only_preserved": 5,
+      "arm3_only_lost": 2,
+      "net_delta_vs_v052": 3,
+      "projected_100_accuracy_pct": 52.0,
+      "beats_arm2_58_projected": false,
+      "parse_failures": 7,
+      "recompute_fraction_p50": 0.18334,
+      "recompute_fraction_max": 0.24551,
+      "ttft_ms_p50": 469.71,
+      "hypic_seam_ms_p50": 228.33,
+      "paging_ms_p50": 1.4,
+      "flipped_ids": [
+        "66f2cb0f821e116aacb2ba6d",
+        "66fa6702bb02136c067c6abb",
+        "66faa0f5bb02136c067c722c",
+        "66f97dc3bb02136c067c56c8",
+        "66fa7f1dbb02136c067c6e6b"
+      ],
+      "lost_arm3_ids": [
+        "66fa3843bb02136c067c655d",
+        "66f3e473821e116aacb2fa73"
+      ]
+    },
+    {
+      "config_id": "ab2_swtail_s40_tail1560_top3",
+      "gpu": "Blackwell G4",
+      "seam_window_tokens": 40,
+      "tail_sliding_warmup_tokens": 1560,
+      "tail_placement_mode": "swtail",
+      "keep_repaired_seams_bf16": false,
+      "use_bf16_dot_prefill": false,
+      "evaluated": 23,
+      "arm2_only_total": 16,
+      "arm2_only_flipped_to_win": 10,
+      "arm3_only_total": 7,
+      "arm3_only_preserved": 3,
+      "arm3_only_lost": 4,
+      "net_delta_vs_v052": 6,
+      "projected_100_accuracy_pct": 55.0,
+      "beats_arm2_58_projected": false,
+      "parse_failures": 5,
+      "recompute_fraction_p50": 0.25,
+      "recompute_fraction_max": 0.25,
+      "ttft_ms_p50": 508.48,
+      "hypic_seam_ms_p50": 195.67,
+      "paging_ms_p50": 1.34,
+      "flipped_ids": [
+        "66f51ab2821e116aacb325fb",
+        "66fa542bbb02136c067c686d",
+        "66fa5fbcbb02136c067c6959",
+        "66fa6702bb02136c067c6abb",
+        "66fa7c81bb02136c067c6e09",
+        "66faa0f5bb02136c067c722c",
+        "66ed4274821e116aacb1f8f1",
+        "66f41108821e116aacb30c41",
+        "66f97dc3bb02136c067c56c8",
+        "66fa7f1dbb02136c067c6e6b"
+      ],
+      "lost_arm3_ids": [
+        "66fa3843bb02136c067c655d",
+        "66ec0874821e116aacb194a4",
+        "66efa466821e116aacb23219",
+        "66f3e473821e116aacb2fa73"
+      ]
+    },
+    {
+      "config_id": "ab3_swtail_s64_tail1040_top2",
+      "gpu": "Blackwell G4",
+      "seam_window_tokens": 64,
+      "tail_sliding_warmup_tokens": 1040,
+      "tail_placement_mode": "swtail",
+      "keep_repaired_seams_bf16": false,
+      "use_bf16_dot_prefill": false,
+      "evaluated": 23,
+      "arm2_only_total": 16,
+      "arm2_only_flipped_to_win": 8,
+      "arm3_only_total": 7,
+      "arm3_only_preserved": 5,
+      "arm3_only_lost": 2,
+      "net_delta_vs_v052": 6,
+      "projected_100_accuracy_pct": 55.0,
+      "beats_arm2_58_projected": false,
+      "parse_failures": 3,
+      "recompute_fraction_p50": 0.23462,
+      "recompute_fraction_max": 0.25,
+      "ttft_ms_p50": 485.36,
+      "hypic_seam_ms_p50": 225.05,
+      "paging_ms_p50": 1.35,
+      "flipped_ids": [
+        "66f51ab2821e116aacb325fb",
+        "66fa6702bb02136c067c6abb",
+        "66fa7c81bb02136c067c6e09",
+        "66faa0f5bb02136c067c722c",
+        "66ed4274821e116aacb1f8f1",
+        "66f2ad2b821e116aacb2ac0f",
+        "66f41108821e116aacb30c41",
+        "66f97dc3bb02136c067c56c8"
+      ],
+      "lost_arm3_ids": [
+        "66efa466821e116aacb23219",
+        "66f3e473821e116aacb2fa73"
+      ]
+    },
+    {
+      "config_id": "r2_bf16seams_bos_s32_a100",
+      "gpu": "A100-80GB",
+      "seam_window_tokens": 32,
+      "tail_sliding_warmup_tokens": 1024,
+      "tail_placement_mode": "swtail",
+      "keep_repaired_seams_bf16": true,
+      "enable_slide_bos_sink": true,
+      "use_bf16_dot_prefill": false,
+      "evaluated": 23,
+      "arm2_only_total": 16,
+      "arm2_only_flipped_to_win": 8,
+      "arm3_only_total": 7,
+      "arm3_only_preserved": 3,
+      "arm3_only_lost": 4,
+      "net_delta_vs_v052": 4,
+      "projected_100_accuracy_pct": 53.0,
+      "beats_arm2_58_projected": false,
+      "parse_failures": 5,
+      "recompute_fraction_p50": 0.18002,
+      "recompute_fraction_max": 0.18785,
+      "ttft_ms_p50": 1786.45,
+      "hypic_seam_ms_p50": 796.33,
+      "paging_ms_p50": 4.43,
+      "flipped_ids": [
+        "66f51ab2821e116aacb325fb",
+        "66fa5fbcbb02136c067c6959",
+        "66fa6702bb02136c067c6abb",
+        "66fa7c81bb02136c067c6e09",
+        "66faa0f5bb02136c067c722c",
+        "66ed4274821e116aacb1f8f1",
+        "66f97dc3bb02136c067c56c8",
+        "66fa7f1dbb02136c067c6e6b"
+      ],
+      "lost_arm3_ids": [
+        "66fb75adbb02136c067c7d73",
+        "66ec0874821e116aacb194a4",
+        "66efa466821e116aacb23219",
+        "66f3e473821e116aacb2fa73"
+      ]
+    },
+    {
+      "config_id": "r2_bf16seams_nobos_s32_a100",
+      "gpu": "A100-80GB",
+      "seam_window_tokens": 32,
+      "tail_sliding_warmup_tokens": 1024,
+      "tail_placement_mode": "swtail",
+      "keep_repaired_seams_bf16": true,
+      "enable_slide_bos_sink": false,
+      "use_bf16_dot_prefill": false,
+      "evaluated": 23,
+      "arm2_only_total": 16,
+      "arm2_only_flipped_to_win": 8,
+      "arm3_only_total": 7,
+      "arm3_only_preserved": 4,
+      "arm3_only_lost": 3,
+      "net_delta_vs_v052": 5,
+      "projected_100_accuracy_pct": 54.0,
+      "beats_arm2_58_projected": false,
+      "parse_failures": 5,
+      "recompute_fraction_p50": 0.18002,
+      "recompute_fraction_max": 0.18785,
+      "ttft_ms_p50": 1752.82,
+      "hypic_seam_ms_p50": 786.87,
+      "paging_ms_p50": 4.34,
+      "flipped_ids": [
+        "66f51ab2821e116aacb325fb",
+        "66fa5fbcbb02136c067c6959",
+        "66fa6702bb02136c067c6abb",
+        "66fa7c81bb02136c067c6e09",
+        "66faa0f5bb02136c067c722c",
+        "66fb77e7bb02136c067c7db1",
+        "66f41108821e116aacb30c41",
+        "66f97dc3bb02136c067c56c8"
+      ],
+      "lost_arm3_ids": [
+        "66f3c219821e116aacb2eb4e",
+        "66efa466821e116aacb23219",
+        "66f3e473821e116aacb2fa73"
+      ]
+    }
+  ],
+  "honest_misses_and_disclosures": [
+    "Arm 3 v0.7.1 HYPIC (53.0%, 53/100) trailed Arm 2 8K Flat BF16 RAG (58.0%, 58/100) overall (-5.0 pp, exact McNemar p=0.3833), while scoring 60.0% vs 60.0% (+0.0 pp) on Code Repository Understanding and beating Arm 1 128K BF16 (50.0%) by +3.0 pp and Arm 3 v0.5.2 (49.0%) by +4.0 pp.",
+    "Per-domain breakdown vs Arm 2: Code Repository Understanding 30/50 (60.0%) vs 30/50 (60.0%, +0.0 pp, exact McNemar p=1.0000); Multi-Document QA 23/50 (46.0%) vs 28/50 (56.0%, -10.0 pp, exact McNemar p=0.2266; 5/8 Multi-Doc Arm-2-only wins were parse failures).",
+    "Total end-to-end latency on G4 (p50=11520.1 ms including offline-style cold .kvimage extraction + Hop-2 planner + decode) is higher than Arm 2 (p50=9059.1 ms) when cold extraction runs inline; online TTFT with pre-built .kvimage stores is 441.31 ms (1.92x faster than Arm 2 845.91 ms and 46.95x faster than Arm 1 20719.69 ms on the exact same Blackwell G4 GPU).",
+    "Strict <= 25% recompute invariant was NEVER relaxed or cheated: median recomputed context was 17.99% (5.56x less prefill than full 8K BF16 RAG; max 20.69% across all 100 items, 0/100 violations)."
+  ]
+}

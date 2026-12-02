@@ -1,0 +1,698 @@
+{
+  "schema": "kvhawk.v084.cow_fork_rlvr/v1",
+  "mode": "live_gpu",
+  "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "gpu_name": "NVIDIA L4",
+  "gpu_vram_gib": 22.03,
+  "model_weights_gib": 14.186,
+  "wall_time_s": 310.05,
+  "num_segments": 8,
+  "total_repo_tokens": 16384,
+  "header_tokens": 43,
+  "segment_tokens": [
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048,
+    2048
+  ],
+  "file_keys": [
+    "src/kvhawk/block_speculation.py",
+    "src/kvhawk/cartridge_sidecar.py",
+    "src/kvhawk/gemma4_26b_engine.py",
+    "src/kvhawk/keqv_single_row.py",
+    "src/kvhawk/kv_context_api.py",
+    "src/kvhawk/latent_hop_projector.py",
+    "src/kvhawk/mcp_server.py",
+    "src/kvhawk/symbol_graph.py"
+  ],
+  "base_accounting": {
+    "schema": "kvhawk.cow_fork_kv/v1",
+    "num_total_branches": 1,
+    "num_forked_branches": 0,
+    "num_segments_per_branch": 8,
+    "num_base_pages": 8,
+    "num_delta_pages": 0,
+    "total_physical_pages": 8,
+    "shared_base_bytes": 183500800,
+    "branch_private_delta_bytes": 0,
+    "total_cow_bytes": 183500800,
+    "shared_base_mib": 175.0,
+    "branch_private_delta_mib": 0.0,
+    "total_cow_mib": 175.0,
+    "total_cow_gib": 0.1709,
+    "base_bf16_bytes": 939524096,
+    "naive_bf16_prefix_broken_delta_bytes": 0,
+    "naive_bf16_prefix_broken_bytes": 939524096,
+    "naive_bf16_prefix_broken_mib": 896.0,
+    "naive_bf16_prefix_broken_gib": 0.875,
+    "naive_bf16_full_dup_bytes": 939524096,
+    "naive_bf16_full_dup_mib": 896.0,
+    "naive_bf16_full_dup_gib": 0.875,
+    "savings_vs_bf16_prefix_broken": 5.12,
+    "savings_vs_bf16_full_dup": 5.12,
+    "l4_22gib_oom_analysis": {
+      "gpu_vram_gib": 22.0,
+      "model_weights_gib": 14.186168670654297,
+      "kvhawk_cow_total_vram_gib": 14.3571,
+      "kvhawk_cow_fits_22gib_l4": true,
+      "bf16_prefix_broken_total_vram_gib": 15.0612,
+      "bf16_prefix_broken_oom_22gib_l4": false,
+      "bf16_full_dup_total_vram_gib": 15.0612,
+      "bf16_full_dup_oom_22gib_l4": false
+    },
+    "total_freed_pages": 0,
+    "total_freed_bytes": 0
+  },
+  "base_gpu_measured_mib": 175.0,
+  "base_mint_total_ms": 31723.06,
+  "phase_n16": {
+    "num_branches": 16,
+    "fork_latency": {
+      "count": 16,
+      "mean_us": 51.841,
+      "median_us": 44.264,
+      "p95_us": 78.788,
+      "max_us": 139.374
+    },
+    "commit_page_table_latency": {
+      "count": 16,
+      "mean_us": 754.318,
+      "median_us": 752.345,
+      "p95_us": 791.005,
+      "max_us": 799.707
+    },
+    "commit_gpu_remint_latency": {
+      "count": 16,
+      "mean_ms": 3987.271,
+      "median_ms": 3985.618,
+      "p95_ms": 6483.135,
+      "max_ms": 6503.376
+    },
+    "switch_branch_latency": {
+      "count": 16,
+      "mean_us": 61.799,
+      "median_us": 60.365,
+      "p95_us": 70.722,
+      "max_us": 77.152
+    },
+    "gpu_overlay_d2d_latency": {
+      "count": 16,
+      "mean_us": 3480.922,
+      "median_us": 3559.594,
+      "p95_us": 3615.697,
+      "max_us": 3641.929
+    },
+    "rollback_latency": {
+      "count": 16,
+      "mean_us": 174.415,
+      "median_us": 176.302,
+      "p95_us": 192.363,
+      "max_us": 227.993
+    },
+    "memory_accounting": {
+      "schema": "kvhawk.cow_fork_kv/v1",
+      "num_total_branches": 17,
+      "num_forked_branches": 16,
+      "num_segments_per_branch": 8,
+      "num_base_pages": 8,
+      "num_delta_pages": 16,
+      "total_physical_pages": 24,
+      "shared_base_bytes": 183500800,
+      "branch_private_delta_bytes": 367001600,
+      "total_cow_bytes": 550502400,
+      "shared_base_mib": 175.0,
+      "branch_private_delta_mib": 350.0,
+      "total_cow_mib": 525.0,
+      "total_cow_gib": 0.5127,
+      "base_bf16_bytes": 939524096,
+      "naive_bf16_prefix_broken_delta_bytes": 8455716864,
+      "naive_bf16_prefix_broken_bytes": 9395240960,
+      "naive_bf16_prefix_broken_mib": 8960.0,
+      "naive_bf16_prefix_broken_gib": 8.75,
+      "naive_bf16_full_dup_bytes": 15971909632,
+      "naive_bf16_full_dup_mib": 15232.0,
+      "naive_bf16_full_dup_gib": 14.875,
+      "savings_vs_bf16_prefix_broken": 17.0667,
+      "savings_vs_bf16_full_dup": 29.0133,
+      "l4_22gib_oom_analysis": {
+        "gpu_vram_gib": 22.0,
+        "model_weights_gib": 14.186168670654297,
+        "kvhawk_cow_total_vram_gib": 14.6989,
+        "kvhawk_cow_fits_22gib_l4": true,
+        "bf16_prefix_broken_total_vram_gib": 22.9362,
+        "bf16_prefix_broken_oom_22gib_l4": true,
+        "bf16_full_dup_total_vram_gib": 29.0612,
+        "bf16_full_dup_oom_22gib_l4": true
+      },
+      "total_freed_pages": 0,
+      "total_freed_bytes": 0
+    },
+    "measured_gpu_delta_vram_mib": 350.0,
+    "measured_gpu_total_kv_mib": 525.0,
+    "isolation_passed": 16,
+    "isolation_total": 16,
+    "isolation_rows": [
+      {
+        "branch_id": "n16_b00",
+        "seg_idx": 0,
+        "expected_tag": "BR00-4E50",
+        "answer": "\"BR00-4E50\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.69,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b01",
+        "seg_idx": 1,
+        "expected_tag": "BR01-15A8",
+        "answer": "\"BR01-15A8\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.76,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b02",
+        "seg_idx": 2,
+        "expected_tag": "BR02-D941",
+        "answer": "\"BR02-D941\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.73,
+        "n_gen": 10
+      },
+      {
+        "branch_id": "n16_b03",
+        "seg_idx": 3,
+        "expected_tag": "BR03-BCD1",
+        "answer": "\"BR03-BCD1\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.72,
+        "n_gen": 10
+      },
+      {
+        "branch_id": "n16_b04",
+        "seg_idx": 4,
+        "expected_tag": "BR04-B9FE",
+        "answer": "\"BR04-B9FE\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.74,
+        "n_gen": 9
+      },
+      {
+        "branch_id": "n16_b05",
+        "seg_idx": 5,
+        "expected_tag": "BR05-62E4",
+        "answer": "\"BR05-62E4\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.71,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b06",
+        "seg_idx": 6,
+        "expected_tag": "BR06-2657",
+        "answer": "BR06-2657",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.71,
+        "n_gen": 9
+      },
+      {
+        "branch_id": "n16_b07",
+        "seg_idx": 7,
+        "expected_tag": "BR07-76F1",
+        "answer": "\"BR07-76F1\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.71,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b08",
+        "seg_idx": 0,
+        "expected_tag": "BR08-9841",
+        "answer": "\"BR08-9841\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.69,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b09",
+        "seg_idx": 1,
+        "expected_tag": "BR09-A71F",
+        "answer": "\"BR09-A71F\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.67,
+        "n_gen": 10
+      },
+      {
+        "branch_id": "n16_b10",
+        "seg_idx": 2,
+        "expected_tag": "BR10-0D78",
+        "answer": "\"BR10-0D78\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.68,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b11",
+        "seg_idx": 3,
+        "expected_tag": "BR11-9C08",
+        "answer": "\"BR11-9C08\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.67,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b12",
+        "seg_idx": 4,
+        "expected_tag": "BR12-06A9",
+        "answer": "\"BR12-06A9\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.67,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b13",
+        "seg_idx": 5,
+        "expected_tag": "BR13-1938",
+        "answer": "\"BR13-1938\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.67,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n16_b14",
+        "seg_idx": 6,
+        "expected_tag": "BR14-465D",
+        "answer": "BR14-465D",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.66,
+        "n_gen": 9
+      },
+      {
+        "branch_id": "n16_b15",
+        "seg_idx": 7,
+        "expected_tag": "BR15-39C1",
+        "answer": "\"BR15-39C1\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.66,
+        "n_gen": 11
+      }
+    ],
+    "rollback_recall_passed": 16,
+    "rollback_recall_total": 16,
+    "rollback_rows": [
+      {
+        "branch_id": "n16_b00",
+        "seg_idx": 0,
+        "expected_base_tag": "BASE-BLOC-00",
+        "stale_branch_tag": "BR00-4E50",
+        "answer": "\"BASE-BLOC-00\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b01",
+        "seg_idx": 1,
+        "expected_base_tag": "BASE-CART-01",
+        "stale_branch_tag": "BR01-15A8",
+        "answer": "\"BASE-CART-01\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b02",
+        "seg_idx": 2,
+        "expected_base_tag": "BASE-GEMM-02",
+        "stale_branch_tag": "BR02-D941",
+        "answer": "\"BASE-GEMM-02\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b03",
+        "seg_idx": 3,
+        "expected_base_tag": "BASE-KEQV-03",
+        "stale_branch_tag": "BR03-BCD1",
+        "answer": "\"BASE-KEQV-03\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b04",
+        "seg_idx": 4,
+        "expected_base_tag": "BASE-KV_C-04",
+        "stale_branch_tag": "BR04-B9FE",
+        "answer": "\"BASE-KV_C-04\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b05",
+        "seg_idx": 5,
+        "expected_base_tag": "BASE-LATE-05",
+        "stale_branch_tag": "BR05-62E4",
+        "answer": "\"BASE-LATE-05\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b06",
+        "seg_idx": 6,
+        "expected_base_tag": "BASE-MCP_-06",
+        "stale_branch_tag": "BR06-2657",
+        "answer": "\"BASE-MCP_-06\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b07",
+        "seg_idx": 7,
+        "expected_base_tag": "BASE-SYMB-07",
+        "stale_branch_tag": "BR07-76F1",
+        "answer": "\"BASE-SYMB-07\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b08",
+        "seg_idx": 0,
+        "expected_base_tag": "BASE-BLOC-00",
+        "stale_branch_tag": "BR08-9841",
+        "answer": "\"BASE-BLOC-00\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b09",
+        "seg_idx": 1,
+        "expected_base_tag": "BASE-CART-01",
+        "stale_branch_tag": "BR09-A71F",
+        "answer": "\"BASE-CART-01\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b10",
+        "seg_idx": 2,
+        "expected_base_tag": "BASE-GEMM-02",
+        "stale_branch_tag": "BR10-0D78",
+        "answer": "\"BASE-GEMM-02\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b11",
+        "seg_idx": 3,
+        "expected_base_tag": "BASE-KEQV-03",
+        "stale_branch_tag": "BR11-9C08",
+        "answer": "\"BASE-KEQV-03\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b12",
+        "seg_idx": 4,
+        "expected_base_tag": "BASE-KV_C-04",
+        "stale_branch_tag": "BR12-06A9",
+        "answer": "\"BASE-KV_C-04\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b13",
+        "seg_idx": 5,
+        "expected_base_tag": "BASE-LATE-05",
+        "stale_branch_tag": "BR13-1938",
+        "answer": "\"BASE-LATE-05\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b14",
+        "seg_idx": 6,
+        "expected_base_tag": "BASE-MCP_-06",
+        "stale_branch_tag": "BR14-465D",
+        "answer": "\"BASE-MCP_-06\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n16_b15",
+        "seg_idx": 7,
+        "expected_base_tag": "BASE-SYMB-07",
+        "stale_branch_tag": "BR15-39C1",
+        "answer": "\"BASE-SYMB-07\"",
+        "passed": true
+      }
+    ],
+    "blockjack_tamper_rejected": true,
+    "post_rollback_delta_pages": 0,
+    "post_rollback_freed_pages": 16,
+    "post_rollback_vram_delta_mib": 0.0
+  },
+  "phase_n32": {
+    "num_branches": 32,
+    "fork_latency": {
+      "count": 32,
+      "mean_us": 29.718,
+      "median_us": 25.108,
+      "p95_us": 49.641,
+      "max_us": 81.31
+    },
+    "commit_page_table_latency": {
+      "count": 32,
+      "mean_us": 759.41,
+      "median_us": 752.26,
+      "p95_us": 797.332,
+      "max_us": 861.907
+    },
+    "commit_gpu_remint_latency": {
+      "count": 32,
+      "mean_ms": 4032.029,
+      "median_ms": 4029.187,
+      "p95_ms": 6551.815,
+      "max_ms": 6558.56
+    },
+    "switch_branch_latency": {
+      "count": 8,
+      "mean_us": 57.97,
+      "median_us": 58.248,
+      "p95_us": 60.285,
+      "max_us": 60.747
+    },
+    "gpu_overlay_d2d_latency": {
+      "count": 8,
+      "mean_us": 3395.343,
+      "median_us": 3566.836,
+      "p95_us": 3634.196,
+      "max_us": 3656.461
+    },
+    "rollback_latency": {
+      "count": 32,
+      "mean_us": 175.439,
+      "median_us": 170.585,
+      "p95_us": 206.182,
+      "max_us": 259.665
+    },
+    "memory_accounting": {
+      "schema": "kvhawk.cow_fork_kv/v1",
+      "num_total_branches": 33,
+      "num_forked_branches": 32,
+      "num_segments_per_branch": 8,
+      "num_base_pages": 8,
+      "num_delta_pages": 32,
+      "total_physical_pages": 40,
+      "shared_base_bytes": 183500800,
+      "branch_private_delta_bytes": 734003200,
+      "total_cow_bytes": 917504000,
+      "shared_base_mib": 175.0,
+      "branch_private_delta_mib": 700.0,
+      "total_cow_mib": 875.0,
+      "total_cow_gib": 0.8545,
+      "base_bf16_bytes": 939524096,
+      "naive_bf16_prefix_broken_delta_bytes": 16911433728,
+      "naive_bf16_prefix_broken_bytes": 17850957824,
+      "naive_bf16_prefix_broken_mib": 17024.0,
+      "naive_bf16_prefix_broken_gib": 16.625,
+      "naive_bf16_full_dup_bytes": 31004295168,
+      "naive_bf16_full_dup_mib": 29568.0,
+      "naive_bf16_full_dup_gib": 28.875,
+      "savings_vs_bf16_prefix_broken": 19.456,
+      "savings_vs_bf16_full_dup": 33.792,
+      "l4_22gib_oom_analysis": {
+        "gpu_vram_gib": 22.0,
+        "model_weights_gib": 14.186168670654297,
+        "kvhawk_cow_total_vram_gib": 15.0407,
+        "kvhawk_cow_fits_22gib_l4": true,
+        "bf16_prefix_broken_total_vram_gib": 30.8112,
+        "bf16_prefix_broken_oom_22gib_l4": true,
+        "bf16_full_dup_total_vram_gib": 43.0612,
+        "bf16_full_dup_oom_22gib_l4": true
+      },
+      "total_freed_pages": 16,
+      "total_freed_bytes": 367001600
+    },
+    "measured_gpu_delta_vram_mib": 700.0,
+    "measured_gpu_total_kv_mib": 875.0,
+    "isolation_passed": 8,
+    "isolation_total": 8,
+    "isolation_rows": [
+      {
+        "branch_id": "n32_b00",
+        "seg_idx": 0,
+        "expected_tag": "R300-F1D6",
+        "answer": "\"R300-F1D6\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.66,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n32_b05",
+        "seg_idx": 5,
+        "expected_tag": "R305-7F91",
+        "answer": "R305-7F91",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.71,
+        "n_gen": 10
+      },
+      {
+        "branch_id": "n32_b10",
+        "seg_idx": 2,
+        "expected_tag": "R310-9FC3",
+        "answer": "R310-9FC3",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.72,
+        "n_gen": 9
+      },
+      {
+        "branch_id": "n32_b15",
+        "seg_idx": 7,
+        "expected_tag": "R315-884E",
+        "answer": "\"R315-884E\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.69,
+        "n_gen": 12
+      },
+      {
+        "branch_id": "n32_b20",
+        "seg_idx": 4,
+        "expected_tag": "R320-0460",
+        "answer": "\"R320-0460\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.7,
+        "n_gen": 12
+      },
+      {
+        "branch_id": "n32_b25",
+        "seg_idx": 1,
+        "expected_tag": "R325-2EFE",
+        "answer": "\"R325-2EFE\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.69,
+        "n_gen": 11
+      },
+      {
+        "branch_id": "n32_b30",
+        "seg_idx": 6,
+        "expected_tag": "R330-6A27",
+        "answer": "R330-6A27",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.69,
+        "n_gen": 10
+      },
+      {
+        "branch_id": "n32_b31",
+        "seg_idx": 7,
+        "expected_tag": "R331-4BF9",
+        "answer": "\"R331-4BF9\"",
+        "has_own_tag": true,
+        "cross_branch_bleed": false,
+        "passed": true,
+        "decode_tok_s": 14.7,
+        "n_gen": 11
+      }
+    ],
+    "rollback_recall_passed": 3,
+    "rollback_recall_total": 3,
+    "rollback_rows": [
+      {
+        "branch_id": "n32_b00",
+        "seg_idx": 0,
+        "expected_base_tag": "BASE-BLOC-00",
+        "stale_branch_tag": "R300-F1D6",
+        "answer": "\"BASE-BLOC-00\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n32_b15",
+        "seg_idx": 7,
+        "expected_base_tag": "BASE-SYMB-07",
+        "stale_branch_tag": "R315-884E",
+        "answer": "\"BASE-SYMB-07\"",
+        "passed": true
+      },
+      {
+        "branch_id": "n32_b31",
+        "seg_idx": 7,
+        "expected_base_tag": "BASE-SYMB-07",
+        "stale_branch_tag": "R331-4BF9",
+        "answer": "\"BASE-SYMB-07\"",
+        "passed": true
+      }
+    ],
+    "blockjack_tamper_rejected": true,
+    "post_rollback_delta_pages": 0,
+    "post_rollback_freed_pages": 32,
+    "post_rollback_vram_delta_mib": 0.0
+  },
+  "cudagraph_decode": {
+    "captured": true,
+    "capture_error": null,
+    "mean_tok_s": 14.7,
+    "median_tok_s": 14.69,
+    "min_tok_s": 14.66,
+    "max_tok_s": 14.76,
+    "num_queries": 24
+  },
+  "blockjack_tamper_rejected": true,
+  "honest_caveats": [
+    "The 8 shared base segments are minted sequentially (exact causal attention across the full 16K repo), and each branch's 1-file CoW delta is incrementally minted conditioned on the shared 3-bit base prefix [0..seg_start) without re-minting downstream suffix segments (s+1..7).",
+    "Mid-repo branch mutations preserve exact segment token length (same-token-length symbol replacement) so downstream RoPE positions remain aligned without suffix re-minting; variable-length insertions require segment padding or RoPE realignment on page-in.",
+    "The captured DualKV3BitCUDAGraphDecoder executes against one materialized active 16K 3-bit slot (~175 MiB) alongside the CoWKVTree shared base (~175 MiB) and N private 1-file deltas; switching branches overlays only the 1 dirty segment (~21.875 MiB) via GPU D2D copy without re-capturing the CUDAGraph.",
+    "Naive BF16 prefix-caching VRAM (8.75 GiB at N=16, 16.625 GiB at N=32) is computed from exact Qwen2.5-Coder-7B-Instruct BF16 KV geometry (57,344 B/tok) because 14.2 GiB weights + 16.625 GiB KV = 30.825 GiB physically OOMs a 22 GiB L4 GPU."
+  ]
+}

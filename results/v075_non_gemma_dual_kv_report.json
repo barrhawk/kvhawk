@@ -1,0 +1,257 @@
+{
+  "schema": "kvhawk.v075.non_gemma_dual_kv_l4/v1",
+  "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "hardware": {
+    "gpu_name": "NVIDIA A100-SXM4-40GB",
+    "vram_total_gib": 39.49,
+    "model_load_s": 58.02,
+    "model_weights_gib": 14.186,
+    "peak_vram_gib": 19.817
+  },
+  "geometry": {
+    "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "num_layers": 28,
+    "num_kv_heads": 4,
+    "head_dim": 128,
+    "rotary_dim": 128,
+    "rope_theta": 1000000.0,
+    "bytes_per_token_bf16": 57344,
+    "bytes_per_token_3bit": 11200,
+    "compression_ratio": 5.12
+  },
+  "gemma4_keqv_reference": {
+    "model_id": "google/gemma-4-26B-A4B-it",
+    "kv_mode": "K == V single-buffer global layers (5/30 global)",
+    "bytes_per_token_bf16": 20480,
+    "bytes_per_token_3bit": 1940,
+    "compression_ratio": 10.5567
+  },
+  "context": {
+    "header_tokens": 65,
+    "paged_tokens": 15866,
+    "tail_tokens": 342,
+    "total_context_tokens": 16273,
+    "n_segments": 7,
+    "left_ctx_tokens": 256,
+    "segment_max_tokens": 4096
+  },
+  "mint": {
+    "mint_total_s": 3.831,
+    "mint_tokens": 15866,
+    "mint_tok_per_s": 4141.7,
+    "n_segments": 7,
+    "per_segment_ms": [
+      1638.48,
+      483.64,
+      332.78,
+      625.94,
+      160.31,
+      202.18,
+      386.71
+    ],
+    "total_segment_bytes": 177699200,
+    "bytes_per_token_3bit": 11200,
+    "bytes_per_token_bf16": 57344,
+    "compression_ratio": 5.12
+  },
+  "cold_open_sha256_verify_ms": 510.71,
+  "summary": {
+    "graded_paged": "2/4",
+    "graded_bf16": "3/4",
+    "first_token_match": "4/4",
+    "mean_logit_cosine": 0.985251,
+    "mean_kl_bf16_to_paged": 0.061957,
+    "mean_page_in_ms": 896.93,
+    "mean_paged_ttft_ms": 1032.37,
+    "mean_bf16_ttft_ms": 1371.42,
+    "mean_ttft_speedup": 1.33
+  },
+  "questions": [
+    {
+      "id": 0,
+      "kind": "def",
+      "symbol": "KVImageStore",
+      "question": "In which file is `KVImageStore` defined? Name the file.",
+      "paged_answer": "`KVImageStore` is defined in `src/kvhawk/__init__.py`.",
+      "bf16_answer": "`KVImageStore` is defined in `src/kvhawk/images.py`.",
+      "paged_correct": false,
+      "bf16_correct": true,
+      "header_prefill_ms": 32.27,
+      "page_in_ms": 926.53,
+      "page_in_breakdown": {
+        "verify_ms": 515.07,
+        "disk_io_ms": 150.47,
+        "h2d_dequant_rope_ms": 260.99,
+        "total_page_in_ms": 926.53,
+        "paged_tokens": 15866,
+        "header_len": 65,
+        "total_mounted_tokens": 15931
+      },
+      "tail_prefill_ms": 129.89,
+      "paged_ttft_ms": 1088.7,
+      "bf16_ttft_ms": 1369.8,
+      "ttft_speedup": 1.26,
+      "paged_decode_tok_s": 27.5,
+      "bf16_decode_tok_s": 32.3,
+      "first_token_match": true,
+      "paged_first_token_id": 63,
+      "bf16_first_token_id": 63,
+      "top5_overlap": 4,
+      "logit_cosine": 0.989179,
+      "kl_bf16_to_paged": 0.095101
+    },
+    {
+      "id": 1,
+      "kind": "def",
+      "symbol": "BlockJackMACGuard",
+      "question": "In which file is `BlockJackMACGuard` defined? Name the file.",
+      "paged_answer": "`BlockJackMACGuard` is defined in `src/kvhawk/__init__.py`.",
+      "bf16_answer": "`BlockJackMACGuard` is defined in `src/kvhawk/kv_block_guard.py`.",
+      "paged_correct": false,
+      "bf16_correct": true,
+      "header_prefill_ms": 33.01,
+      "page_in_ms": 907.78,
+      "page_in_breakdown": {
+        "verify_ms": 508.04,
+        "disk_io_ms": 166.04,
+        "h2d_dequant_rope_ms": 233.7,
+        "total_page_in_ms": 907.78,
+        "paged_tokens": 15866,
+        "header_len": 65,
+        "total_mounted_tokens": 15931
+      },
+      "tail_prefill_ms": 93.19,
+      "paged_ttft_ms": 1033.98,
+      "bf16_ttft_ms": 1371.07,
+      "ttft_speedup": 1.33,
+      "paged_decode_tok_s": 32.1,
+      "bf16_decode_tok_s": 32.4,
+      "first_token_match": true,
+      "paged_first_token_id": 63,
+      "bf16_first_token_id": 63,
+      "top5_overlap": 4,
+      "logit_cosine": 0.982019,
+      "kl_bf16_to_paged": 0.099374
+    },
+    {
+      "id": 2,
+      "kind": "def",
+      "symbol": "SymbolGraphIndex",
+      "question": "In which file is `SymbolGraphIndex` defined? Name the file.",
+      "paged_answer": "`SymbolGraphIndex` is defined in `src/kvhawk/symbol_graph.py`.",
+      "bf16_answer": "`SymbolGraphIndex` is defined in `src/kvhawk/symbol_graph.py`.",
+      "paged_correct": true,
+      "bf16_correct": true,
+      "header_prefill_ms": 32.9,
+      "page_in_ms": 883.63,
+      "page_in_breakdown": {
+        "verify_ms": 505.97,
+        "disk_io_ms": 143.69,
+        "h2d_dequant_rope_ms": 233.97,
+        "total_page_in_ms": 883.63,
+        "paged_tokens": 15866,
+        "header_len": 65,
+        "total_mounted_tokens": 15931
+      },
+      "tail_prefill_ms": 93.1,
+      "paged_ttft_ms": 1009.63,
+      "bf16_ttft_ms": 1372.08,
+      "ttft_speedup": 1.36,
+      "paged_decode_tok_s": 32.3,
+      "bf16_decode_tok_s": 32.3,
+      "first_token_match": true,
+      "paged_first_token_id": 63,
+      "bf16_first_token_id": 63,
+      "top5_overlap": 4,
+      "logit_cosine": 0.988321,
+      "kl_bf16_to_paged": 0.045035
+    },
+    {
+      "id": 3,
+      "kind": "callers",
+      "symbol": "verify_image",
+      "question": "Name one function in the excerpts that calls `verify_image`, and its file.",
+      "paged_answer": "The function `main` in `src/kvhawk/__init__.py` calls `verify_image`.",
+      "bf16_answer": "The function `test_upgrade_v1_report_json_and_md_integrity` in `tests/test_upgrade_v1_artifacts_cpu.py` calls `verify_image`.",
+      "paged_correct": true,
+      "bf16_correct": false,
+      "header_prefill_ms": 33.01,
+      "page_in_ms": 869.77,
+      "page_in_breakdown": {
+        "verify_ms": 506.75,
+        "disk_io_ms": 127.8,
+        "h2d_dequant_rope_ms": 235.22,
+        "total_page_in_ms": 869.77,
+        "paged_tokens": 15866,
+        "header_len": 65,
+        "total_mounted_tokens": 15931
+      },
+      "tail_prefill_ms": 94.39,
+      "paged_ttft_ms": 997.17,
+      "bf16_ttft_ms": 1372.72,
+      "ttft_speedup": 1.38,
+      "paged_decode_tok_s": 31.8,
+      "bf16_decode_tok_s": 32.7,
+      "first_token_match": true,
+      "paged_first_token_id": 785,
+      "bf16_first_token_id": 785,
+      "top5_overlap": 4,
+      "logit_cosine": 0.981483,
+      "kl_bf16_to_paged": 0.008317
+    }
+  ],
+  "kvlayer_swap": {
+    "target_file": "src/kvhawk/images.py",
+    "target_seg_index": 5,
+    "old_symbol": "KVImageStore",
+    "new_symbol": "DualBufferKVImageStore",
+    "new_generation_id": 2,
+    "segments_reminted": 1,
+    "segments_untouched": 6,
+    "incremental_remint_ms": 206.15,
+    "full_mint_ms": 3831.0,
+    "remint_speedup": 18.58,
+    "checks": [
+      {
+        "check": "new_symbol_file",
+        "prompt": "In which file is `DualBufferKVImageStore` defined? Name the file.",
+        "answer": "`DualBufferKVImageStore` is defined in `src/kvhawk/__init__.py`.",
+        "passed": false,
+        "stale_hit": false
+      },
+      {
+        "check": "new_symbol_exact_name",
+        "prompt": "What is the exact class name of the KV image store class defined in `src/kvhawk/images.py`? Name only the class.",
+        "answer": "KVImageStore",
+        "passed": false,
+        "stale_hit": true
+      }
+    ],
+    "all_passed": false,
+    "stale_hits": 1
+  },
+  "blockjack_tamper": {
+    "tenant_id": "tenant-qwen25-l4",
+    "clean_segments_verified": 7,
+    "attacks_tested": 3,
+    "attacks_caught": 3,
+    "all_attacks_caught": true,
+    "attacks": [
+      {
+        "attack": "pointer_1bit_flip",
+        "caught": true,
+        "fault_class": "mac_mismatch"
+      },
+      {
+        "attack": "stale_generation_replay",
+        "caught": true,
+        "fault_class": "mac_mismatch"
+      },
+      {
+        "attack": "cross_tenant_mac_reuse",
+        "caught": true,
+        "fault_class": "mac_mismatch"
+      }
+    ]
+  }
+}
