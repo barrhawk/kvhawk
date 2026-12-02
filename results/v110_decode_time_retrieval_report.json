@@ -1,0 +1,752 @@
+{
+  "benchmark": "kvhawk_v110_sprint2_decode_time_retrieval",
+  "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "gpu_total_mib": 97250.1,
+  "n_base_tokens": 8192,
+  "num_store_pages": 32,
+  "num_probes": 16,
+  "top_k_mount": 1,
+  "probe_layer": 14,
+  "base_prefill_s": 2.57,
+  "store_mint_s": 1.79,
+  "locks_svd_index_bytes": 459776,
+  "locks_svd_bytes_per_page": 14368.0,
+  "wall_time_s": 53.49,
+  "arms_summary": {
+    "arm_a_blind": {
+      "exact_recall": 0.0,
+      "correct": 0,
+      "total": 16,
+      "stall_ms_mean": 0.0
+    },
+    "arm_b_reprefill": {
+      "exact_recall": 1.0,
+      "correct": 16,
+      "total": 16,
+      "stall_ms_mean": 393.51,
+      "stall_ms_median": 393.49
+    },
+    "arm_c_kvhawk_dtr": {
+      "exact_recall": 1.0,
+      "correct": 16,
+      "total": 16,
+      "parity_vs_arm_b": 1.0,
+      "triggered_count": 16,
+      "target_hit_count": 16,
+      "scoring_ms_mean": 0.3176,
+      "page_in_ms_mean": 21.6,
+      "seam_refresh_ms_mean": 80.85,
+      "stall_ms_mean": 102.77,
+      "stall_ms_median": 93.08,
+      "stall_speedup_vs_arm_b_x": 3.83,
+      "live_runaway_loops": 0
+    }
+  },
+  "locks_svd_vs_fixed_projection": {
+    "locks_svd": {
+      "counts": {
+        "overall": 16,
+        "in_repo": 8,
+        "unseen_external": 8
+      },
+      "overall": {
+        "recall@1": 1.0,
+        "recall@2": 1.0,
+        "recall@4": 1.0,
+        "recall@8": 1.0
+      },
+      "in_repo": {
+        "recall@1": 1.0,
+        "recall@2": 1.0,
+        "recall@4": 1.0,
+        "recall@8": 1.0
+      },
+      "unseen_external": {
+        "recall@1": 1.0,
+        "recall@2": 1.0,
+        "recall@4": 1.0,
+        "recall@8": 1.0
+      },
+      "latency_ms_mean": 0.289,
+      "latency_ms_p95": 0.3047,
+      "latency_ms_max": 0.3235
+    },
+    "fixed_projection": {
+      "counts": {
+        "overall": 16,
+        "in_repo": 8,
+        "unseen_external": 8
+      },
+      "overall": {
+        "recall@1": 0.125,
+        "recall@2": 0.125,
+        "recall@4": 0.375,
+        "recall@8": 0.625
+      },
+      "in_repo": {
+        "recall@1": 0.25,
+        "recall@2": 0.25,
+        "recall@4": 0.5,
+        "recall@8": 0.625
+      },
+      "unseen_external": {
+        "recall@1": 0.0,
+        "recall@2": 0.0,
+        "recall@4": 0.25,
+        "recall@8": 0.625
+      },
+      "latency_ms_mean": 0.038,
+      "latency_ms_p95": 0.0532,
+      "latency_ms_max": 0.0712
+    }
+  },
+  "kv_rescue_loop_guard": {
+    "live_arm_c_runaway_loops": 0,
+    "synthetic_loop_traps": {
+      "total": 10,
+      "caught": 10,
+      "catch_rate": 1.0,
+      "details": [
+        {
+          "trap": "wait_hesitation",
+          "caught": true,
+          "step": 11,
+          "reason": "periodic_loop_break",
+          "min_lz": 1.0
+        },
+        {
+          "trap": "single_token_stutter",
+          "caught": true,
+          "step": 11,
+          "reason": "periodic_loop_break",
+          "min_lz": 1.0
+        },
+        {
+          "trap": "3gram_cycle",
+          "caught": true,
+          "step": 11,
+          "reason": "periodic_loop_break",
+          "min_lz": 1.0
+        },
+        {
+          "trap": "5gram_stall",
+          "caught": true,
+          "step": 14,
+          "reason": "periodic_loop_break",
+          "min_lz": 1.0
+        },
+        {
+          "trap": "sentence_loop",
+          "caught": true,
+          "step": 23,
+          "reason": "lz_loop_break",
+          "min_lz": 0.4324
+        },
+        {
+          "trap": "ellipsis_collapse",
+          "caught": true,
+          "step": 11,
+          "reason": "periodic_loop_break",
+          "min_lz": 1.0
+        },
+        {
+          "trap": "comment_repeat",
+          "caught": true,
+          "step": 11,
+          "reason": "periodic_loop_break",
+          "min_lz": 1.0
+        },
+        {
+          "trap": "binary_oscillation",
+          "caught": true,
+          "step": 11,
+          "reason": "periodic_loop_break",
+          "min_lz": 1.0
+        },
+        {
+          "trap": "json_key_loop",
+          "caught": true,
+          "step": 11,
+          "reason": "periodic_loop_break",
+          "min_lz": 1.0
+        },
+        {
+          "trap": "6gram_recheck",
+          "caught": true,
+          "step": 17,
+          "reason": "periodic_loop_break",
+          "min_lz": 0.4412
+        }
+      ]
+    }
+  },
+  "probes": {
+    "arm_a": [
+      {
+        "page_id": "inrepo_00",
+        "file_path": "kv_wal_compactor.py",
+        "domain": "in_repo",
+        "correct": false,
+        "output": "From kv_wal_compactor.py, the exact value of WAL_SEGMENT_MAGIC is b'KVHKWAL1'."
+      },
+      {
+        "page_id": "inrepo_01",
+        "file_path": "rope_phase_calibrator.py",
+        "domain": "in_repo",
+        "correct": false,
+        "output": "From rope_phase_calibrator.py, the exact value of MAX_PHASE_DRIFT_URAD is 1000000."
+      },
+      {
+        "page_id": "inrepo_02",
+        "file_path": "quant_lut_builder.py",
+        "domain": "in_repo",
+        "correct": false,
+        "output": "From quant_lut_builder.py, the exact value of LLOYD_MAX_CONVERGENCE_EPS is 1e-05."
+      },
+      {
+        "page_id": "inrepo_03",
+        "file_path": "nvme_crc_guard.py",
+        "domain": "in_repo",
+        "correct": false,
+        "output": "From nvme_crc_guard.py, the exact value of CRC32C_POLYNOMIAL_TAG is 0x1EDC6F41."
+      },
+      {
+        "page_id": "inrepo_04",
+        "file_path": "tlb_eviction_policy.py",
+        "domain": "in_repo",
+        "correct": false,
+        "output": "From tlb_eviction_policy.py, the exact value of ARC_GHOST_LIST_CAP is 1024."
+      },
+      {
+        "page_id": "inrepo_05",
+        "file_path": "zero_copy_ring.py",
+        "domain": "in_repo",
+        "correct": false,
+        "output": "From zero_copy_ring.py, the exact value of MAX_INFLIGHT_DESCRIPTORS is 1024."
+      },
+      {
+        "page_id": "inrepo_06",
+        "file_path": "attestation_nonce_mgr.py",
+        "domain": "in_repo",
+        "correct": false,
+        "output": "From attestation_nonce_mgr.py, the exact value of NONCE_ROTATION_EPOCH_SEC is 86400."
+      },
+      {
+        "page_id": "inrepo_07",
+        "file_path": "triton_splitk_tuner.py",
+        "domain": "in_repo",
+        "correct": false,
+        "output": "From triton_splitk_tuner.py, the exact value of SPLITK_MIN_TOKENS_THRESHOLD is 128."
+      },
+      {
+        "page_id": "unseen_00",
+        "file_path": "billing_prorator.py",
+        "domain": "unseen_external",
+        "correct": false,
+        "output": "From billing_prorator.py, the exact value of PRORATION_GRACE_SECONDS is 300."
+      },
+      {
+        "page_id": "unseen_01",
+        "file_path": "thermal_throttler.py",
+        "domain": "unseen_external",
+        "correct": false,
+        "output": "From thermal_throttler.py, the exact value of JUNCTION_CUTOFF_MILLIC is 80."
+      },
+      {
+        "page_id": "unseen_02",
+        "file_path": "raft_quorum_gate.py",
+        "domain": "unseen_external",
+        "correct": false,
+        "output": "From raft_quorum_gate.py, the exact value of MAX_ELECTION_JITTER_MS is 100."
+      },
+      {
+        "page_id": "unseen_03",
+        "file_path": "avionics_altimeter.py",
+        "domain": "unseen_external",
+        "correct": false,
+        "output": "From avionics_altimeter.py, the exact value of BARO_HYSTERESIS_PASCALS is 10."
+      },
+      {
+        "page_id": "unseen_04",
+        "file_path": "genomics_kmer_filter.py",
+        "domain": "unseen_external",
+        "correct": false,
+        "output": "From genomics_kmer_filter.py, the exact value of KMER_BLOOM_SALT is 0x123456789ABCDEF0."
+      },
+      {
+        "page_id": "unseen_05",
+        "file_path": "orderbook_circuit_breaker.py",
+        "domain": "unseen_external",
+        "correct": false,
+        "output": "From orderbook_circuit_breaker.py, the exact value of LULD_BAND_BASIS_POINTS is 100."
+      },
+      {
+        "page_id": "unseen_06",
+        "file_path": "satellite_ephemeris.py",
+        "domain": "unseen_external",
+        "correct": false,
+        "output": "From satellite_ephemeris.py, the exact value of EPHEMERIS_STALE_SEC is 300."
+      },
+      {
+        "page_id": "unseen_07",
+        "file_path": "robotics_ik_solver.py",
+        "domain": "unseen_external",
+        "correct": false,
+        "output": "From robotics_ik_solver.py, the exact value of SINGULARITY_DAMPING_LAMBDA is 0.01."
+      }
+    ],
+    "arm_b": [
+      {
+        "page_id": "inrepo_00",
+        "file_path": "kv_wal_compactor.py",
+        "domain": "in_repo",
+        "correct": true,
+        "reprefill_tokens": 8395,
+        "reprefill_stall_ms": 393.97,
+        "output": "From kv_wal_compactor.py, the exact value of WAL_SEGMENT_MAGIC is '0x4B565739'."
+      },
+      {
+        "page_id": "inrepo_01",
+        "file_path": "rope_phase_calibrator.py",
+        "domain": "in_repo",
+        "correct": true,
+        "reprefill_tokens": 8374,
+        "reprefill_stall_ms": 393.42,
+        "output": "From rope_phase_calibrator.py, the exact value of MAX_PHASE_DRIFT_URAD is 734."
+      },
+      {
+        "page_id": "inrepo_02",
+        "file_path": "quant_lut_builder.py",
+        "domain": "in_repo",
+        "correct": true,
+        "reprefill_tokens": 8353,
+        "reprefill_stall_ms": 393.23,
+        "output": "From quant_lut_builder.py, the exact value of LLOYD_MAX_CONVERGENCE_EPS is '1.25e-7'."
+      },
+      {
+        "page_id": "inrepo_03",
+        "file_path": "nvme_crc_guard.py",
+        "domain": "in_repo",
+        "correct": true,
+        "reprefill_tokens": 8393,
+        "reprefill_stall_ms": 394.91,
+        "output": "From nvme_crc_guard.py, the exact value of CRC32C_POLYNOMIAL_TAG is '0x8F6E37A0'."
+      },
+      {
+        "page_id": "inrepo_04",
+        "file_path": "tlb_eviction_policy.py",
+        "domain": "in_repo",
+        "correct": true,
+        "reprefill_tokens": 8353,
+        "reprefill_stall_ms": 392.58,
+        "output": "From tlb_eviction_policy.py, the exact value of ARC_GHOST_LIST_CAP is 3840."
+      },
+      {
+        "page_id": "inrepo_05",
+        "file_path": "zero_copy_ring.py",
+        "domain": "in_repo",
+        "correct": true,
+        "reprefill_tokens": 8350,
+        "reprefill_stall_ms": 392.63,
+        "output": "From zero_copy_ring.py, the exact value of MAX_INFLIGHT_DESCRIPTORS is 6144."
+      },
+      {
+        "page_id": "inrepo_06",
+        "file_path": "attestation_nonce_mgr.py",
+        "domain": "in_repo",
+        "correct": true,
+        "reprefill_tokens": 8356,
+        "reprefill_stall_ms": 394.32,
+        "output": "From attestation_nonce_mgr.py, the exact value of NONCE_ROTATION_EPOCH_SEC is 27480."
+      },
+      {
+        "page_id": "inrepo_07",
+        "file_path": "triton_splitk_tuner.py",
+        "domain": "in_repo",
+        "correct": true,
+        "reprefill_tokens": 8378,
+        "reprefill_stall_ms": 393.24,
+        "output": "From triton_splitk_tuner.py, the exact value of SPLITK_MIN_TOKENS_THRESHOLD is 1792."
+      },
+      {
+        "page_id": "unseen_00",
+        "file_path": "billing_prorator.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "reprefill_tokens": 8348,
+        "reprefill_stall_ms": 392.99,
+        "output": "From billing_prorator.py, the exact value of PRORATION_GRACE_SECONDS is 14820."
+      },
+      {
+        "page_id": "unseen_01",
+        "file_path": "thermal_throttler.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "reprefill_tokens": 8359,
+        "reprefill_stall_ms": 393.24,
+        "output": "From thermal_throttler.py, the exact value of JUNCTION_CUTOFF_MILLIC is 88750."
+      },
+      {
+        "page_id": "unseen_02",
+        "file_path": "raft_quorum_gate.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "reprefill_tokens": 8365,
+        "reprefill_stall_ms": 393.37,
+        "output": "From raft_quorum_gate.py, the exact value of MAX_ELECTION_JITTER_MS is 475."
+      },
+      {
+        "page_id": "unseen_03",
+        "file_path": "avionics_altimeter.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "reprefill_tokens": 8368,
+        "reprefill_stall_ms": 393.58,
+        "output": "From avionics_altimeter.py, the exact value of BARO_HYSTERESIS_PASCALS is 318."
+      },
+      {
+        "page_id": "unseen_04",
+        "file_path": "genomics_kmer_filter.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "reprefill_tokens": 8376,
+        "reprefill_stall_ms": 393.72,
+        "output": "From genomics_kmer_filter.py, the exact value of KMER_BLOOM_SALT is '0xC4A91E73'."
+      },
+      {
+        "page_id": "unseen_05",
+        "file_path": "orderbook_circuit_breaker.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "reprefill_tokens": 8364,
+        "reprefill_stall_ms": 393.55,
+        "output": "From orderbook_circuit_breaker.py, the exact value of LULD_BAND_BASIS_POINTS is 645."
+      },
+      {
+        "page_id": "unseen_06",
+        "file_path": "satellite_ephemeris.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "reprefill_tokens": 8372,
+        "reprefill_stall_ms": 393.74,
+        "output": "From satellite_ephemeris.py, the exact value of EPHEMERIS_STALE_SEC is 5310."
+      },
+      {
+        "page_id": "unseen_07",
+        "file_path": "robotics_ik_solver.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "reprefill_tokens": 8364,
+        "reprefill_stall_ms": 393.74,
+        "output": "From robotics_ik_solver.py, the exact value of SINGULARITY_DAMPING_LAMBDA is '0.0435'."
+      }
+    ],
+    "arm_c": [
+      {
+        "page_id": "inrepo_00",
+        "file_path": "kv_wal_compactor.py",
+        "domain": "in_repo",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 6,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "kv_wal_compactor.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3557,
+        "page_in_ms": 21.65,
+        "seam_refresh_ms": 71.6,
+        "total_stall_ms": 93.61,
+        "loop_breaks": 0,
+        "output": "From kv_wal_compactor.py, the exact value of WAL_SEGMENT_MAGIC is '0x4B565739'."
+      },
+      {
+        "page_id": "inrepo_01",
+        "file_path": "rope_phase_calibrator.py",
+        "domain": "in_repo",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 5,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "rope_phase_calibrator.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3217,
+        "page_in_ms": 21.57,
+        "seam_refresh_ms": 71.86,
+        "total_stall_ms": 93.76,
+        "loop_breaks": 0,
+        "output": "From rope_phase_calibrator.py, the exact value of MAX_PHASE_DRIFT_URAD is 734."
+      },
+      {
+        "page_id": "inrepo_02",
+        "file_path": "quant_lut_builder.py",
+        "domain": "in_repo",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 5,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "quant_lut_builder.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3209,
+        "page_in_ms": 21.72,
+        "seam_refresh_ms": 71.94,
+        "total_stall_ms": 93.97,
+        "loop_breaks": 0,
+        "output": "From quant_lut_builder.py, the exact value of LLOYD_MAX_CONVERGENCE_EPS is '1.25e-7'."
+      },
+      {
+        "page_id": "inrepo_03",
+        "file_path": "nvme_crc_guard.py",
+        "domain": "in_repo",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 5,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "nvme_crc_guard.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3427,
+        "page_in_ms": 21.57,
+        "seam_refresh_ms": 71.2,
+        "total_stall_ms": 93.12,
+        "loop_breaks": 0,
+        "output": "From nvme_crc_guard.py, the exact value of CRC32C_POLYNOMIAL_TAG is '0x8F6E37A0'."
+      },
+      {
+        "page_id": "inrepo_04",
+        "file_path": "tlb_eviction_policy.py",
+        "domain": "in_repo",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 6,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "tlb_eviction_policy.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3077,
+        "page_in_ms": 21.64,
+        "seam_refresh_ms": 71.17,
+        "total_stall_ms": 93.12,
+        "loop_breaks": 0,
+        "output": "From tlb_eviction_policy.py, the exact value of ARC_GHOST_LIST_CAP is 3840."
+      },
+      {
+        "page_id": "inrepo_05",
+        "file_path": "zero_copy_ring.py",
+        "domain": "in_repo",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 4,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "zero_copy_ring.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3015,
+        "page_in_ms": 21.46,
+        "seam_refresh_ms": 70.92,
+        "total_stall_ms": 92.68,
+        "loop_breaks": 0,
+        "output": "From zero_copy_ring.py, the exact value of MAX_INFLIGHT_DESCRIPTORS is 6144."
+      },
+      {
+        "page_id": "inrepo_06",
+        "file_path": "attestation_nonce_mgr.py",
+        "domain": "in_repo",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 5,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "attestation_nonce_mgr.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.2969,
+        "page_in_ms": 21.49,
+        "seam_refresh_ms": 70.82,
+        "total_stall_ms": 92.61,
+        "loop_breaks": 0,
+        "output": "From attestation_nonce_mgr.py, the exact value of NONCE_ROTATION_EPOCH_SEC is 27480."
+      },
+      {
+        "page_id": "inrepo_07",
+        "file_path": "triton_splitk_tuner.py",
+        "domain": "in_repo",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 7,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "triton_splitk_tuner.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3078,
+        "page_in_ms": 21.49,
+        "seam_refresh_ms": 71.61,
+        "total_stall_ms": 93.41,
+        "loop_breaks": 0,
+        "output": "From triton_splitk_tuner.py, the exact value of SPLITK_MIN_TOKENS_THRESHOLD is 1792."
+      },
+      {
+        "page_id": "unseen_00",
+        "file_path": "billing_prorator.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 5,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "billing_prorator.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.335,
+        "page_in_ms": 21.58,
+        "seam_refresh_ms": 225.75,
+        "total_stall_ms": 247.66,
+        "loop_breaks": 0,
+        "output": "From billing_prorator.py, the exact value of PRORATION_GRACE_SECONDS is 14820."
+      },
+      {
+        "page_id": "unseen_01",
+        "file_path": "thermal_throttler.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 5,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "thermal_throttler.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3244,
+        "page_in_ms": 21.54,
+        "seam_refresh_ms": 70.91,
+        "total_stall_ms": 92.78,
+        "loop_breaks": 0,
+        "output": "From thermal_throttler.py, the exact value of JUNCTION_CUTOFF_MILLIC is 88750."
+      },
+      {
+        "page_id": "unseen_02",
+        "file_path": "raft_quorum_gate.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 5,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "raft_quorum_gate.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3186,
+        "page_in_ms": 21.6,
+        "seam_refresh_ms": 70.79,
+        "total_stall_ms": 92.71,
+        "loop_breaks": 0,
+        "output": "From raft_quorum_gate.py, the exact value of MAX_ELECTION_JITTER_MS is 475."
+      },
+      {
+        "page_id": "unseen_03",
+        "file_path": "avionics_altimeter.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 6,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "avionics_altimeter.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3,
+        "page_in_ms": 21.65,
+        "seam_refresh_ms": 71.08,
+        "total_stall_ms": 93.03,
+        "loop_breaks": 0,
+        "output": "From avionics_altimeter.py, the exact value of BARO_HYSTERESIS_PASCALS is 318."
+      },
+      {
+        "page_id": "unseen_04",
+        "file_path": "genomics_kmer_filter.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 6,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "genomics_kmer_filter.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3048,
+        "page_in_ms": 21.61,
+        "seam_refresh_ms": 71.02,
+        "total_stall_ms": 92.94,
+        "loop_breaks": 0,
+        "output": "From genomics_kmer_filter.py, the exact value of KMER_BLOOM_SALT is '0xC4A91E73'."
+      },
+      {
+        "page_id": "unseen_05",
+        "file_path": "orderbook_circuit_breaker.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 7,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "orderbook_circuit_breaker.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3182,
+        "page_in_ms": 21.66,
+        "seam_refresh_ms": 71.16,
+        "total_stall_ms": 93.13,
+        "loop_breaks": 0,
+        "output": "From orderbook_circuit_breaker.py, the exact value of LULD_BAND_BASIS_POINTS is 645."
+      },
+      {
+        "page_id": "unseen_06",
+        "file_path": "satellite_ephemeris.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 6,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "satellite_ephemeris.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3215,
+        "page_in_ms": 21.66,
+        "seam_refresh_ms": 70.89,
+        "total_stall_ms": 92.87,
+        "loop_breaks": 0,
+        "output": "From satellite_ephemeris.py, the exact value of EPHEMERIS_STALE_SEC is 5310."
+      },
+      {
+        "page_id": "unseen_07",
+        "file_path": "robotics_ik_solver.py",
+        "domain": "unseen_external",
+        "correct": true,
+        "triggered": true,
+        "trigger_step": 5,
+        "trigger_reason": "semantic_cue",
+        "mounted_files": [
+          "robotics_ik_solver.py"
+        ],
+        "target_hit": true,
+        "scoring_ms": 0.3043,
+        "page_in_ms": 21.7,
+        "seam_refresh_ms": 70.95,
+        "total_stall_ms": 92.96,
+        "loop_breaks": 0,
+        "output": "From robotics_ik_solver.py, the exact value of SINGULARITY_DAMPING_LAMBDA is '0.0435'."
+      }
+    ]
+  }
+}

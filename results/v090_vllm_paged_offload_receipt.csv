@@ -1,0 +1,3 @@
+arm_id,arm_label,cold_ttft_ms,warm_ttft_p50_ms,warm_ttft_p95_ms,post_mutation_ttft_p50_ms,post_mutation_ttft_p95_ms,post_eviction_ttft_p50_ms,post_eviction_ttft_p95_ms,overall_ttft_p50_ms,decode_tok_s_p50,tpot_p50_ms,active_kv_hbm_mib,offloaded_host_kv_16k_mib,offload_compression_ratio,accuracy_correct,accuracy_total,stale_leaks
+arm_a,Stock vLLM 0.34.0 (Volatile HBM),5020.14,131.06,158.12,3707.5,4544.18,5103.42,5139.81,3707.5,16.69,59.937,896.0,0.0,1.0,12,12,0
+arm_b,vLLM 0.34.0 + KVHawkVLLMConnectorV1 (Paged 3-Bit Offload),6251.48,172.69,192.54,3903.89,4740.61,352.08,357.4,355.03,16.63,60.115,896.0,175.0,4.72,12,12,0

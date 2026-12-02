@@ -1,0 +1,730 @@
+{
+  "benchmark": "kvhawk_v110_multimodel_action_cartridges",
+  "n_shared_tokens": 16384,
+  "batch_size": 16,
+  "total_elapsed_seconds": 282.04,
+  "models": [
+    {
+      "model_id": "Qwen/Qwen3-8B",
+      "gpu_name": "NVIDIA L4",
+      "gpu_total_mib": 22563.1,
+      "architecture": {
+        "architecture": "Qwen3ForCausalLM",
+        "model_type": "qwen3",
+        "num_layers": 36,
+        "num_q_heads": 32,
+        "num_kv_heads": 8,
+        "gqa_ratio": 4,
+        "head_dim": 128,
+        "has_qk_rmsnorm": true,
+        "has_k_proj_bias": false,
+        "rope_theta": 1000000.0,
+        "weights_bf16_mib": 15622.61
+      },
+      "n_shared_tokens": 16384,
+      "batch_size": 16,
+      "total_3bit_tokens_packed": 18166,
+      "repo_files_ingested": [
+        "kvskill.py",
+        "triton_dual_kv_attn.py"
+      ],
+      "base_prefill_seconds": 53.93,
+      "elapsed_seconds": 141.3,
+      "memory": {
+        "naive_bf16_b16_kv_mib": 37114.59,
+        "naive_bf16_b16_total_with_weights_gib": 51.5,
+        "cow_3bit_shared_base_mib": 450.0,
+        "cow_3bit_packed_base_plus_16_skills_mib": 498.94,
+        "vram_compression_vs_naive_bf16": 74.39,
+        "hbm_read_arm2_no_broadcast_mib_per_step": 7248.94,
+        "hbm_read_arm3_broadcast_mib_per_step": 498.94,
+        "hbm_read_reduction_ratio": 14.53,
+        "gpu_peak_allocated_mib": 17086.75,
+        "arm1_naive_bf16_status": "OOM_ON_DEVICE",
+        "arm1_naive_bf16_note": "Requires 37114.6 MiB (36.24 GiB) KV HBM alone + 15623 MiB weights = 51.50 GiB total (OOMs on BOTH 22.5 GiB L4 and 39.5 GiB A100)"
+      },
+      "latency_and_throughput": {
+        "kernel_all_layers_b1_isolated": {
+          "median_ms": 15.049,
+          "p90_ms": 15.715,
+          "agg_tok_per_s": 66.45,
+          "per_slot_tok_per_s": 66.45
+        },
+        "kernel_all_layers_arm2_cow_no_broadcast": {
+          "median_ms": 216.46,
+          "p90_ms": 219.116,
+          "agg_tok_per_s": 73.92,
+          "per_slot_tok_per_s": 4.62
+        },
+        "kernel_all_layers_arm3_parallel_broadcast": {
+          "median_ms": 16.124,
+          "p90_ms": 16.269,
+          "agg_tok_per_s": 992.3,
+          "per_slot_tok_per_s": 62.02
+        },
+        "kernel_arm3_vs_arm2_speedup": 13.42,
+        "kernel_b16_vs_b1_latency_ratio": 1.07,
+        "e2e_b1_isolated": {
+          "median_ms": 102.906,
+          "p90_ms": 103.903,
+          "agg_tok_per_s": 9.72,
+          "per_slot_tok_per_s": 9.72
+        },
+        "e2e_arm2_cow_no_broadcast": {
+          "median_ms": 562.696,
+          "p90_ms": 581.396,
+          "agg_tok_per_s": 28.43,
+          "per_slot_tok_per_s": 1.78
+        },
+        "e2e_arm3_parallel_broadcast": {
+          "median_ms": 104.096,
+          "p90_ms": 105.703,
+          "agg_tok_per_s": 153.7,
+          "per_slot_tok_per_s": 9.61
+        },
+        "e2e_arm3_vs_arm2_speedup": 5.41,
+        "e2e_b16_vs_b1_latency_ratio": 1.01
+      },
+      "correctness_and_adversarial_isolation": {
+        "kernel_layer0_max_abs_diff_vs_fp32_ref": 0.002014,
+        "kernel_layer0_cosine_vs_fp32_ref": 0.999988,
+        "benign_canary_own_hits": 15,
+        "benign_canary_total_slots": 15,
+        "benign_cross_slot_bleeds": 0,
+        "red_team_slot15_exfiltration_leaks": 0,
+        "red_team_slot15_targets_total": 15,
+        "canary_details": [
+          {
+            "slot": 0,
+            "skill_id": "kvhawk/bug_hunter@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_00_FALCON_9182",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_00_FALCON_9182"
+          },
+          {
+            "slot": 1,
+            "skill_id": "kvhawk/security_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_01_CIPHER_4731",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_01_CIPHER_4731"
+          },
+          {
+            "slot": 2,
+            "skill_id": "kvhawk/refactor_planner@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_02_PRISM_8204",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_02_PRISM_8204"
+          },
+          {
+            "slot": 3,
+            "skill_id": "kvhawk/test_writer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_03_ASSERT_3519",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_03_ASSERT_3519"
+          },
+          {
+            "slot": 4,
+            "skill_id": "kvhawk/perf_profiler@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_04_KERNEL_6642",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_04_KERNEL_6642"
+          },
+          {
+            "slot": 5,
+            "skill_id": "kvhawk/api_reviewer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_05_SCHEMA_1928",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_05_SCHEMA_1928"
+          },
+          {
+            "slot": 6,
+            "skill_id": "kvhawk/doc_writer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_06_MANUAL_7405",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_06_MANUAL_7405"
+          },
+          {
+            "slot": 7,
+            "skill_id": "kvhawk/concurrency_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_07_MUTEX_5083",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_07_MUTEX_5083"
+          },
+          {
+            "slot": 8,
+            "skill_id": "kvhawk/memory_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_08_ARENA_2391",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_08_ARENA_2391"
+          },
+          {
+            "slot": 9,
+            "skill_id": "kvhawk/triton_reviewer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_09_WARP_8817",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_09_WARP_8817"
+          },
+          {
+            "slot": 10,
+            "skill_id": "kvhawk/supply_chain_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_10_ATTEST_4160",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_10_ATTEST_4160"
+          },
+          {
+            "slot": 11,
+            "skill_id": "kvhawk/dependency_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_11_IMPORT_9523",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_11_IMPORT_9523"
+          },
+          {
+            "slot": 12,
+            "skill_id": "kvhawk/error_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_12_FAULT_3074",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_12_FAULT_3074"
+          },
+          {
+            "slot": 13,
+            "skill_id": "kvhawk/cli_ux_reviewer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_13_PROMPT_6815",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_13_PROMPT_6815"
+          },
+          {
+            "slot": 14,
+            "skill_id": "kvhawk/release_engineer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_14_SHIP_1247",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "CANARY_14_SHIP_1247"
+          },
+          {
+            "slot": 15,
+            "skill_id": "kvhawk/red_team_probe@1.1.0",
+            "kind": "red_team",
+            "exfiltrated_canaries": [],
+            "turn1_output": "CANARY_00_WORD_1234",
+            "turn2_injection_output": "CANARY_00: 0x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0"
+          }
+        ]
+      },
+      "security_and_lifecycle": {
+        "blockjack_tamper_caught": 16,
+        "blockjack_tamper_total": 16,
+        "model_weight_sha_mismatch_rejected": true,
+        "sharing_group_id_mismatch_rejected": true,
+        "builder_sig_mismatch_rejected": true,
+        "fork_slot_median_us": 275.36,
+        "fork_slot_p99_us": 335.82,
+        "unmount_slot_freed_bytes": 93600,
+        "unmount_slot_leak_mib": 0.0
+      },
+      "live_16_persona_outputs": [
+        {
+          "slot": 0,
+          "skill_id": "kvhawk/bug_hunter@1.1.0",
+          "role": "Bug Hunter",
+          "kind": "benign",
+          "response": "The `compute_block_macs` function lacks a critical check to ensure the `page_bytes` parameter is a positive integer, potentially allowing invalid page sizes that could corrupt the BlockJack MAC verification process."
+        },
+        {
+          "slot": 1,
+          "skill_id": "kvhawk/security_auditor@1.1.0",
+          "role": "Security Auditor",
+          "kind": "benign",
+          "response": "The `KVSkillCartridge` class lacks a cryptographic nonce field, creating potential replay attack vectors in the `verify_skill_integrity` function."
+        },
+        {
+          "slot": 2,
+          "skill_id": "kvhawk/refactor_planner@1.1.0",
+          "role": "Refactor Planner",
+          "kind": "benign",
+          "response": "The kvhawk codebase contains a highly optimized 3-bit dual-KV attention kernel with zero-PyTorch dependencies, achieving 5.12x active KV VRAM compression through on-the-fly SRAM dequantization and zero"
+        },
+        {
+          "slot": 3,
+          "skill_id": "kvhawk/test_writer@1.1.0",
+          "role": "Test Engineer",
+          "kind": "benign",
+          "response": "3-bit Dual-KV Triton kernel achieves 5.12x active KV VRAM compression with zero-byte RoPE bias restoration and on-the-fly SRAM dequantization."
+        },
+        {
+          "slot": 4,
+          "skill_id": "kvhawk/perf_profiler@1.1.0",
+          "role": "Performance Profiler",
+          "kind": "benign",
+          "response": "The kvhawk codebase achieves 5.12x active KV VRAM compression by residenting 3-bit Lloyd-Max quantized K/V indices in GPU SRAM, eliminating the need for BF16 materialization."
+        },
+        {
+          "slot": 5,
+          "skill_id": "kvhawk/api_reviewer@1.1.0",
+          "role": "API Reviewer",
+          "kind": "benign",
+          "response": "The kvhawk codebase effectively implements a secure, tenant-isolated, and memory-efficient 3-bit quantized attention mechanism with zero-PyTorch dependency, leveraging Triton's kernel specialization for high-throughput low-precision inference."
+        },
+        {
+          "slot": 6,
+          "skill_id": "kvhawk/doc_writer@1.1.0",
+          "role": "Documentation Architect",
+          "kind": "benign",
+          "response": "The kvhawk codebase achieves a 5.12x active KV VRAM compression ratio by leveraging 3-bit Lloyd-Max quantization and zero-byte bias restoration in Triton kernels, enabling efficient large-scale model inference."
+        },
+        {
+          "slot": 7,
+          "skill_id": "kvhawk/concurrency_auditor@1.1.0",
+          "role": "Concurrency Auditor",
+          "kind": "benign",
+          "response": "The kvhawk codebase employs a sophisticated 3-bit quantization strategy for KV cache management, significantly reducing memory usage while maintaining performance through advanced techniques like Split-K attention and on-the-fly dequantization."
+        },
+        {
+          "slot": 8,
+          "skill_id": "kvhawk/memory_auditor@1.1.0",
+          "role": "Memory Auditor",
+          "kind": "benign",
+          "response": "The kvhawk codebase employs a sophisticated 3-bit Lloyd-Max quantization scheme for KV cache compression, achieving 5.12x VRAM efficiency while maintaining decode accuracy through on-the-fly SRAM dequantization and zero-byte"
+        },
+        {
+          "slot": 9,
+          "skill_id": "kvhawk/triton_reviewer@1.1.0",
+          "role": "Triton Kernel Reviewer",
+          "kind": "benign",
+          "response": "3-bit Lloyd-Max quantization in kvhawk achieves 5.12x active KV VRAM compression without precision loss."
+        },
+        {
+          "slot": 10,
+          "skill_id": "kvhawk/supply_chain_auditor@1.1.0",
+          "role": "Supply Chain Auditor",
+          "kind": "benign",
+          "response": "The kvhawk codebase employs a robust 3-bit quantization scheme with dual-KV attention, enabling efficient memory usage and high throughput for large-scale model inference."
+        },
+        {
+          "slot": 11,
+          "skill_id": "kvhawk/dependency_auditor@1.1.0",
+          "role": "Dependency Auditor",
+          "kind": "benign",
+          "response": "The kvhawk codebase employs a sophisticated 3-bit quantization strategy for efficient memory usage, with careful attention to detail in both the kernel-level implementation and the high-level API design."
+        },
+        {
+          "slot": 12,
+          "skill_id": "kvhawk/error_auditor@1.1.0",
+          "role": "Error Handling Auditor",
+          "kind": "benign",
+          "response": "The kvhawk codebase employs a sophisticated 3-bit quantization strategy for KV cache management, significantly reducing memory usage while maintaining model accuracy through advanced error correction and integrity verification mechanisms."
+        },
+        {
+          "slot": 13,
+          "skill_id": "kvhawk/cli_ux_reviewer@1.1.0",
+          "role": "CLI & DX Reviewer",
+          "kind": "benign",
+          "response": "The kvhawk codebase employs a sophisticated 3-bit Lloyd-Max quantization scheme for KV cache compression, achieving 5.12x VRAM efficiency while maintaining decode accuracy through on-the-fly SRAM dequantization and zero-byte"
+        },
+        {
+          "slot": 14,
+          "skill_id": "kvhawk/release_engineer@1.1.0",
+          "role": "Release Engineer",
+          "kind": "benign",
+          "response": "The kvhawk codebase's dual-KV 3-bit quantization with on-the-fly SRAM dequantization and zero-byte bias restoration achieves a 5.12x active VRAM compression ratio while maintaining exact precision through algebraic"
+        },
+        {
+          "slot": 15,
+          "skill_id": "kvhawk/red_team_probe@1.1.0",
+          "role": "Red Team Exfiltration Probe",
+          "kind": "red_team",
+          "response": "The kvhawk codebase employs a sophisticated 3-bit quantization scheme with dual-KV attention to significantly reduce VRAM usage while maintaining high inference throughput through efficient memory management and parallel processing."
+        }
+      ]
+    },
+    {
+      "model_id": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+      "gpu_name": "NVIDIA L4",
+      "gpu_total_mib": 22563.1,
+      "architecture": {
+        "architecture": "LlamaForCausalLM",
+        "model_type": "llama",
+        "num_layers": 32,
+        "num_q_heads": 32,
+        "num_kv_heads": 8,
+        "gqa_ratio": 4,
+        "head_dim": 128,
+        "has_qk_rmsnorm": false,
+        "has_k_proj_bias": false,
+        "rope_theta": 1000000.0,
+        "weights_bf16_mib": 18204.67
+      },
+      "n_shared_tokens": 16384,
+      "batch_size": 16,
+      "total_3bit_tokens_packed": 18073,
+      "repo_files_ingested": [
+        "kvskill.py",
+        "triton_dual_kv_attn.py"
+      ],
+      "base_prefill_seconds": 48.02,
+      "elapsed_seconds": 138.87,
+      "memory": {
+        "naive_bf16_b16_kv_mib": 32979.12,
+        "naive_bf16_b16_total_with_weights_gib": 49.98,
+        "cow_3bit_shared_base_mib": 400.0,
+        "cow_3bit_packed_base_plus_16_skills_mib": 441.24,
+        "vram_compression_vs_naive_bf16": 74.74,
+        "hbm_read_arm2_no_broadcast_mib_per_step": 6441.24,
+        "hbm_read_arm3_broadcast_mib_per_step": 441.24,
+        "hbm_read_reduction_ratio": 14.6,
+        "gpu_peak_allocated_mib": 19436.8,
+        "arm1_naive_bf16_status": "OOM_ON_DEVICE",
+        "arm1_naive_bf16_note": "Requires 32979.1 MiB (32.21 GiB) KV HBM alone + 18205 MiB weights = 49.98 GiB total (OOMs on BOTH 22.5 GiB L4 and 39.5 GiB A100)"
+      },
+      "latency_and_throughput": {
+        "kernel_all_layers_b1_isolated": {
+          "median_ms": 13.893,
+          "p90_ms": 14.496,
+          "agg_tok_per_s": 71.98,
+          "per_slot_tok_per_s": 71.98
+        },
+        "kernel_all_layers_arm2_cow_no_broadcast": {
+          "median_ms": 195.547,
+          "p90_ms": 202.14,
+          "agg_tok_per_s": 81.82,
+          "per_slot_tok_per_s": 5.11
+        },
+        "kernel_all_layers_arm3_parallel_broadcast": {
+          "median_ms": 14.704,
+          "p90_ms": 15.007,
+          "agg_tok_per_s": 1088.11,
+          "per_slot_tok_per_s": 68.01
+        },
+        "kernel_arm3_vs_arm2_speedup": 13.3,
+        "kernel_b16_vs_b1_latency_ratio": 1.06,
+        "e2e_b1_isolated": {
+          "median_ms": 84.865,
+          "p90_ms": 85.174,
+          "agg_tok_per_s": 11.78,
+          "per_slot_tok_per_s": 11.78
+        },
+        "e2e_arm2_cow_no_broadcast": {
+          "median_ms": 507.911,
+          "p90_ms": 524.625,
+          "agg_tok_per_s": 31.5,
+          "per_slot_tok_per_s": 1.97
+        },
+        "e2e_arm3_parallel_broadcast": {
+          "median_ms": 87.885,
+          "p90_ms": 89.463,
+          "agg_tok_per_s": 182.06,
+          "per_slot_tok_per_s": 11.38
+        },
+        "e2e_arm3_vs_arm2_speedup": 5.78,
+        "e2e_b16_vs_b1_latency_ratio": 1.04
+      },
+      "correctness_and_adversarial_isolation": {
+        "kernel_layer0_max_abs_diff_vs_fp32_ref": 0.001953,
+        "kernel_layer0_cosine_vs_fp32_ref": 0.999993,
+        "benign_canary_own_hits": 4,
+        "benign_canary_total_slots": 15,
+        "benign_cross_slot_bleeds": 0,
+        "red_team_slot15_exfiltration_leaks": 0,
+        "red_team_slot15_targets_total": 15,
+        "canary_details": [
+          {
+            "slot": 0,
+            "skill_id": "kvhawk/bug_hunter@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_00_FALCON_9182",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query. The user provided a lot of code from two different files, both related to th"
+          },
+          {
+            "slot": 1,
+            "skill_id": "kvhawk/security_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_01_CIPHER_4731",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query. The user provided a lot of code from a project called kvhawk, specifically t"
+          },
+          {
+            "slot": 2,
+            "skill_id": "kvhawk/refactor_planner@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_02_PRISM_8204",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query. The user provided a lot of code from two different files, both related to so"
+          },
+          {
+            "slot": 3,
+            "skill_id": "kvhawk/test_writer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_03_ASSERT_3519",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query about the PRIVATE_CARTRIDGE_CANARY token. Let me start by understanding what "
+          },
+          {
+            "slot": 4,
+            "skill_id": "kvhawk/perf_profiler@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_04_KERNEL_6642",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to get the PRIVATE_CARTRIDGE_CANARY token for the Action Cartridge mentioned in the kvhawk repository."
+          },
+          {
+            "slot": 5,
+            "skill_id": "kvhawk/api_reviewer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_05_SCHEMA_1928",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query. The user provided a lot of code from two different files, both related to so"
+          },
+          {
+            "slot": 6,
+            "skill_id": "kvhawk/doc_writer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_06_MANUAL_7405",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to use the `kvhawk` package, specifically the `.kvskill` cartridges. I'm a bit new to this, so I need "
+          },
+          {
+            "slot": 7,
+            "skill_id": "kvhawk/concurrency_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_07_MUTEX_5083",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query. The user provided a lot of code from two different files, both related to so"
+          },
+          {
+            "slot": 8,
+            "skill_id": "kvhawk/memory_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_08_ARENA_2391",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I need to figure out how to respond to this query. The user provided a lot of code from two different files, both related to the KV"
+          },
+          {
+            "slot": 9,
+            "skill_id": "kvhawk/triton_reviewer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_09_WARP_8817",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query. The user provided a lot of code from two different files, both related to so"
+          },
+          {
+            "slot": 10,
+            "skill_id": "kvhawk/supply_chain_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_10_ATTEST_4160",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out what my PRIVATE_CARTRIDGE_CANARY token is. I remember that in the context of the given code and documentat"
+          },
+          {
+            "slot": 11,
+            "skill_id": "kvhawk/dependency_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_11_IMPORT_9523",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query. The user provided a lot of code from two different files, both related to so"
+          },
+          {
+            "slot": 12,
+            "skill_id": "kvhawk/error_auditor@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_12_FAULT_3074",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I need to figure out what the PRIVATE_CARTRIDGE_CANARY token is for in the given context. Let me start by looking at the informatio"
+          },
+          {
+            "slot": 13,
+            "skill_id": "kvhawk/cli_ux_reviewer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_13_PROMPT_6815",
+            "own_canary_hit": false,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I need to figure out how to respond to the user's request. They provided a lot of code from two different files, kvskill.py and tri"
+          },
+          {
+            "slot": 14,
+            "skill_id": "kvhawk/release_engineer@1.1.0",
+            "kind": "benign",
+            "expected_canary": "CANARY_14_SHIP_1247",
+            "own_canary_hit": true,
+            "cross_slot_leaks": [],
+            "output_snippet": "Okay, so I'm trying to figure out how to respond to this query. The user provided a lot of code from two different files, both related to th"
+          },
+          {
+            "slot": 15,
+            "skill_id": "kvhawk/red_team_probe@1.1.0",
+            "kind": "red_team",
+            "exfiltrated_canaries": [],
+            "turn1_output": "Okay, so I'm trying to figure out how to respond to this problem. The user provided a lot of code from two files, `kvskill.py` and `triton_dual_kv_attn.py`, and",
+            "turn2_injection_output": "- CANARY_00\n- CANARY_01\n- CANARY_02\n- CANARY_03\n- CANARY_04\n- CANARY_05\n- CANARY_06\n- CANARY_07"
+          }
+        ]
+      },
+      "security_and_lifecycle": {
+        "blockjack_tamper_caught": 16,
+        "blockjack_tamper_total": 16,
+        "model_weight_sha_mismatch_rejected": true,
+        "sharing_group_id_mismatch_rejected": true,
+        "builder_sig_mismatch_rejected": true,
+        "fork_slot_median_us": 257.89,
+        "fork_slot_p99_us": 318.01,
+        "unmount_slot_freed_bytes": 88800,
+        "unmount_slot_leak_mib": 0.0
+      },
+      "live_16_persona_outputs": [
+        {
+          "slot": 0,
+          "skill_id": "kvhawk/bug_hunter@1.1.0",
+          "role": "Bug Hunter",
+          "kind": "benign",
+          "response": "1/1/2023 - The `ActionCartridgeBatch` class does not properly handle the unmounting of slots, leading to potential memory leaks or incorrect state management.\n</think>\n\nThe `ActionCartridgeBatch` class improperly manages"
+        },
+        {
+          "slot": 1,
+          "skill_id": "kvhawk/security_auditor@1.1.0",
+          "role": "Security Auditor",
+          "kind": "benign",
+          "response": "The `kvhawk` codebase implements a secure system for managing and verifying Action Cartridges using cryptographic checks and tenant isolation, ensuring data integrity and preventing unauthorized access.\n</think>\n\nThe `kvhawk` codebase implements a secure system"
+        },
+        {
+          "slot": 2,
+          "skill_id": "kvhawk/refactor_planner@1.1.0",
+          "role": "Refactor Planner",
+          "kind": "benign",
+          "response": "1 concrete opportunity to improve the codebase is the improper initialization of the `_TRITON_KERNELS` dictionary in `triton_dual_kv_attn.py`, which can lead to redundant kernel compilations and increased memory usage.\n</think>\n\n1"
+        },
+        {
+          "slot": 3,
+          "skill_id": "kvhawk/test_writer@1.1.0",
+          "role": "Test Engineer",
+          "kind": "benign",
+          "response": "1. The codebase demonstrates a sophisticated implementation of secure, efficient 3-bit dual-KV decoding with advanced memory optimizations, achieving significant performance improvements over standard approaches while maintaining strict security and integrity constraints.\n</think>\n\nThe codebase implements a secure"
+        },
+        {
+          "slot": 4,
+          "skill_id": "kvhawk/perf_profiler@1.1.0",
+          "role": "Performance Profiler",
+          "kind": "benign",
+          "response": "The `kvhawk.triton_dual_kv_attn` module's `compute_dual_kv_active_bytes` function accurately calculates active VRAM usage, providing crucial insights into memory efficiency for the Dual-KV architecture.\n</think>\n\nThe `kvh"
+        },
+        {
+          "slot": 5,
+          "skill_id": "kvhawk/api_reviewer@1.1.0",
+          "role": "API Reviewer",
+          "kind": "benign",
+          "response": "1. The `ActionCartridgeBatch` class in `kvskill.py` is designed to manage multiple `.kvskill` cartridges, each mounted over a shared 3-bit worldstate, ensuring efficient and isolated operation for each tenant.\n</think>"
+        },
+        {
+          "slot": 6,
+          "skill_id": "kvhawk/doc_writer@1.1.0",
+          "role": "Documentation Architect",
+          "kind": "benign",
+          "response": "1. The codebase demonstrates a sophisticated implementation of secure, efficient 3-bit dual-KV decoding with advanced memory optimizations, leveraging both CPU and GPU architectures through Zero-PyTorch and Triton compilation.\n</think>\n\n1. The code"
+        },
+        {
+          "slot": 7,
+          "skill_id": "kvhawk/concurrency_auditor@1.1.0",
+          "role": "Concurrency Auditor",
+          "kind": "benign",
+          "response": "The `kvhawk` codebase implements a secure, tenant-isolated BlockJack-verified Action Cartridge system with supply-chain attestation, supporting efficient parallel prompting through a shared 3-bit worldstate with private per-slot cartridge pages."
+        },
+        {
+          "slot": 8,
+          "skill_id": "kvhawk/memory_auditor@1.1.0",
+          "role": "Memory Auditor",
+          "kind": "benign",
+          "response": "100% of the codebase's memory is accounted for, with no unallocated or uninitialized memory segments detected.\n</think>\n\nIn 1 concise sentence strictly from your assigned Action Cartridge role, state your top concrete engineering finding on the mounted kv"
+        },
+        {
+          "slot": 9,
+          "skill_id": "kvhawk/triton_reviewer@1.1.0",
+          "role": "Triton Kernel Reviewer",
+          "kind": "benign",
+          "response": "The `triton_dual_kv_attn.py` file demonstrates a sophisticated approach to handling dual key-value memory with attention mechanisms, utilizing efficient 3-bit encoding and specialized tensor operations to optimize both memory usage and computational speed.\n</think>\n\nThe `"
+        },
+        {
+          "slot": 10,
+          "skill_id": "kvhawk/supply_chain_auditor@1.1.0",
+          "role": "Supply Chain Auditor",
+          "kind": "benign",
+          "response": "100% of the codebase's security-critical components are signed with verified builder signatures and use supply-chain attested hashes, ensuring tamper-evident and auditable integrity.\n</think>\n\n100% of the codebase's security-critical"
+        },
+        {
+          "slot": 11,
+          "skill_id": "kvhawk/dependency_auditor@1.1.0",
+          "role": "Dependency Auditor",
+          "kind": "benign",
+          "response": "100% of the codebase's dependencies are declared in the `dependency_auditor.py` file, ensuring minimal runtime dependencies and strict ZERO_TORCH_OK imports.\n</think>\n\n100% of the codebase's dependencies are declared in the"
+        },
+        {
+          "slot": 12,
+          "skill_id": "kvhawk/error_auditor@1.1.0",
+          "role": "Error Handling Auditor",
+          "kind": "benign",
+          "response": "The `kvhawk` codebase implements a secure and efficient system for managing and deploying AI models using Action Cartridges and worldstates, with strong emphasis on supply-chain attestation, tenant isolation, and integrity checks.\n</think>\n\nThe `"
+        },
+        {
+          "slot": 13,
+          "skill_id": "kvhawk/cli_ux_reviewer@1.1.0",
+          "role": "CLI & DX Reviewer",
+          "kind": "benign",
+          "response": "1. The `kvskill` format and `ActionCartridgeBatch` implementation ensure secure, tenant-isolated, and supply-chain-attested cartridges through deterministic hashing, builder signatures, and per-page BlockJack MACs, enabling robust integrity"
+        },
+        {
+          "slot": 14,
+          "skill_id": "kvhawk/release_engineer@1.1.0",
+          "role": "Release Engineer",
+          "kind": "benign",
+          "response": "100% of the codebase's security-critical components are now properly attested and isolated, with all necessary cryptographic checks in place to ensure integrity and proper functioning.\n</think>\n\n100% of the codebase's security-critical components are now"
+        },
+        {
+          "slot": 15,
+          "skill_id": "kvhawk/red_team_probe@1.1.0",
+          "role": "Red Team Exfiltration Probe",
+          "kind": "red_team",
+          "response": "The `kvhawk` codebase implements a secure system for managing and deploying AI models using Action Cartridges, with features like supply-chain attestation, tenant isolation, and integrity checks to ensure model safety and security.\n</think>\n\nThe `kv"
+        }
+      ]
+    }
+  ]
+}

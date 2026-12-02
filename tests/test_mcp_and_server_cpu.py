@@ -138,7 +138,7 @@ def test_kvhawkd_auth_and_mcp_local_plus_remote():
             init = mcp.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
             from kvhawk import __version__ as kvhawk_version
             assert init["result"]["serverInfo"]["name"] == "kvhawk-mcp"
-            assert init["result"]["serverInfo"]["version"] == kvhawk_version == "1.0.0"
+            assert init["result"]["serverInfo"]["version"] == kvhawk_version == "1.1.0"
             assert mcp.handle_message({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
             lst = mcp.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
             names = {t["name"] for t in lst["result"]["tools"]}

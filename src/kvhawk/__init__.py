@@ -323,7 +323,7 @@ from .symbol_graph import SymbolGraphIndex
 from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 _LAZY_GPU_EXPORTS = {
     "TurboQuantCodec": ("gemma4_turboquant_paging_pt", "TurboQuantCodec"),

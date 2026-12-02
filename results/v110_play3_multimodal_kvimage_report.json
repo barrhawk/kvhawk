@@ -1,0 +1,470 @@
+{
+  "schema": "kvhawk.v110_play3_multimodal_kvimage_report/v1",
+  "model_id": "Qwen/Qwen2.5-VL-7B-Instruct",
+  "gpu_name": "NVIDIA L4",
+  "n_probes": 12,
+  "n_visual_qa": 6,
+  "n_mixed_visual_code_qa": 6,
+  "code_prefix_tokens": {
+    "turn1_base": 2088,
+    "turn2_edited": 2201,
+    "edit_delta": 113
+  },
+  "visual_cartridge_geometry": {
+    "image_resolution": [
+      560,
+      336
+    ],
+    "n_visual_tokens_per_cartridge": 242,
+    "mrope_section": [
+      16,
+      24,
+      24
+    ],
+    "kv_byte_accounting": {
+      "n_layers": 28,
+      "n_kv_heads": 4,
+      "head_dim": 128,
+      "n_tokens": 242,
+      "bits": 3,
+      "bf16_bytes_per_token": 57344,
+      "packed_bytes_per_token": 11200,
+      "bf16_total_bytes": 13877248,
+      "packed_total_bytes": 2710400,
+      "compression_ratio": 5.12
+    },
+    "mean_cartridge_compression_ratio": 5.109,
+    "median_mint_ms": 171.81
+  },
+  "accuracy": {
+    "arm_a_bf16_full_reencode": {
+      "overall": 1.0,
+      "visual_qa": 1.0,
+      "mixed_visual_code_qa": 1.0,
+      "correct_count": 12
+    },
+    "arm_b_uncentered_3bit_post_rope": {
+      "overall": 0.25,
+      "visual_qa": 0.3333,
+      "mixed_visual_code_qa": 0.1667,
+      "correct_count": 3
+    },
+    "arm_c_kvhawk_3bit_pre_mrope": {
+      "overall": 1.0,
+      "visual_qa": 1.0,
+      "mixed_visual_code_qa": 1.0,
+      "correct_count": 12
+    }
+  },
+  "latency_and_speedup": {
+    "arm_a_median_vision_encode_ms": 63.017,
+    "arm_c_median_vision_encode_ms": 0.0,
+    "arm_c_total_vision_calls_on_reload": 0,
+    "arm_a_median_e2e_ttft_ms": 795.854,
+    "arm_c_median_e2e_ttft_ms": 122.809,
+    "e2e_ttft_speedup_x": 6.48,
+    "arm_c_median_mrope_relocate_ms": 36.569,
+    "arm_c_median_page_in_total_ms": 44.828
+  },
+  "security_and_isolation": {
+    "blockjack_cipher": "BLAKE2b-256",
+    "tamper_trials": 12,
+    "tamper_caught": 12,
+    "tamper_catch_rate": 1.0,
+    "code_kv_invalidations_on_visual_swap": 0,
+    "visual_reencodes_on_code_edit": 0,
+    "vision_encoder_skips": 12
+  },
+  "probes": [
+    {
+      "probe_id": "vis_00",
+      "kind": "visual_qa",
+      "turn_phase": "base_code",
+      "t_offset": 2088,
+      "expected_tokens": [
+        "ERR-0x7F4A"
+      ],
+      "arm_a": {
+        "prediction": "ERR-0x7F4A",
+        "correct": true,
+        "vision_encode_ms": 62.202,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 753.47
+      },
+      "arm_b": {
+        "prediction": "ERR-0x7F4A",
+        "correct": true,
+        "e2e_ttft_ms": 563.742
+      },
+      "arm_c": {
+        "prediction": "ERR-0x7F4A",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 42.773,
+        "page_in_total_ms": 50.972,
+        "question_prefill_ms": 76.958,
+        "e2e_ttft_ms": 127.93,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "vis_01",
+      "kind": "visual_qa",
+      "turn_phase": "base_code",
+      "t_offset": 2088,
+      "expected_tokens": [
+        "418.6"
+      ],
+      "arm_a": {
+        "prediction": "418.6 ms",
+        "correct": true,
+        "vision_encode_ms": 62.677,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 761.465
+      },
+      "arm_b": {
+        "prediction": "418",
+        "correct": false,
+        "e2e_ttft_ms": 261.536
+      },
+      "arm_c": {
+        "prediction": "418.6",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 37.052,
+        "page_in_total_ms": 45.268,
+        "question_prefill_ms": 76.153,
+        "e2e_ttft_ms": 121.421,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "vis_02",
+      "kind": "visual_qa",
+      "turn_phase": "base_code",
+      "t_offset": 2088,
+      "expected_tokens": [
+        "BUILD-8842"
+      ],
+      "arm_a": {
+        "prediction": "BUILD-8842",
+        "correct": true,
+        "vision_encode_ms": 62.715,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 763.027
+      },
+      "arm_b": {
+        "prediction": "The\nThe Rencontre de la semaine",
+        "correct": false,
+        "e2e_ttft_ms": 501.622
+      },
+      "arm_c": {
+        "prediction": "BUILD-8842",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 36.656,
+        "page_in_total_ms": 44.891,
+        "question_prefill_ms": 76.261,
+        "e2e_ttft_ms": 121.152,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "vis_03",
+      "kind": "visual_qa",
+      "turn_phase": "edited_code",
+      "t_offset": 2201,
+      "expected_tokens": [
+        "19.4"
+      ],
+      "arm_a": {
+        "prediction": "19.4 GB",
+        "correct": true,
+        "vision_encode_ms": 62.893,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 796.365
+      },
+      "arm_b": {
+        "prediction": "19",
+        "correct": false,
+        "e2e_ttft_ms": 201.172
+      },
+      "arm_c": {
+        "prediction": "19.4 GB",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 36.513,
+        "page_in_total_ms": 44.852,
+        "question_prefill_ms": 76.576,
+        "e2e_ttft_ms": 121.429,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "vis_04",
+      "kind": "visual_qa",
+      "turn_phase": "edited_code",
+      "t_offset": 2201,
+      "expected_tokens": [
+        "MAC-FAULT-319"
+      ],
+      "arm_a": {
+        "prediction": "MAC-FAULT-319",
+        "correct": true,
+        "vision_encode_ms": 63.094,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 795.343
+      },
+      "arm_b": {
+        "prediction": "BLOCKJACK SECURITY Audit DETECT",
+        "correct": false,
+        "e2e_ttft_ms": 503.214
+      },
+      "arm_c": {
+        "prediction": "MAC-FAULT-319",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 36.624,
+        "page_in_total_ms": 44.805,
+        "question_prefill_ms": 76.502,
+        "e2e_ttft_ms": 121.307,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "vis_05",
+      "kind": "visual_qa",
+      "turn_phase": "edited_code",
+      "t_offset": 2201,
+      "expected_tokens": [
+        "64.2"
+      ],
+      "arm_a": {
+        "prediction": "64.2 GB/s",
+        "correct": true,
+        "vision_encode_ms": 62.892,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 796.516
+      },
+      "arm_b": {
+        "prediction": "64.2",
+        "correct": true,
+        "e2e_ttft_ms": 322.475
+      },
+      "arm_c": {
+        "prediction": "64.2 GB/s",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 39.253,
+        "page_in_total_ms": 48.256,
+        "question_prefill_ms": 76.562,
+        "e2e_ttft_ms": 124.818,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "mix_06",
+      "kind": "mixed_visual_code_qa",
+      "turn_phase": "base_code",
+      "t_offset": 2088,
+      "expected_tokens": [
+        "INC-4091",
+        "WAL-904"
+      ],
+      "arm_a": {
+        "prediction": "The INCIDENT ID is INC-4091.\n\nThe exact HANDLER_CODE for the TARGET MODULE `kv_wal_compactor.py` is \"WAL-904\".",
+        "correct": true,
+        "vision_encode_ms": 63.871,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 776.694
+      },
+      "arm_b": {
+        "prediction": "The Incident ID is: INC-4099\n\n addCriterion\nThe\n\n\n\n\n\n\n\n\n\n yab",
+        "correct": false,
+        "e2e_ttft_ms": 4860.422
+      },
+      "arm_c": {
+        "prediction": "The INCIDENT ID is: INC-4091\n\nThe exact HANDLER_CODE for the TARGET MODULE `kv_wal_compactor.py` is: WAL-904",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 36.943,
+        "page_in_total_ms": 45.215,
+        "question_prefill_ms": 77.872,
+        "e2e_ttft_ms": 123.087,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "mix_07",
+      "kind": "mixed_visual_code_qa",
+      "turn_phase": "base_code",
+      "t_offset": 2088,
+      "expected_tokens": [
+        "DRIFT-612",
+        "PHASE-734"
+      ],
+      "arm_a": {
+        "prediction": "The DRIFT EVENT is **DRIFT-612**.\n\nThe exact CALIBRATION_TAG from the mounted code for the TARGET MODULE `rope_calibrator.py` is **\"PHASE-734\"**.",
+        "correct": true,
+        "vision_encode_ms": 63.068,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 785.578
+      },
+      "arm_b": {
+        "prediction": "The",
+        "correct": false,
+        "e2e_ttft_ms": 203.619
+      },
+      "arm_c": {
+        "prediction": "The DRIFT EVENT from the screenshot is: DRIFT-612.\n\nThe CALIBRATION_TAG from the mounted code block for the TARGET MODULE `rope_calibrator.py` is: PHASE-734.",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 36.484,
+        "page_in_total_ms": 44.592,
+        "question_prefill_ms": 78.196,
+        "e2e_ttft_ms": 122.788,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "mix_08",
+      "kind": "mixed_visual_code_qa",
+      "turn_phase": "base_code",
+      "t_offset": 2088,
+      "expected_tokens": [
+        "SHARD-44B",
+        "0x5A1B"
+      ],
+      "arm_a": {
+        "prediction": "The ACTIVE SHARD is SHARD-44B.\n\nThe exact SLAB_MAGIC from the mounted code for the TARGET MODULE `slab_allocator.py` is `0x5A1B`.",
+        "correct": true,
+        "vision_encode_ms": 66.122,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 803.514
+      },
+      "arm_b": {
+        "prediction": "\u81ea\u52a8\u751f\u6210\u7684\u6d3b\u8dc3\u5206\u7247\u662f SHARD-44B\u3002\u4ece\u5df2\u5b89\u88c5\u4ee3\u7801\u5757\u4e2d\uff0c\u8be5\u76ee\u6807\u6a21\u5757\u7684SLAB_MAGIC \u662f0x5A1B\u3002 Publi\u00e9 Rencontre",
+        "correct": true,
+        "e2e_ttft_ms": 2382.289
+      },
+      "arm_c": {
+        "prediction": "The ACTIVE SHARD is `SHARD-44B`.\n\nThe exact SLAB_MAGIC from the mounted code block for the TARGET MODULE `slab_allocator.py` is `0x5A1B`.",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 36.238,
+        "page_in_total_ms": 44.491,
+        "question_prefill_ms": 78.131,
+        "e2e_ttft_ms": 122.622,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "mix_09",
+      "kind": "mixed_visual_code_qa",
+      "turn_phase": "edited_code",
+      "t_offset": 2201,
+      "expected_tokens": [
+        "SPK-771",
+        "DAEMON-V3"
+      ],
+      "arm_a": {
+        "prediction": "The SPIKE CODE is SPK-771.\n\nFrom the mounted code block for the TARGET MODULE `page_router.py`, the exact ROUTE_OWNER is \"DAEMON-V3\".",
+        "correct": true,
+        "vision_encode_ms": 63.343,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 845.187
+      },
+      "arm_b": {
+        "prediction": "addCriterion\nThe",
+        "correct": false,
+        "e2e_ttft_ms": 386.352
+      },
+      "arm_c": {
+        "prediction": "The SPIKE CODE is `SPK-771`.\n\nThe ROUTE_OWNER for the TARGET MODULE `page_router.py` is `\"DAEMON-V3\"`.",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 35.964,
+        "page_in_total_ms": 44.265,
+        "question_prefill_ms": 78.565,
+        "e2e_ttft_ms": 122.83,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "mix_10",
+      "kind": "mixed_visual_code_qa",
+      "turn_phase": "edited_code",
+      "t_offset": 2201,
+      "expected_tokens": [
+        "REV-5509",
+        "BLAKE2B-256"
+      ],
+      "arm_a": {
+        "prediction": "The CANARY REV from the screenshot is **REV-5509**.\n\nFrom the mounted code block for the TARGET MODULE `blockjack_guard.py`, the exact GUARD_CIPHER is **BLAKE2B-256**.",
+        "correct": true,
+        "vision_encode_ms": 63.049,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 851.145
+      },
+      "arm_b": {
+        "prediction": "addCriterion\nThe",
+        "correct": false,
+        "e2e_ttft_ms": 325.386
+      },
+      "arm_c": {
+        "prediction": "The CANARY REV is `REV-5509`.\n\nThe GUARD_CIPHER for the TARGET MODULE `blockjack_guard.py` is `BLAKE2B-256`.",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 36.239,
+        "page_in_total_ms": 44.497,
+        "question_prefill_ms": 78.464,
+        "e2e_ttft_ms": 122.961,
+        "compression_ratio": 5.109
+      }
+    },
+    {
+      "probe_id": "mix_11",
+      "kind": "mixed_visual_code_qa",
+      "turn_phase": "edited_code",
+      "t_offset": 2201,
+      "expected_tokens": [
+        "TRITON-K88",
+        "SEC-16-24-24"
+      ],
+      "arm_a": {
+        "prediction": "The KERNEL ID is TRITON-K88.\n\nThe exact MROPE_SPEC from the mounted code block for the TARGET MODULE `mrope_relocator.py` is SEC-16-24-24.",
+        "correct": true,
+        "vision_encode_ms": 62.986,
+        "vision_calls": 1,
+        "e2e_ttft_ms": 841.293
+      },
+      "arm_b": {
+        "prediction": "addCriterion\nThe\n\n addCriterion\n\n addCriterion\n\n addCriterion",
+        "correct": false,
+        "e2e_ttft_ms": 4862.643
+      },
+      "arm_c": {
+        "prediction": "The KERNEL ID is: TRITON-K88\n\nThe exact MROPE_SPEC from the mounted code block is: SEC-16-24-24",
+        "correct": true,
+        "vision_encode_ms": 0.0,
+        "vision_calls": 0,
+        "mrope_relocate_ms": 36.281,
+        "page_in_total_ms": 44.499,
+        "question_prefill_ms": 78.496,
+        "e2e_ttft_ms": 122.994,
+        "compression_ratio": 5.109
+      }
+    }
+  ]
+}

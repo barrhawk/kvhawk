@@ -4,6 +4,29 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## `v1.1.0` — 8× Blackwell 1.1T Ergo (`N=50` + Live `N=32` 128K CoW), Cross-Family `B=16` Cartridges, Live Mid-Sentence DTR, Play 3 Multimodal `.kvimage` & Live `vLLM 0.34.0` Paged Offload — 2026-12-02
+
+### Added
+- **8× RTX PRO 6000 `TP8 + EP8` 1.1T `Amazon-FMR/Ergo` (`results/qualia_ergo/KVHAWK_ERGO_1T_LONGBENCH_8X_RECEIPT.md`):**
+  - Full 64-layer `N=50` `LongBench-v2` (`32K–64K` tokens, zero truncation): KVHawk 3-bit Global NoPE scored **`66.00%` (`33/50`) vs Stock BF16 `62.00%` (`31/50`)** (`100%` `4/4` hard Code Repo, `5/5` online-cascading parity) at **`26.95×` p50 / `27.64×` p95 TTFT speedup** (`2.29 s` vs `61.81 s`, `4.5–6.3 ms` hydration).
+  - **Live 8-GPU `N=32` concurrent `128K` CoW branch proof:** Stock BF16 hit `OutOfMemoryError` at branch `#21` (`32.37 GiB/GPU` required vs `21.61 GiB/GPU` headroom); KVHawk allocated **all `32/32` branches simultaneously in `0.9037 GiB/GPU` (`35.82×` KV cut)**.
+- **Cross-Family `B=16` Action Cartridges (`src/kvhawk/gemma4_parallel_cartridges.py`, `results/V110_GEMMA4_ACTION_CARTRIDGES_REPORT.md`, `results/V110_MULTIMODEL_ACTION_CARTRIDGES_REPORT.md`):**
+  - Generalized `ParallelPrompting` Single-Read Broadcast + signed `.kvskill` across **4 distinct transformer families**: `Qwen2.5-Coder-7B`, **`Qwen3-8B`** (QK-RMSNorm), **`DeepSeek-R1-Distill-Llama-8B`** (Llama-3.1 RoPE), and **`google/gemma-4-E4B-it`** (hybrid sliding + `D=512` global).
+  - `Gemma-4-E4B` (`A100-40GB`): **`75.76×`** Dual-KV / **`120.47×`** `K==V` Single-Row VRAM cut (`54.48` / `34.26 MiB` vs `4,127.58 MiB`), **`5.38×` faster than BF16 SDPA**, **`10.61×`** (`11.56×` `K==V`) over non-broadcast CoW, **`1.03×`** of `B=1` E2E (`166.42 agg tok/s`), `cos = 0.999999`, **`0.000000`** hostile perturbation bleed, **`0/15` red-team leaks**.
+- **Live Mid-Sentence Decode-Time Retrieval, `LOCKS-SVD` & Silent 2-Hop (`src/kvhawk/decode_time_retrieval.py`, `results/V110_DECODE_TIME_RETRIEVAL_REPORT.md`, `results/V110_SPRINT3_DEPTHSPLIT_REPORT.md`):**
+  - **`16/16` (`100%`)** exact recall & parity vs full BF16 re-prefill at **`4.23×`** median Blackwell / **`8.49×`** L4 speedup (`93.08 ms` vs `393.49 ms`), `0` runaway loops.
+  - **`LOCKS-SVD` (`KVH-231`):** **`100.0%` R@1/R@4/R@8** on **unseen external domains** (vs `0.0%` fixed PCA) in **`0.289 ms`** CPU with zero retraining.
+  - **Silent 2-hop multi-file retrieval (`0` extra output tokens):** **`4/4` (`100%`)** unseen external domains / `6/8` (`75%`) overall at **`7.52×`** speedup (`729.0 ms` vs `5,481.2 ms`).
+- **Play 3 Multimodal `.kvimage` Cartridges (`src/kvhawk/multimodal_kvimage.py`, `results/V110_PLAY3_MULTIMODAL_KVIMAGE_REPORT.md`):**
+  - Completes Frontier Trifecta (Play 1 + 2 + 3) on `Qwen2.5-VL-7B-Instruct` (`b"KVMM"` 2D/M-RoPE decoupled vision + code state): **`0.000 ms` ViT re-encode** (`0` vision calls on 12 reloads vs `63.0 ms`), **`12/12` (`100%`)** BF16 parity across live code edits shifting `t_offset`, **`6.48×`** E2E TTFT (`122.81 ms` vs `795.85 ms`), **`5.12×`** KV cut, `12/12` BlockJack tamper catch.
+- **Track 1 Live `vLLM 0.34.0` Paged 3-Bit Offload/Reload (`src/kvhawk/vllm_connector.py`, `results/V090_VLLM_PAGED_OFFLOAD_RECEIPT.md`):**
+  - Per-block channel mean-centering + `request_finished_all_groups delay_free=False` resolved post-mutation handoff → **`12/12`** grounded accuracy, **`0`** stale leaks, **`14.50×`** post-eviction TTFT (`352.08 ms` vs `5,103.42 ms`), **`99.6%`** FA-2 decode retention, **`4.72×`** host RAM cut, `1024/1024` BlockJack MACs.
+
+### Honest Misses
+- **Zero-Training `CoMem-DepthSplit [j:L]` Cliff:** Skipping lower layers `[0:j)` without LoRA fusion drops 1-hop recall from `16/16` (`j=0`) to `11/16` (`j=7`) and `2/16` (`j=14`). Keep `j=0` for zero-training production deployments; LoRA fusion adapters target `v1.2.0`.
+
+---
+
 ## `v1.0.0` — Parallel Action Cartridges (`.kvskill`), 1.1T Ergo AirLLM & Blackwell `SM120`, Cross-Model Teleportation & vLLM V1 Connector — 2026-12-02
 
 ### Added

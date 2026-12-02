@@ -23,7 +23,7 @@ def test_pyproject_metadata_scripts_crypto_and_zero_gpu_base_deps():
 
     project = data["project"]
     assert project["name"] == "kvhawk"
-    assert project["version"] == "1.0.0"
+    assert project["version"] == "1.1.0"
     desc_lower = project["description"].lower()
     assert "docker" in desc_lower and "memory" in desc_lower
 
