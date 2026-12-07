@@ -1,0 +1,169 @@
+{
+  "schema": "kvhawk.v244_star_topology/train_v1",
+  "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "topology": "O(N)_star_frozen_e4b_hub",
+  "qwen3_loaded_during_training": false,
+  "frozen_e4b_bf16_sha256": "11e98dcd983e6480fe16e2f7584f046f90a1dbe1ec3454b648691ac9857b9e0c",
+  "frozen_e4b_qat3bit_sha256": "fa6695de8c4d15e7fe308d706888291cbc42411e1643b40f135df171c5b7a062",
+  "frozen_hub_bit_exact_verified": true,
+  "hub_dim": 3072,
+  "num_bands": 6,
+  "llama3_star_layer_groups": [
+    [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    [
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    [
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    [
+      20,
+      21,
+      22,
+      23,
+      24,
+      25
+    ],
+    [
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ]
+  ],
+  "llama3_star_group_dims": [
+    5120,
+    5120,
+    5120,
+    5120,
+    6144,
+    6144
+  ],
+  "llama3_precheck": {
+    "max_rope_inv_err": 1.9073486328125e-06,
+    "kproj_diff": 0.03965139389038086,
+    "kproj_min_cos": 0.9999976754188538,
+    "native_oracle_semcf_norm_em": 1.0,
+    "native_oracle_codeqa_norm_em": 0.85,
+    "native_oracle_combined_norm_em": 0.9333,
+    "native_splice_48_semcf_norm_em": 0.96,
+    "native_splice_48_codeqa_norm_em": 0.8,
+    "native_splice_48_combined_norm_em": 0.8889,
+    "native_splice_48_codeqa_vs_oracle": 0.9412,
+    "native_splice_48_combined_vs_oracle": 0.9524
+  },
+  "e4b_meta": {
+    "model_id": "google/gemma-4-E4B-it",
+    "dtype": "torch.bfloat16",
+    "num_hidden_layers": 42,
+    "num_kv_shared_layers": 18,
+    "first_kv_shared_layer_idx": 24,
+    "physical_global_layers": [
+      5,
+      11,
+      17,
+      23
+    ],
+    "physical_swa_layers": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9,
+      10,
+      12,
+      13,
+      14,
+      15,
+      16,
+      18,
+      19,
+      20,
+      21,
+      22
+    ],
+    "sliding_window": 512,
+    "cpu_ple": {
+      "cpu_ple_active": true,
+      "ple_saved_gib": 5.25
+    },
+    "cpu_ple_max_diff": 0.0,
+    "load_time_s": 3.45,
+    "vram_allocated_gib": 24.507
+  },
+  "llama3_meta": {
+    "model_id": "NousResearch/Meta-Llama-3.1-8B-Instruct",
+    "requested_model_id": "NousResearch/Meta-Llama-3.1-8B-Instruct",
+    "used_fallback": false,
+    "num_hidden_layers": 32,
+    "num_attention_heads": 32,
+    "num_key_value_heads": 8,
+    "head_dim": 128,
+    "deltanet_layers": 0,
+    "nope_layers": 0,
+    "looping": false,
+    "load_time_s": 4.63,
+    "vram_allocated_gib": 14.958
+  },
+  "phase0_e2l": {
+    "angle_deg": 21.2667,
+    "theta_eff_deg": 21.2667,
+    "mean_cos_k": 0.931902,
+    "rel_l2_k": 0.356657,
+    "centered_angle_deg": 39.2424,
+    "centered_mean_cos_k": 0.774477,
+    "centered_rel_l2_k": 0.623304,
+    "centered_r2_k": 0.611492,
+    "dc_only_angle_deg": 35.5672,
+    "sigma_active_cross": 0.387809,
+    "sigma_null_cross": 0.611826
+  },
+  "phase0_l2e": {
+    "angle_deg": 40.1431,
+    "theta_eff_deg": 40.1431,
+    "mean_cos_k": 0.764437,
+    "rel_l2_k": 0.662996,
+    "centered_angle_deg": 47.3457,
+    "centered_mean_cos_k": 0.677573,
+    "centered_rel_l2_k": 0.774038,
+    "centered_r2_k": 0.400866,
+    "dc_only_angle_deg": 59.1611,
+    "sigma_active_cross": 0.454136,
+    "sigma_null_cross": 0.615978
+  },
+  "stage1_loss_start": 1.4266,
+  "stage1_loss_end": 0.6151,
+  "stage1_e2l_kl_end": 0.0798,
+  "stage1_l2e_kl_end": 0.5025,
+  "stage1_v_conc_ratio_start": 1.1216,
+  "stage1_v_conc_ratio_end": 1.244,
+  "stage1_mean_wt_pct_gt_1": 21.25,
+  "train_elapsed_s": 1898.38
+}

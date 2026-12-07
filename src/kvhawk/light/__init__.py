@@ -1,4 +1,4 @@
-"""KVHawk v2.4.0 "Plato's Light" (`.kvlight v1.0`) — Universal Pre-RoPE Latent Bus.
+"""KVHawk v2.4.5 "Plato's Light" (`.kvlight v1.0`) — Universal Pre-RoPE Latent Bus.
 
 Strictly `ZERO_TORCH_OK` on import.
 """
@@ -16,6 +16,15 @@ from .fit_spoke import (
     deterministic_head_assignment,
     fit_head_local_read_head,
     fit_semi_orthogonal_procrustes,
+)
+from .hub_lock import (
+    HubLockConfig,
+    compute_hub_gauge_lock_loss,
+    compute_token_attention_weights,
+    compute_unaligned_moment_tether,
+    hub_read_noise_schedule,
+    inject_hub_read_noise,
+    safe_residual_out_scale,
 )
 from .pls_hub import (
     PLSHubResult,
@@ -87,6 +96,7 @@ __all__ = [
     "CanonicalSpineBand",
     "CanonicalSpineBuilder",
     "DEFAULT_LOCAL_SEAM_TOKENS",
+    "HubLockConfig",
     "KNOWN_MODEL_BAND_PROFILES",
     "KVKEY_SCHEMA",
     "KVKeyAdapterPackage",
@@ -115,20 +125,26 @@ __all__ = [
     "build_depth_window",
     "compute_ess",
     "compute_ess_clamped_weights",
+    "compute_hub_gauge_lock_loss",
     "compute_logit_kl",
+    "compute_token_attention_weights",
+    "compute_unaligned_moment_tether",
     "deterministic_head_assignment",
     "evaluate_true_cross_family_angle",
     "extract_hf_token_byte_spans",
     "fit_cross_covariance_pls_hub",
     "fit_head_local_read_head",
     "fit_semi_orthogonal_procrustes",
+    "hub_read_noise_schedule",
     "identity_spoke_mount_np",
+    "inject_hub_read_noise",
     "invert_rope",
     "kl_splice_tether_loss_np",
     "kl_splice_tether_loss_torch",
     "mount_kvlight_bytes_fast",
     "pack_3bit_indices",
     "pack_unit_sphere_3bit",
+    "safe_residual_out_scale",
     "select_transfer_layer_pairing",
     "stopgrad_cosine_alignment_loss_np",
     "stopgrad_cosine_alignment_torch",

@@ -1,0 +1,103 @@
+{
+  "schema": "kvhawk.v243b_pls_e4b_qwen3/train_v1",
+  "gpu_name": "NVIDIA A100-SXM4-40GB",
+  "deltanet_layers": 0,
+  "nope_layers": 0,
+  "looping": false,
+  "hub_dim": 3072,
+  "num_bands": 6,
+  "qwen3_precheck": {
+    "skipped": true
+  },
+  "e4b_meta": {
+    "model_id": "google/gemma-4-E4B-it",
+    "dtype": "torch.bfloat16",
+    "num_hidden_layers": 42,
+    "num_kv_shared_layers": 18,
+    "first_kv_shared_layer_idx": 24,
+    "physical_global_layers": [
+      5,
+      11,
+      17,
+      23
+    ],
+    "physical_swa_layers": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9,
+      10,
+      12,
+      13,
+      14,
+      15,
+      16,
+      18,
+      19,
+      20,
+      21,
+      22
+    ],
+    "sliding_window": 512,
+    "cpu_ple": {
+      "cpu_ple_active": true,
+      "ple_saved_gib": 5.25
+    },
+    "cpu_ple_max_diff": 0.0,
+    "load_time_s": 62.11,
+    "vram_allocated_gib": 9.542
+  },
+  "qwen3_meta": {
+    "model_id": "Qwen/Qwen3-8B",
+    "num_hidden_layers": 36,
+    "num_attention_heads": 32,
+    "num_key_value_heads": 8,
+    "head_dim": 128,
+    "deltanet_layers": 0,
+    "nope_layers": 0,
+    "load_time_s": 57.45,
+    "vram_allocated_gib": 23.907
+  },
+  "phase0_e2q": {
+    "angle_deg": 25.2533,
+    "theta_eff_deg": 25.2533,
+    "mean_cos_k": 0.904431,
+    "rel_l2_k": 0.289074,
+    "centered_angle_deg": 42.7106,
+    "centered_mean_cos_k": 0.73479,
+    "centered_rel_l2_k": 0.661756,
+    "centered_r2_k": 0.56208,
+    "dc_only_angle_deg": 40.2286,
+    "sigma_active_cross": 0.442786,
+    "sigma_null_cross": 0.673916
+  },
+  "phase0_q2e": {
+    "angle_deg": 37.4381,
+    "theta_eff_deg": 37.4381,
+    "mean_cos_k": 0.79401,
+    "rel_l2_k": 0.608661,
+    "centered_angle_deg": 44.752,
+    "centered_mean_cos_k": 0.71016,
+    "centered_rel_l2_k": 0.708455,
+    "centered_r2_k": 0.498092,
+    "dc_only_angle_deg": 59.4592,
+    "sigma_active_cross": 0.432281,
+    "sigma_null_cross": 0.583291
+  },
+  "stage1_loss_start": 1.7786,
+  "stage1_loss_end": 0.7609,
+  "stage1_v_conc_ratio_start": 0.5689,
+  "stage1_v_conc_ratio_end": 0.4684,
+  "stage1_mean_wt_pct_gt_1": 22.31,
+  "hub_lock": true,
+  "max_residual_out_scale": 1.0,
+  "lambda_o_cos": 1.5,
+  "stage1_gauge_cos_k_end": 0.5994,
+  "stage1_gauge_angle_deg_k_end": 53.18,
+  "train_elapsed_s": 3535.34
+}

@@ -62,7 +62,11 @@ jobs:
             --ignore=tests/test_v228_strict_kvlight_cpu.py \
             --ignore=tests/test_v229_platos_cave_trickshot_cpu.py \
             --ignore=tests/test_v231_inverted_trickshot_cpu.py \
-            --ignore=tests/test_v243_pls_hub_cpu.py
+            --ignore=tests/test_v235b_qwen3_32k_cpu.py \
+            --ignore=tests/test_v243_pls_hub_cpu.py \
+            --ignore=tests/test_v244_star_topology_cpu.py \
+            --ignore=tests/test_v244b_star_inkling_cpu.py \
+            --ignore=tests/test_v245_hub_lock.py
 
       - name: Run full TRITON_INTERPRET suite (Linux py3.12)
         if: runner.os == 'Linux' && matrix.python-version == '3.12'
@@ -96,7 +100,13 @@ jobs:
             tests/test_v225_utf8_span_lattice_cpu.py \
             tests/test_v229_platos_cave_trickshot_cpu.py \
             tests/test_v231_inverted_trickshot_cpu.py \
-            tests/test_v243_pls_hub_cpu.py
+            tests/test_v235b_qwen3_32k_cpu.py \
+            tests/test_v243_pls_hub_cpu.py \
+            tests/test_v244_star_topology_cpu.py \
+            tests/test_v244b_star_inkling_cpu.py \
+            tests/test_v245_hub_lock.py \
+            tests/test_audit_platos_light_receipts.py \
+            tests/test_v260_live_whisker_cpu.py
 
   frozen-integrity:
     name: Frozen Artifact SHA-256 Integrity
@@ -110,6 +120,21 @@ jobs:
           sha256sum -c results/SHA256SUMS.txt
           sha256sum -c results/SHA256SUMS_v02.txt
           sha256sum -c benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256
+
+      - name: Run zero-dependency Plato's Light public skeptic auditor
+        run: |
+          python3 scripts/audit_platos_light_receipts.py \
+            --eval-script benchmarks/v228/eval_kvlight_strict.py \
+            --jsonl \
+              results/v234/v234_eval_rev5_strict_examples.jsonl \
+              results/v243b/v243b_pls_strict_examples.jsonl \
+              results/platos_light_qualia_blackwell/v243b_fix/v243b_pls_strict_examples.jsonl \
+              results/v245_stage1/v245_stage1_e4b_qwen3_strict_examples.jsonl \
+              results/platos_light_qualia_blackwell/v244_star/v244_star_strict_examples.jsonl \
+            --triton-bench \
+              results/v235/triton_mount_a100_real_prefill_bench.json \
+              results/platos_light_qualia_blackwell/v235b_triton_mount_qwen3_32k.json \
+            --quiet
 
   packaging-hygiene:
     name: Packaging, Zero-GPU Import & Hygiene
@@ -159,9 +184,10 @@ jobs:
               leaked = [m for m in FORBIDDEN if m in sys.modules]
               assert not leaked, f"GPU dependency leaked during {mod_name} --help: {leaked}"
           __import__("kvhawk.light")
+          __import__("kvhawk.live")
           leaked_light = [m for m in FORBIDDEN if m in sys.modules]
-          assert not leaked_light, f"GPU dependency leaked during import kvhawk.light: {leaked_light}"
-          print("CLI --help + kvhawk.light zero-GPU import check PASSED")
+          assert not leaked_light, f"GPU dependency leaked during import kvhawk.light / kvhawk.live: {leaked_light}"
+          print("CLI --help + kvhawk.light + kvhawk.live zero-GPU import check PASSED")
           PY
 
       - name: Scan repository for hardcoded credentials and local-home path leaks

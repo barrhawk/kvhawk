@@ -13,12 +13,17 @@ Strictly `ZERO_TORCH_OK` on import:
 """
 from __future__ import annotations
 
+import io
+import json
 import os
+import struct
 import time
+import zipfile
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from numpy.lib import format as _npy_format
 
 from .spec import (
     CANONICAL_HEAD_DIM,
@@ -49,6 +54,141 @@ class KVLightMountResult:
     timings_ms: dict[str, float]
     wire_bytes: int
     backend: str
+
+
+_KVLIGHT_REQUIRED_NPZ_MEMBERS: tuple[str, ...] = (
+    "header_json.npy",
+    "seam_text_utf8.npy",
+    "k_packed_3bit.npy",
+    "v_packed_3bit.npy",
+    "k_log_gain_fp16.npy",
+    "v_log_gain_fp16.npy",
+    "k_mean_offset_fp16.npy",
+    "v_mean_offset_fp16.npy",
+)
+
+
+class _MemoryViewReader:
+    """Zero-copy seekable read-only stream over a `memoryview` (avoids `io.BytesIO` full copy)."""
+
+    __slots__ = ("_mv", "_pos", "_len")
+
+    def __init__(self, mv: memoryview) -> None:
+        self._mv = mv
+        self._pos = 0
+        self._len = len(mv)
+
+    def seekable(self) -> bool:
+        return True
+
+    def readable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._pos
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        if whence == io.SEEK_SET:
+            new_pos = offset
+        elif whence == io.SEEK_CUR:
+            new_pos = self._pos + offset
+        elif whence == io.SEEK_END:
+            new_pos = self._len + offset
+        else:
+            raise ValueError(f"Invalid whence: {whence}")
+        if new_pos < 0:
+            raise ValueError("Negative seek position")
+        self._pos = new_pos
+        return self._pos
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            out = self._mv[self._pos :].tobytes()
+            self._pos = self._len
+            return out
+        end = min(self._len, self._pos + size)
+        out = self._mv[self._pos : end].tobytes()
+        self._pos = end
+        return out
+
+
+def _read_npy_view_from_stored_zip_member(
+    mv: memoryview,
+    info: zipfile.ZipInfo,
+) -> np.ndarray | None:
+    """Return a zero-copy NumPy view into an uncompressed (`ZIP_STORED`) `.npy` member."""
+    if info.compress_type != zipfile.ZIP_STORED:
+        return None
+    lh_off = int(info.header_offset)
+    if lh_off + 30 > len(mv):
+        return None
+    sig, _, _, _, _, _, _, _, _, fname_len, extra_len = struct.unpack_from("<4sHHHHHIIIHH", mv, lh_off)
+    if sig != b"PK\x03\x04":
+        return None
+    npy_start = lh_off + 30 + int(fname_len) + int(extra_len)
+    npy_end = npy_start + int(info.file_size)
+    if npy_end > len(mv):
+        return None
+
+    # Parse only the small `.npy` header without touching the bulk array payload
+    hdr_probe_end = min(npy_end, npy_start + 4096)
+    bio = _MemoryViewReader(mv[npy_start:hdr_probe_end])
+    version = _npy_format.read_magic(bio)
+    if version == (1, 0):
+        shape, fortran_order, dtype = _npy_format.read_array_header_1_0(bio)
+    elif version == (2, 0):
+        shape, fortran_order, dtype = _npy_format.read_array_header_2_0(bio)
+    else:
+        return None
+    if fortran_order or dtype.hasobject or not dtype.isnative:
+        return None
+    data_start = npy_start + bio.tell()
+    count = 1
+    for dim in shape:
+        count *= int(dim)
+    expected_nbytes = count * int(dtype.itemsize)
+    if data_start + expected_nbytes > npy_end:
+        return None
+    return np.frombuffer(mv, dtype=dtype, count=count, offset=data_start).reshape(shape)
+
+
+def parse_kvlight_packed_buffers(
+    raw_bytes: bytes | bytearray | memoryview | KVLightPayload,
+) -> KVLightPayload:
+    """Parse `.kvlight v1.0` packed wire bytes into a `KVLightPayload` without unpacking 3-bit codes.
+
+    Strictly `ZERO_TORCH_OK`. Uses a zero-copy `memoryview` slice directly into uncompressed
+    (`ZIP_STORED`) `np.savez` containers to avoid copying tens of megabytes on CPU before
+    PCIe H2D transfer, with automatic fallback to `KVLightPayload.from_bytes()` for compressed
+    or non-standard archives.
+    """
+    if isinstance(raw_bytes, KVLightPayload):
+        return raw_bytes
+    mv = memoryview(raw_bytes)
+    try:
+        with zipfile.ZipFile(_MemoryViewReader(mv), mode="r") as zf:
+            infos = {name: zf.getinfo(name) for name in _KVLIGHT_REQUIRED_NPZ_MEMBERS}
+        views: dict[str, np.ndarray] = {}
+        for name, info in infos.items():
+            arr = _read_npy_view_from_stored_zip_member(mv, info)
+            if arr is None:
+                return KVLightPayload.from_bytes(bytes(mv))
+            views[name[:-4]] = arr
+        header_dict = json.loads(views["header_json"].tobytes().decode("utf-8"))
+        header = KVLightHeader.from_dict(header_dict)
+        seam = views["seam_text_utf8"].tobytes()
+        return KVLightPayload(
+            header=header,
+            k_packed_3bit=views["k_packed_3bit"],
+            v_packed_3bit=views["v_packed_3bit"],
+            k_log_gain_fp16=views["k_log_gain_fp16"],
+            v_log_gain_fp16=views["v_log_gain_fp16"],
+            k_mean_offset_fp16=views["k_mean_offset_fp16"],
+            v_mean_offset_fp16=views["v_mean_offset_fp16"],
+            seam_text_utf8=seam,
+        )
+    except Exception:
+        return KVLightPayload.from_bytes(bytes(mv))
 
 
 def _validate_packed_shapes(
@@ -524,7 +664,10 @@ def unpack_kvlight_3bit_triton(
 
     def _to_dev_tensor(x: Any, expected_dtype: Any) -> Any:
         if isinstance(x, np.ndarray):
-            t = torch.from_numpy(np.ascontiguousarray(x))
+            arr_c = np.ascontiguousarray(x)
+            if not arr_c.flags.writeable:
+                arr_c = np.array(arr_c, copy=True, order="C")
+            t = torch.from_numpy(arr_c)
         else:
             t = x
         if t.dtype != expected_dtype:
@@ -663,14 +806,17 @@ def mount_kvlight_bytes_fast(
         payload = raw_bytes
         wire_bytes = payload.nbytes()
     else:
-        raw = bytes(raw_bytes)
-        wire_bytes = len(raw)
-        payload = KVLightPayload.from_bytes(raw)
+        wire_bytes = len(raw_bytes)
+        payload = parse_kvlight_packed_buffers(raw_bytes)
     parse_ms = (time.perf_counter() - t_parse0) * 1000.0
 
     is_interpret = os.environ.get("TRITON_INTERPRET", "0") == "1"
     is_cuda = _is_cuda_device_arg(device)
-    needs_torch = is_cuda or is_interpret or (spoke is not None and hasattr(spoke, "read_from_canonical"))
+    needs_torch = (
+        is_cuda
+        or (bool(use_triton) and is_interpret)
+        or (spoke is not None and hasattr(spoke, "read_from_canonical"))
+    )
 
     band_keys = _resolve_band_keys(payload, spoke)
 
@@ -732,9 +878,16 @@ def mount_kvlight_bytes_fast(
         torch_dt = _resolve_torch_dtype(torch, out_dtype)
 
     def _h2d(arr: np.ndarray, dtype: Any) -> Any:
-        t = torch.from_numpy(np.ascontiguousarray(arr)).to(dtype=dtype)
+        arr_c = np.ascontiguousarray(arr)
         if pin_memory and target_dev.type == "cuda":
-            t = t.pin_memory()
+            host = torch.empty(arr_c.shape, dtype=dtype, pin_memory=True)
+            np.copyto(host.numpy(), arr_c)
+            return host.to(device=target_dev, non_blocking=non_blocking)
+        if not arr_c.flags.writeable:
+            arr_c = np.array(arr_c, copy=True, order="C")
+        t = torch.from_numpy(arr_c)
+        if t.dtype != dtype:
+            t = t.to(dtype=dtype)
         if target_dev.type != "cpu":
             t = t.to(device=target_dev, non_blocking=non_blocking)
         return t
@@ -828,6 +981,7 @@ __all__ = [
     "CANONICAL_NUM_HEADS",
     "KVLightMountResult",
     "mount_kvlight_bytes_fast",
+    "parse_kvlight_packed_buffers",
     "unpack_kvlight_3bit_cpu",
     "unpack_kvlight_3bit_triton",
     "unpack_kvlight_payload_cpu",

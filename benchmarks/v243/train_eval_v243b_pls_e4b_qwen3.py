@@ -59,14 +59,21 @@ from kvhawk.light import (
     CANONICAL_HEAD_DIM,
     CANONICAL_NUM_HEADS,
     DEFAULT_LOCAL_SEAM_TOKENS,
+    HubLockConfig,
     KVLightHeader,
     KVLightPayload,
     PLSHubResult,
     Utf8SpanLattice,
     attention_weighted_v_concentration_loss,
+    compute_hub_gauge_lock_loss,
+    compute_token_attention_weights,
+    compute_unaligned_moment_tether,
     evaluate_true_cross_family_angle,
     extract_hf_token_byte_spans,
     fit_cross_covariance_pls_hub,
+    hub_read_noise_schedule,
+    inject_hub_read_noise,
+    safe_residual_out_scale,
     wrong_cartridge_contrastive_kl_margin_loss,
 )
 from kvhawk.light.trickshot import apply_rotary_pos_emb_torch
@@ -137,7 +144,19 @@ class V243bTrainConfig:
     lambda_contrastive_margin: float = 1.0
     lambda_coupled_wo: float = 0.5
     lambda_v_conc: float = 1.0
-    lambda_o_cos: float = 0.5
+    lambda_o_cos: float = 1.5
+
+    # v2.4.5 Hub-Locked Star-Topology recipe (fixes Q3 out_scale blowup + 2-hop gauge drift)
+    hub_lock: bool = True
+    max_residual_out_scale: float = 1.0
+    gauge_bank_rows: int = 2048
+    gauge_batch_size: int = 256
+    lambda_gauge_mse: float = 0.50
+    lambda_gauge_cos: float = 0.50
+    lambda_moment_tether: float = 0.15
+    read_noise_rel_std_bf16: float = 0.08
+    read_noise_rel_std_qat: float = 0.12
+    read_noise_rank_mix: float = 0.35
 
     seed: int = 2026243
 
@@ -690,6 +709,7 @@ def _build_pls_spoke_classes():
             *,
             pls_k: GroupedPLSHubResult,
             pls_v: GroupedPLSHubResult,
+            max_out_scale: float = 1.0,
         ) -> None:
             for kv, pls in (("k", pls_k), ("v", pls_v)):
                 assert pls.W_A_to_hub.shape == (self.flat_dim, self.hub_dim)
@@ -697,11 +717,17 @@ def _build_pls_spoke_classes():
                 getattr(self, f"mu_{kv}").copy_(torch.from_numpy(pls.mu_A.astype(np.float32)))
                 getattr(self, f"pls_write_{kv}").weight.copy_(torch.from_numpy(pls.W_A_to_hub.T.astype(np.float32)))
                 getattr(self, f"pls_read_{kv}").weight.copy_(torch.from_numpy(pls.W_hub_to_A.T.astype(np.float32)))
-                # Scale read_mlp output to 2x target per-coord dynamic std so small-scale
-                # k_norm tensors (e.g. E4B K sigma_A=3.42, coord_rms=0.053) are never swamped.
+                # Bounded scale-normalized residual out_scale (v2.4.5): shrinks small-sigma
+                # k_norm tensors (E4B K = 0.1068) while capping large-sigma outputs <= max_out_scale.
                 sig_a = float(pls.band_hubs[0].sigma_A)
-                coord_rms_a = max(sig_a / math.sqrt(float(self.flat_dim)), 1e-3)
-                getattr(self, f"read_mlp_{kv}").out_scale.fill_(2.0 * coord_rms_a * self.out_scale)
+                getattr(self, f"read_mlp_{kv}").out_scale.fill_(
+                    safe_residual_out_scale(
+                        sig_a,
+                        self.flat_dim,
+                        base_out_scale=self.out_scale,
+                        max_out_scale=max_out_scale,
+                    )
+                )
                 getattr(self, f"write_mlp_{kv}").out_scale.fill_(self.out_scale)
                 nn.init.zeros_(getattr(self, f"write_mlp_{kv}").fc2.weight)
                 nn.init.zeros_(getattr(self, f"write_mlp_{kv}").fc2.bias)
@@ -909,6 +935,7 @@ def _build_pls_spoke_classes():
             *,
             pls_k: GroupedPLSHubResult,
             pls_v: GroupedPLSHubResult,
+            max_out_scale: float = 1.0,
         ) -> None:
             for kv, pls in (("k", pls_k), ("v", pls_v)):
                 assert len(pls.band_hubs) == self.num_bands
@@ -923,8 +950,14 @@ def _build_pls_spoke_classes():
                     getattr(self, f"mu_{kv}_{b}").copy_(torch.from_numpy(bh.mu_B.astype(np.float32)))
                     wr_list[b].weight.copy_(torch.from_numpy(bh.W_B_to_hub.T.astype(np.float32)))
                     rd_list[b].weight.copy_(torch.from_numpy(bh.W_hub_to_B.T.astype(np.float32)))
-                    coord_rms_b = max(float(bh.sigma_B) / math.sqrt(float(g_dim)), 1e-3)
-                    rmlp_list[b].out_scale.fill_(2.0 * coord_rms_b * self.out_scale)
+                    rmlp_list[b].out_scale.fill_(
+                        safe_residual_out_scale(
+                            float(bh.sigma_B),
+                            g_dim,
+                            base_out_scale=self.out_scale,
+                            max_out_scale=max_out_scale,
+                        )
+                    )
                     wmlp_list[b].out_scale.fill_(self.out_scale)
                     nn.init.zeros_(wmlp_list[b].fc2.weight)
                     nn.init.zeros_(wmlp_list[b].fc2.bias)
@@ -2735,13 +2768,33 @@ def run_strict_crossfamily_eval_rev5(
             "bf16_vs_3bit_delta": strict_eval.compute_bf16_vs_3bit_delta(bf16_res, bit3_res),
         }
 
-    latency_table = strict_eval.benchmark_context_scaling_latency(
-        num_global_bands=int(num_bands),
-        target_layers=len(E4B_GLOBAL_LAYERS),
-        spoke=e4b_spokes["3bit"].to(device),
-        device=device,
-        seam_tokens=seam_tokens,
-    )
+    # Free eval caches before 32K latency bench so 40GB A100 never OOMs after all 1,820 records finish!
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    lat_spoke = e4b_spokes["3bit"].to(device)
+    try:
+        latency_table = strict_eval.benchmark_context_scaling_latency(
+            num_global_bands=int(num_bands),
+            target_layers=len(E4B_GLOBAL_LAYERS),
+            spoke=lat_spoke,
+            device=device,
+            seam_tokens=seam_tokens,
+        )
+    except torch.OutOfMemoryError:
+        _log("[v243b] CUDA OOM in legacy 32K eager latency bench on <=40GB VRAM; falling back to CPU latency bench (real Triton 32K bench is v2.3.5b).")
+        lat_spoke.cpu()
+        gc.collect()
+        torch.cuda.empty_cache()
+        latency_table = strict_eval.benchmark_context_scaling_latency(
+            num_global_bands=int(num_bands),
+            target_layers=len(E4B_GLOBAL_LAYERS),
+            spoke=lat_spoke,
+            device=torch.device("cpu"),
+            seam_tokens=seam_tokens,
+        )
+    finally:
+        lat_spoke.cpu()
     report = {
         "schema": strict_eval.EVAL_SCHEMA_VERSION,
         "experiment": "v2.4.3b-pls-hub-e4b-qwen3-8b",
@@ -3227,6 +3280,8 @@ def run_live_v243b(
     chunks = corpus["chunks"]
     perm = rng.permutation(len(chunks))
     val_chunk_set: set[int] = set()
+    gauge_bank: dict[str, torch.Tensor] | None = None
+    gauge_bank_path = output_dir / "v243b_gauge_bank.pt"
 
     if resume_from_step500:
         import shutil
@@ -3258,6 +3313,10 @@ def run_live_v243b(
             phase0_e2q = hub_meta.get("phase0_e2q", phase0_e2q)
             phase0_q2e = hub_meta.get("phase0_q2e", phase0_q2e)
             del hub_meta
+        src_gbank = src_dir / "v243b_gauge_bank.pt"
+        if cfg.hub_lock and src_gbank.exists():
+            gauge_bank = torch.load(src_gbank, map_location="cpu", weights_only=False)
+            _log(f"[Resume Step 500] Loaded Phase-0 gauge bank: N={int(gauge_bank['e4b_k'].shape[0])}")
         _log(f"[Resume Step 500] Loaded spokes + Phase 0 metadata: E4B->Q3={phase0_e2q} | Q3->E4B={phase0_q2e}")
         val_chunk_set.update(int(x) for x in perm[: cfg.phase0_val_seqs])
         start_step = cfg.stage1_bf16_steps + 1
@@ -3404,6 +3463,32 @@ def run_live_v243b(
             x_q3_v_val = x_q3_v_val[idx_v]
         del p0_pairs, tr_p0, val_p0
 
+        if cfg.hub_lock and cfg.gauge_bank_rows > 0:
+            n_tr_g = int(x_e4b_k_tr.shape[0])
+            n_g = min(int(cfg.gauge_bank_rows), n_tr_g)
+            idx_g = np.linspace(0, n_tr_g - 1, n_g, dtype=np.int64)
+            e4b_k_g = x_e4b_k_tr[idx_g].astype(np.float32)
+            # Dynamic key salience weights (higher weight on non-filler high-variance tokens)
+            dyn_energy = np.linalg.norm(e4b_k_g - e4b_k_g.mean(axis=0, keepdims=True), axis=-1)
+            w_tok_g = compute_token_attention_weights(
+                torch.from_numpy(dyn_energy),
+                uniform_mix=0.35,
+                max_clip=6.0,
+            ).float()
+            gauge_bank = {
+                "e4b_k": torch.from_numpy(x_e4b_k_tr[idx_g].astype(np.float16)),
+                "e4b_v": torch.from_numpy(x_e4b_v_tr[idx_g].astype(np.float16)),
+                "q3_k": torch.from_numpy(x_q3_k_tr[idx_g].astype(np.float16)),
+                "q3_v": torch.from_numpy(x_q3_v_tr[idx_g].astype(np.float16)),
+                "w_tok": w_tok_g,
+            }
+            del e4b_k_g, dyn_energy
+            torch.save(gauge_bank, gauge_bank_path)
+            _log(
+                f"[v2.4.5 Hub-Lock] Cached {n_g:,}-row Phase-0 span-aligned gauge bank "
+                f"(w_tok min={float(w_tok_g.min()):.2f} max={float(w_tok_g.max()):.2f})"
+            )
+
         _log(f"[Phase 0] Fitting 6-Band Cross-Covariance PLS Hub on N={x_e4b_k_tr.shape[0]:,} span-aligned tokens (max_rows={cfg.phase0_max_rows:,}, hub_dim={cfg.hub_dim})...")
         pls_k = fit_grouped_cross_covariance_pls_hub(
             x_e4b_k_tr,
@@ -3496,8 +3581,8 @@ def run_live_v243b(
             fc2_clamp=cfg.fc2_clamp,
             out_scale=cfg.residual_out_scale,
         ).to(device)
-        e4b_spoke.init_from_grouped_pls_hub(pls_k=pls_k, pls_v=pls_v)
-        q3_spoke.init_from_grouped_pls_hub(pls_k=pls_k, pls_v=pls_v)
+        e4b_spoke.init_from_grouped_pls_hub(pls_k=pls_k, pls_v=pls_v, max_out_scale=cfg.max_residual_out_scale)
+        q3_spoke.init_from_grouped_pls_hub(pls_k=pls_k, pls_v=pls_v, max_out_scale=cfg.max_residual_out_scale)
         _log(
             f"[Scale-Normalized Residual out_scale] E4B read_k={e4b_spoke.read_mlp_k.out_scale.item():.4f} "
             f"read_v={e4b_spoke.read_mlp_v.out_scale.item():.4f} | "
@@ -3900,8 +3985,44 @@ def run_live_v243b(
             out_m[li] = (k_src[idx_t].float().to(device), v_src[idx_t].float().to(device))
         return out_m
 
+    hub_lock_cfg = HubLockConfig(
+        max_residual_out_scale=cfg.max_residual_out_scale,
+        lambda_gauge_mse=cfg.lambda_gauge_mse,
+        lambda_gauge_cos=cfg.lambda_gauge_cos,
+        lambda_moment_tether=cfg.lambda_moment_tether,
+        lambda_o_cos_boost=cfg.lambda_o_cos,
+        read_noise_rel_std_bf16=cfg.read_noise_rel_std_bf16,
+        read_noise_rel_std_qat=cfg.read_noise_rel_std_qat,
+        read_noise_rank_mix=cfg.read_noise_rank_mix,
+        gauge_batch_size=cfg.gauge_batch_size,
+    )
+    if cfg.hub_lock:
+        _log(
+            f"[v2.4.5 Hub-Lock Active] lambda_o_cos={cfg.lambda_o_cos:.2f} "
+            f"gauge_mse={cfg.lambda_gauge_mse:.2f} gauge_cos={cfg.lambda_gauge_cos:.2f} "
+            f"moment={cfg.lambda_moment_tether:.2f} read_noise=({cfg.read_noise_rel_std_bf16:.2f}->{cfg.read_noise_rel_std_qat:.2f}) "
+            f"max_out_scale={cfg.max_residual_out_scale:.2f} bank_rows={int(gauge_bank['e4b_k'].shape[0]) if gauge_bank is not None else 0}"
+        )
+
+    def _flat_batch_to_kv_dict(
+        xk_flat: torch.Tensor,
+        xv_flat: torch.Tensor,
+        layers: tuple[int, ...],
+        n_kv: int,
+        d_head: int,
+    ) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
+        b_sz = int(xk_flat.shape[0])
+        xk_r = xk_flat.float().to(device).reshape(b_sz, len(layers), n_kv, d_head)
+        xv_r = xv_flat.float().to(device).reshape(b_sz, len(layers), n_kv, d_head)
+        return {li: (xk_r[:, idx], xv_r[:, idx]) for idx, li in enumerate(layers)}
+
     for step in range(start_step, stage1_total + 1):
         in_qat = step > cfg.stage1_bf16_steps
+        cur_read_noise = (
+            hub_read_noise_schedule(step, cfg.stage1_bf16_steps, cfg.stage1_qat_steps, hub_lock_cfg)
+            if cfg.hub_lock
+            else 0.0
+        )
         if not in_qat:
             cur_lr = _cosine_anneal(step, cfg.stage1_bf16_steps, cfg.stage1_bf16_lr, cfg.stage1_bf16_min_lr)
             cur_pls_rel = _cosine_anneal(
@@ -3962,7 +4083,14 @@ def run_live_v243b(
             q_ora_logits = q3_model.lm_head(item["q_last_hidden"].to(device)).float()
 
         can_e2q = e4b_spoke.write_to_canonical(e_pre_cut, quantize_3bit_ste=in_qat)
-        q3_hat = q3_spoke.read_from_canonical(can_e2q)
+        can_e2q_ref = (can_e2q[0].detach(), can_e2q[1].detach())
+        can_e2q_read = inject_hub_read_noise(
+            can_e2q,
+            rel_std=cur_read_noise,
+            rank_mix=hub_lock_cfg.read_noise_rank_mix,
+            training=cfg.hub_lock,
+        )
+        q3_hat = q3_spoke.read_from_canonical(can_e2q_read)
         q3_seam_gpu = _move_cache_tensors(item["q_seam_cache"], device, clone=True)
         q3_mount_cache = _mount_qwen3_spliced_cache(
             q3_tc=q3_tc,
@@ -4105,6 +4233,8 @@ def run_live_v243b(
         q_kl_m_val = float(q_kl_mounted.item())
         q_kl_w_val = float(q_kl_wrong.item())
         del (
+            can_e2q,
+            can_e2q_read,
             q3_mount_cache,
             q3_seam_gpu,
             q_o_mounted,
@@ -4157,7 +4287,13 @@ def run_live_v243b(
             e_ora_logits = _e4b_logits_from_hidden(e4b_model, item["e_last_hidden"].to(device))
 
         can_q2e = q3_spoke.write_to_canonical(q_pre_cut, quantize_3bit_ste=in_qat)
-        e4b_hat = e4b_spoke.read_from_canonical(can_q2e)
+        can_q2e_read = inject_hub_read_noise(
+            can_q2e,
+            rel_std=cur_read_noise,
+            rank_mix=hub_lock_cfg.read_noise_rank_mix,
+            training=cfg.hub_lock,
+        )
+        e4b_hat = e4b_spoke.read_from_canonical(can_q2e_read)
         e_seam_gpu = _move_cache_tensors(item["e_seam_cache"], device, clone=True)
         e_mount_cache = _mount_e4b_spliced_cache(
             e4b_adapter=e4b_adapter,
@@ -4286,11 +4422,45 @@ def run_live_v243b(
             + cfg.lambda_v_conc * (e_vconc / n_ev)
             + cfg.lambda_o_cos * (e_ocos / n_ev)
         )
+        g_diag: dict[str, float] = {"gauge_loss": 0.0, "gauge_cos_k": 0.0, "gauge_angle_deg_k": 90.0}
+        if cfg.hub_lock:
+            loss_moment = compute_unaligned_moment_tether(can_q2e, can_e2q_ref)
+            loss_q2e = loss_q2e + hub_lock_cfg.lambda_moment_tether * loss_moment
+            if gauge_bank is not None and int(gauge_bank["e4b_k"].shape[0]) > 0:
+                n_gb = int(gauge_bank["e4b_k"].shape[0])
+                g_bsz = min(int(hub_lock_cfg.gauge_batch_size), n_gb)
+                g_idx = torch.from_numpy(rng.choice(n_gb, size=g_bsz, replace=False))
+                g_e4b_kv = _flat_batch_to_kv_dict(
+                    gauge_bank["e4b_k"][g_idx], gauge_bank["e4b_v"][g_idx], E4B_GLOBAL_LAYERS, 2, 512
+                )
+                g_q3_kv = _flat_batch_to_kv_dict(
+                    gauge_bank["q3_k"][g_idx],
+                    gauge_bank["q3_v"][g_idx],
+                    QWEN3_LAYERS,
+                    QWEN3_NUM_KV_HEADS,
+                    QWEN3_HEAD_DIM,
+                )
+                g_w_tok = gauge_bank["w_tok"][g_idx].to(device)
+                with torch.no_grad():
+                    can_e_anchor = e4b_spoke.write_to_canonical(g_e4b_kv, quantize_3bit_ste=in_qat)
+                can_q_align = q3_spoke.write_to_canonical(g_q3_kv, quantize_3bit_ste=in_qat)
+                loss_gauge, g_diag = compute_hub_gauge_lock_loss(
+                    can_q_align,
+                    can_e_anchor,
+                    token_weights=g_w_tok,
+                    cfg=hub_lock_cfg,
+                )
+                loss_q2e = loss_q2e + loss_gauge
+                del g_e4b_kv, g_q3_kv, g_w_tok, can_e_anchor, can_q_align, loss_gauge
+            del loss_moment
         (0.5 * loss_q2e).backward()
         loss_q2e_val = float(loss_q2e.item())
         e_kl_m_val = float(e_kl_mounted.item())
         e_kl_w_val = float(e_kl_wrong.item())
         del (
+            can_e2q_ref,
+            can_q2e,
+            can_q2e_read,
             e_seam_gpu,
             e_o_mounted,
             e4b_hat,
@@ -4320,6 +4490,10 @@ def run_live_v243b(
                 "kl_mounted": step_kl_m,
                 "kl_wrong": step_kl_w,
                 "v_err_concentration_ratio": step_vratio,
+                "gauge_loss": float(g_diag["gauge_loss"]),
+                "gauge_cos_k": float(g_diag["gauge_cos_k"]),
+                "gauge_angle_deg_k": float(g_diag["gauge_angle_deg_k"]),
+                "read_noise_std": float(cur_read_noise),
             }
         )
 
@@ -4328,7 +4502,8 @@ def run_live_v243b(
             _log(
                 f"[Stage-1] step {step:3d}/{stage1_total} ({tag}) lr={cur_lr:.2e} loss={step_l:.4f} "
                 f"| E2Q kl={q_kl_m_val:.3f}/{q_kl_w_val:.3f} | Q2E kl={e_kl_m_val:.3f}/{e_kl_w_val:.3f} "
-                f"| v_conc={step_vratio:.4f} ({time.perf_counter() - t_s1:.1f}s)"
+                f"| v_conc={step_vratio:.4f} | g_ang={g_diag['gauge_angle_deg_k']:.1f}deg rn={cur_read_noise:.3f} "
+                f"({time.perf_counter() - t_s1:.1f}s)"
             )
 
         if step == cfg.stage1_bf16_steps:
@@ -4346,7 +4521,7 @@ def run_live_v243b(
 
     _reload_q3_tail()
     q3_cpu_shadow.clear()
-    del bank_specs, opt1, e4b_spoke, q3_spoke, e4b_wo_f32, q3_wo, e4b_gram, q3_gram, corpus
+    del bank_specs, gauge_bank, opt1, e4b_spoke, q3_spoke, e4b_wo_f32, q3_wo, e4b_gram, q3_gram, corpus
     gc.collect()
     torch.cuda.empty_cache()
 
@@ -4377,6 +4552,11 @@ def run_live_v243b(
         "stage1_v_conc_ratio_start": round(s1_hist[0]["v_err_concentration_ratio"], 4),
         "stage1_v_conc_ratio_end": round(s1_hist[-1]["v_err_concentration_ratio"], 4),
         "stage1_mean_wt_pct_gt_1": round(float(np.mean(pct_gt_1_hist)), 2),
+        "hub_lock": bool(cfg.hub_lock),
+        "max_residual_out_scale": float(cfg.max_residual_out_scale),
+        "lambda_o_cos": float(cfg.lambda_o_cos),
+        "stage1_gauge_cos_k_end": round(float(s1_hist[-1].get("gauge_cos_k", 0.0)), 4),
+        "stage1_gauge_angle_deg_k_end": round(float(s1_hist[-1].get("gauge_angle_deg_k", 90.0)), 2),
         "train_elapsed_s": round(time.perf_counter() - t_start, 2),
     }
     (output_dir / "v243b_pls_train_summary.json").write_text(json.dumps(train_summary, indent=2), encoding="utf-8")
@@ -4418,6 +4598,10 @@ def main() -> None:
     p.add_argument("--resume-from-step500", action="store_true")
     p.add_argument("--eval-only", action="store_true")
     p.add_argument("--resume-dir", type=Path, default=None)
+    p.add_argument("--hub-lock", dest="hub_lock", action="store_true", default=True)
+    p.add_argument("--no-hub-lock", dest="hub_lock", action="store_false")
+    p.add_argument("--lambda-o-cos", type=float, default=1.5)
+    p.add_argument("--lambda-gauge", type=float, default=0.5)
     args = p.parse_args()
 
     if args.dry_run_cpu:
@@ -4429,6 +4613,10 @@ def main() -> None:
         stage1_bank_size=int(args.stage1_bank_size),
         stage1_bf16_steps=int(args.stage1_bf16_steps),
         stage1_qat_steps=int(args.stage1_qat_steps),
+        hub_lock=bool(args.hub_lock),
+        lambda_o_cos=float(args.lambda_o_cos),
+        lambda_gauge_mse=float(args.lambda_gauge),
+        lambda_gauge_cos=float(args.lambda_gauge),
     )
     run_live_v243b(
         output_dir=args.output_dir,

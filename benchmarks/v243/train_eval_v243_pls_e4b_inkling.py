@@ -108,6 +108,7 @@ class PLSHubTrainConfig:
     phase0_train_seqs: int = 240
     phase0_val_seqs: int = 32
     phase0_seq_max_tokens: int = 320
+    phase0_max_rows: int = 24_000
 
     stage1_bank_size: int = 256
     stage1_bf16_steps: int = 500
@@ -117,6 +118,8 @@ class PLSHubTrainConfig:
     stage1_qat_lr: float = 4e-5
     stage1_qat_min_lr: float = 1e-5
     pls_base_lr_mult: float = 0.25
+    pls_base_rel_lr_bf16: float = 1.5e-3
+    pls_base_rel_lr_qat: float = 4.0e-4
     weight_decay: float = 1e-2
 
     residual_hidden_dim: int = 384
@@ -399,6 +402,12 @@ def _build_pls_spoke_class():
                 getattr(self, f"mu_{kv}").copy_(torch.from_numpy(mu_arr.astype(np.float32)))
                 getattr(self, f"pls_write_{kv}").weight.copy_(torch.from_numpy(w_wr.T.astype(np.float32)))
                 getattr(self, f"pls_read_{kv}").weight.copy_(torch.from_numpy(w_rd.T.astype(np.float32)))
+                # Scale read_mlp output to 2x target per-coord dynamic std so small-scale
+                # k_norm tensors (e.g. E4B K) are never swamped; keep write_mlp at 1.0x hub scale.
+                sig_side = float(pls.sigma_A if side == "A" else pls.sigma_B)
+                coord_rms = max(sig_side / math.sqrt(float(self.flat_dim)), 1e-3)
+                getattr(self, f"read_mlp_{kv}").out_scale.fill_(2.0 * coord_rms * self.out_scale)
+                getattr(self, f"write_mlp_{kv}").out_scale.fill_(self.out_scale)
                 nn.init.zeros_(getattr(self, f"write_mlp_{kv}").fc2.weight)
                 nn.init.zeros_(getattr(self, f"write_mlp_{kv}").fc2.bias)
                 nn.init.zeros_(getattr(self, f"read_mlp_{kv}").fc2.weight)
@@ -652,11 +661,17 @@ def _assert_zero_deltanet_layers(model: Any, model_name: str) -> None:
         raise RuntimeError(f"Expected pure-attention pair (0 DeltaNet layers) for {model_name}, found {deltanet_hits}")
 
 
-def load_inkling_bf16(model_id: str, device: Any) -> tuple[Any, Any, LoopedKVGeometry, dict[str, Any]]:
+def load_inkling_bf16(
+    model_id: str,
+    device: Any,
+    *,
+    max_memory: dict[Any, str] | None = None,
+) -> tuple[Any, Any, LoopedKVGeometry, dict[str, Any]]:
     import torch
     from transformers import AutoConfig, AutoTokenizer, Inkling2LoopForCausalLM
 
-    _log(f"Loading PURE BF16 {model_id} onto {device}...")
+    dmap: Any = "auto" if max_memory is not None else {"": device}
+    _log(f"Loading PURE BF16 {model_id} (device_map={dmap}, max_memory={max_memory})...")
     t0 = time.perf_counter()
     tok = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
     if tok.pad_token_id is None:
@@ -664,20 +679,25 @@ def load_inkling_bf16(model_id: str, device: Any) -> tuple[Any, Any, LoopedKVGeo
     cfg = AutoConfig.from_pretrained(model_id, trust_remote_code=True)
 
     experts_impl = "eager"
+    load_kwargs: dict[str, Any] = {
+        "dtype": torch.bfloat16,
+        "device_map": dmap,
+        "low_cpu_mem_usage": True,
+    }
+    if max_memory is not None:
+        load_kwargs["max_memory"] = max_memory
     try:
         model = Inkling2LoopForCausalLM.from_pretrained(
             model_id,
-            dtype=torch.bfloat16,
-            device_map={"": device},
             experts_implementation="grouped_mm",
+            **load_kwargs,
         )
         experts_impl = "grouped_mm"
     except Exception as exc:
         _log(f"Inkling grouped_mm fallback to eager: {exc}")
         model = Inkling2LoopForCausalLM.from_pretrained(
             model_id,
-            dtype=torch.bfloat16,
-            device_map={"": device},
+            **load_kwargs,
         )
     model.eval()
     for p in model.parameters():
@@ -689,9 +709,16 @@ def load_inkling_bf16(model_id: str, device: Any) -> tuple[Any, Any, LoopedKVGeo
         model_id=model_id,
     )
     assert tuple(geo.full_attention_cache_indices()) == INKLING_GLOBAL_VIRTUAL_LAYERS
+    vram_gib = (
+        round(torch.cuda.memory_allocated(device) / (1024.0 ** 3), 3)
+        if torch.cuda.is_available() and str(device) != "cpu"
+        else 0.0
+    )
     meta = {
         "model_id": model_id,
         "experts_implementation": experts_impl,
+        "device_map": str(dmap),
+        "vram_allocated_gib": vram_gib,
         "num_physical_layers": geo.num_physical_layers,
         "num_virtual_layers": geo.num_virtual_layers,
         "global_virtual_layers": list(INKLING_GLOBAL_VIRTUAL_LAYERS),
@@ -745,6 +772,7 @@ def _make_inkling_hybrid_masks(
     dtype: Any,
     sliding_window: int = 1024,
 ) -> dict[str, Any]:
+    """Additive float causal mask dict for Inkling-2-Mini `eager_attention_forward`."""
     import torch
 
     min_val = float(torch.finfo(dtype).min)
@@ -760,9 +788,12 @@ def _make_inkling_hybrid_masks(
         mask.masked_fill_(~allowed, min_val)
         return mask.unsqueeze(0).unsqueeze(0)
 
+    # DynamicCache SlidingWindowLayer stores at most (sliding_window - 1) past tokens.
+    swa_eff = (int(sliding_window) - 1) if int(swa_past_len) >= int(sliding_window) else int(swa_past_len)
     return {
         "full_attention": _causal_add(full_past_len, window=None),
-        "sliding_attention": _causal_add(swa_past_len, window=sliding_window),
+        "sliding_attention": _causal_add(swa_eff, window=sliding_window),
+        "linear_attention": None,
     }
 
 
@@ -783,20 +814,22 @@ def _e4b_logits_from_hidden(e4b_model: Any, hidden_states: Any) -> Any:
 
 
 def _move_cache_tensors(cache: Any, target_device: Any, *, clone: bool) -> Any:
+    """Move or clone all tensors inside a `DynamicCache` (including `conv_states`) to `target_device`."""
     import torch
 
     out = copy.deepcopy(cache) if clone else cache
     for ly in out.layers:
-        for attr in ("keys", "values", "conv_states", "_sliding_window_tensor"):
+        for attr in ("keys", "values", "_sliding_window_tensor", "cumulative_length_linear"):
             val = getattr(ly, attr, None)
             if isinstance(val, torch.Tensor):
                 setattr(ly, attr, val.detach().to(target_device))
-            elif isinstance(val, list):
-                setattr(
-                    ly,
-                    attr,
-                    [v.detach().to(target_device) if isinstance(v, torch.Tensor) else v for v in val],
-                )
+        cs = getattr(ly, "conv_states", None)
+        if isinstance(cs, dict):
+            ly.conv_states = {
+                k: (v.detach().to(target_device) if isinstance(v, torch.Tensor) else v) for k, v in cs.items()
+            }
+        elif isinstance(cs, list):
+            ly.conv_states = [v.detach().to(target_device) if isinstance(v, torch.Tensor) else v for v in cs]
         if hasattr(ly, "device"):
             ly.device = target_device
     return out
@@ -806,67 +839,55 @@ def _pad_batch_right(
     seqs: Sequence[Sequence[int]],
     pad_id: int,
     device: Any,
-) -> tuple[Any, dict[str, Any], Any]:
+) -> tuple[Any, Any, Any]:
+    """Right-pad variable-length token ID lists into `(input_ids, attention_mask, position_ids)`."""
     import torch
 
     bsz = len(seqs)
     max_len = max(len(s) for s in seqs)
     inp = torch.full((bsz, max_len), int(pad_id), dtype=torch.long, device=device)
-    pos = torch.zeros((bsz, max_len), dtype=torch.long, device=device)
-    pad_valid = torch.zeros((bsz, max_len), dtype=torch.bool, device=device)
-    for bi, s in enumerate(seqs):
-        n = len(s)
-        inp[bi, :n] = torch.tensor(s, dtype=torch.long, device=device)
-        pos[bi, :n] = torch.arange(n, dtype=torch.long, device=device)
-        pad_valid[bi, :n] = True
-
-    q_idx = torch.arange(max_len, device=device)[:, None]
-    k_idx = torch.arange(max_len, device=device)[None, :]
-    causal_full = k_idx <= q_idx
-    causal_swa = causal_full & ((q_idx - k_idx) < 1024)
-    min_val = float(torch.finfo(torch.bfloat16).min)
-
-    def _to_mask(base: torch.Tensor) -> torch.Tensor:
-        allowed = base.unsqueeze(0) & pad_valid.unsqueeze(1)
-        m = torch.zeros((bsz, 1, max_len, max_len), dtype=torch.bfloat16, device=device)
-        m.masked_fill_(~allowed.unsqueeze(1), min_val)
-        return m
-
-    return inp, {"full_attention": _to_mask(causal_full), "sliding_attention": _to_mask(causal_swa)}, pos
+    mask = torch.zeros((bsz, max_len), dtype=torch.long, device=device)
+    for b_idx, seq in enumerate(seqs):
+        n = len(seq)
+        if n > 0:
+            inp[b_idx, :n] = torch.tensor(seq, dtype=torch.long, device=device)
+            mask[b_idx, :n] = 1
+    pos = torch.arange(max_len, dtype=torch.long, device=device).unsqueeze(0).expand(bsz, -1)
+    return inp, mask, pos
 
 
 def _slice_batch_cache_item(batch_cache: Any, batch_idx: int, batch_size: int) -> Any:
+    """Slice one `batch_idx` out of a batched `DynamicCache` into a CPU `B=1` `DynamicCache`."""
     import torch
-    from transformers.cache_utils import DynamicCache
 
-    out = DynamicCache()
-    for v_idx, ly in enumerate(batch_cache.layers):
-        dst = copy.copy(ly)
-        for attr in ("keys", "values", "_sliding_window_tensor"):
+    cpu_dev = torch.device("cpu")
+    out = copy.copy(batch_cache)
+    new_layers = []
+
+    def _slice_t(t: torch.Tensor) -> torch.Tensor:
+        if t.ndim >= 1 and int(t.shape[0]) == batch_size:
+            return t[batch_idx : batch_idx + 1].detach().cpu().contiguous()
+        return t.detach().cpu().clone()
+
+    for ly in batch_cache.layers:
+        ly_new = copy.copy(ly)
+        for attr in ("keys", "values", "_sliding_window_tensor", "cumulative_length_linear"):
             val = getattr(ly, attr, None)
             if isinstance(val, torch.Tensor):
-                if val.ndim >= 1 and int(val.shape[0]) == batch_size:
-                    setattr(dst, attr, val[batch_idx : batch_idx + 1].detach().cpu())
-                else:
-                    setattr(dst, attr, val.detach().cpu())
-        conv_states = getattr(ly, "conv_states", None)
-        if isinstance(conv_states, list):
-            new_cs = []
-            for cs in conv_states:
-                if isinstance(cs, torch.Tensor) and cs.ndim >= 1 and int(cs.shape[0]) == batch_size:
-                    new_cs.append(cs[batch_idx : batch_idx + 1].detach().cpu())
-                elif isinstance(cs, torch.Tensor):
-                    new_cs.append(cs.detach().cpu())
-                else:
-                    new_cs.append(cs)
-            dst.conv_states = new_cs
-        if hasattr(dst, "device"):
-            dst.device = torch.device("cpu")
-        if hasattr(dst, "cumulative_length"):
-            dst.cumulative_length = int(getattr(ly, "cumulative_length", 0))
-        while len(out.layers) <= v_idx:
-            out.layers.append(dst)
-        out.layers[v_idx] = dst
+                setattr(ly_new, attr, _slice_t(val))
+        cs = getattr(ly, "conv_states", None)
+        if isinstance(cs, dict):
+            ly_new.conv_states = {k: (_slice_t(v) if isinstance(v, torch.Tensor) else copy.copy(v)) for k, v in cs.items()}
+        elif isinstance(cs, list):
+            ly_new.conv_states = [_slice_t(v) if isinstance(v, torch.Tensor) else copy.copy(v) for v in cs]
+        for list_attr in ("is_conv_states_initialized", "has_previous_state", "conv_kernel_size"):
+            lval = getattr(ly, list_attr, None)
+            if isinstance(lval, list):
+                setattr(ly_new, list_attr, list(lval))
+        if hasattr(ly_new, "device"):
+            ly_new.device = cpu_dev
+        new_layers.append(ly_new)
+    out.layers = new_layers
     return out
 
 
@@ -1193,6 +1214,8 @@ def run_strict_crossfamily_eval_rev5(
     output_md: Path,
     output_jsonl: Path,
     device: Any,
+    low_vram_mode: bool = False,
+    ensure_e4b_resident_fn: Any | None = None,
 ) -> dict[str, Any]:
     """Evaluate BOTH `Inkling->E4B` & `E4B->Inkling` in `bf16` & `3bit` on locked `v2.2.8-eval-rev5`."""
     import torch
@@ -1210,7 +1233,12 @@ def run_strict_crossfamily_eval_rev5(
 
     e4b_model.eval()
     ink_model.eval()
+    if ensure_e4b_resident_fn is not None:
+        ensure_e4b_resident_fn(True)
     _, e4b_hdr_kv = _capture_e4b_static_header_kv(e4b_model, e4b_tok, device)
+    e4b_hdr_kv_cpu = {li: (k.cpu(), v.cpu()) for li, (k, v) in e4b_hdr_kv.items()}
+    if low_vram_mode and ensure_e4b_resident_fn is not None:
+        ensure_e4b_resident_fn(False)
     _, ink_hdr_kv = _capture_inkling_static_header_kv(ink_model, ink_tok, device)
 
     e4b_tm = _get_text_model(e4b_model)
@@ -1228,6 +1256,68 @@ def run_strict_crossfamily_eval_rev5(
         + [("code_qa", t) for t in code_tasks]
         + [("multiturn", t) for t in mt_tasks]
     )
+
+    # Pre-extract donor Pre-RoPE/NoPE tensors on CPU when low_vram_mode so donor model
+    # does not need to stay on GPU while target model runs eval.
+    donor_pre_cache_e4b: dict[str, tuple[list[tuple[int, int]], dict[int, tuple[np.ndarray, np.ndarray]]]] = {}
+    donor_pre_cache_ink: dict[str, tuple[list[tuple[int, int]], dict[int, tuple[np.ndarray, np.ndarray]]]] = {}
+
+    def _collect_unique_donor_texts() -> list[tuple[str, str]]:
+        seen: set[str] = set()
+        out: list[tuple[str, str]] = []
+        for idx, (fam, task) in enumerate(all_tasks):
+            p_raw = task["prefix_text"]
+            q_raw = task["turns"][0]["query_text"] if fam == "multiturn" else task["query_text"]
+            if p_raw not in seen:
+                seen.add(p_raw)
+                out.append((p_raw, q_raw))
+            if fam == "code_qa":
+                p_cf, q_cf, _, _ = strict_eval.apply_counterfactual_nonce_swap(p_raw, q_raw, task["expected_answer"], seed=228 + idx)
+            elif fam == "semantic_cf":
+                p_cf, q_cf, _, _, _ = strict_eval.apply_semantic_counterfactual_swap(task, seed=228 + idx)
+            else:
+                p_cf, cf_t, _, _, _ = strict_eval.apply_multiturn_counterfactual_swap(task, seed=228 + idx)
+                q_cf = cf_t[0]["query_text"]
+            if p_cf not in seen:
+                seen.add(p_cf)
+                out.append((p_cf, q_cf))
+        return out
+
+    if low_vram_mode:
+        unique_texts = _collect_unique_donor_texts()
+        _log(f"[Low-VRAM Eval Prep] Pre-extracting {len(unique_texts)} unique donor prefixes onto CPU...")
+        if ensure_e4b_resident_fn is not None:
+            ensure_e4b_resident_fn(True)
+        with torch.inference_mode():
+            for p_u, q_u in unique_texts:
+                sp_ids, s_hdr, s_bsp, _ = _format_e4b_prefix_query(e4b_tok, p_u, q_u)
+                d_in = torch.tensor([sp_ids], dtype=torch.long, device=device)
+                d_pre, _ = _extract_global_prerope_kv(e4b_model, e4b_adapter, E4B_GLOBAL_LAYERS, d_in)
+                donor_pre_cache_e4b[p_u] = (
+                    [(int(bs), int(be)) for bs, be in s_bsp],
+                    {li: (d_pre[li][0][s_hdr:].astype(np.float16), d_pre[li][1][s_hdr:].astype(np.float16)) for li in E4B_GLOBAL_LAYERS},
+                )
+        if ensure_e4b_resident_fn is not None:
+            ensure_e4b_resident_fn(False)
+
+        with torch.inference_mode():
+            for p_u, q_u in unique_texts:
+                sp_ids, s_hdr, s_bsp, _ = _format_inkling_prefix_query(ink_tok, p_u, q_u)
+                d_in = torch.tensor([sp_ids], dtype=torch.long, device=device)
+                d_out = ink_model.model(input_ids=d_in, cache=DynamicCache(config=ink_tc), use_cache=True)
+                d_c = d_out.cache
+                donor_pre_cache_ink[p_u] = (
+                    [(int(bs), int(be)) for bs, be in s_bsp],
+                    {
+                        v_idx: (
+                            d_c.layers[v_idx].keys[0, :, s_hdr:, :].permute(1, 0, 2).to(torch.float16).cpu().numpy(),
+                            d_c.layers[v_idx].values[0, :, s_hdr:, :].permute(1, 0, 2).to(torch.float16).cpu().numpy(),
+                        )
+                        for v_idx in INKLING_GLOBAL_VIRTUAL_LAYERS
+                    },
+                )
+                del d_out, d_c
+        _log("[Low-VRAM Eval Prep] Donor CPU caches ready.")
 
     output_jsonl.parent.mkdir(parents=True, exist_ok=True)
     output_jsonl.write_text("", encoding="utf-8")
@@ -1273,7 +1363,7 @@ def run_strict_crossfamily_eval_rev5(
                         call_counts[pl] = cidx + 1
                         v_list = INKLING_PHYS_CALL_TO_VIRTUAL[pl]
                         if cidx < len(v_list):
-                            attn_captured[v_list[cidx]] = out.detach().float()
+                            attn_captured[v_list[cidx]] = out.detach().float().to(device)
 
                     return _hk
 
@@ -1429,7 +1519,7 @@ def run_strict_crossfamily_eval_rev5(
                         capture_active[0] = False
                         o_start = len(tp_ids) + n_q - 1
                         o_end = o_start + n_c
-                        logits_c = out.logits[0, o_start:o_end, :].detach().float()
+                        logits_c = out.logits[0, o_start:o_end, :].detach().float().to(device)
                         o_stack = torch.stack([attn_captured[li][0, o_start:o_end, :] for li in target_globals], dim=0)
                         attn_captured.clear()
                         oracle_ref[idx] = (logits_c.cpu(), o_stack.cpu(), oracle_cont_ids)
@@ -1464,7 +1554,7 @@ def run_strict_crossfamily_eval_rev5(
                             capture_active[0] = False
                             o_start = len(tp_ids) + n_q - 1
                             o_end = o_start + n_c
-                            o_l = cf_out.logits[0, o_start:o_end, :].detach().float()
+                            o_l = cf_out.logits[0, o_start:o_end, :].detach().float().to(device)
                             o_attn_ref = torch.stack(
                                 [attn_captured[li][0, o_start:o_end, :] for li in target_globals], dim=0
                             )
@@ -1492,7 +1582,7 @@ def run_strict_crossfamily_eval_rev5(
                                 with torch.inference_mode():
                                     out_eval = target_model(input_ids=c_t, use_cache=False)
                                 capture_active[0] = False
-                                arm_logits = out_eval.logits[0, c_start:c_end, :].detach().float()
+                                arm_logits = out_eval.logits[0, c_start:c_end, :].detach().float().to(device)
                                 arm_o = torch.stack(
                                     [attn_captured[li][0, c_start:c_end, :] for li in target_globals], dim=0
                                 )
@@ -1515,6 +1605,22 @@ def run_strict_crossfamily_eval_rev5(
                                     ck = (donor_cache_tag, w_txt)
                                     if ck in donor_wire_cache:
                                         return donor_wire_cache[ck]
+                                    pre_store = donor_pre_cache_e4b if tgt_is_inkling else donor_pre_cache_ink
+                                    if w_txt in pre_store:
+                                        bsp_norm, pre_dict = pre_store[w_txt]
+                                        layers_d = E4B_GLOBAL_LAYERS if tgt_is_inkling else INKLING_GLOBAL_VIRTUAL_LAYERS
+                                        d_pre_body = {
+                                            li: (
+                                                torch.from_numpy(pre_dict[li][0].astype(np.float32)).to(device),
+                                                torch.from_numpy(pre_dict[li][1].astype(np.float32)).to(device),
+                                            )
+                                            for li in layers_d
+                                        }
+                                        with torch.inference_mode():
+                                            can_k, can_v = donor_spoke.write_to_canonical(d_pre_body, quantize_3bit_ste=False)
+                                        donor_wire_cache[ck] = (bsp_norm, can_k.float().cpu().numpy(), can_v.float().cpu().numpy())
+                                        return donor_wire_cache[ck]
+
                                     d_in = torch.tensor([sp_tok_ids], dtype=torch.long, device=device)
                                     with torch.inference_mode():
                                         if tgt_is_inkling:
@@ -1535,8 +1641,8 @@ def run_strict_crossfamily_eval_rev5(
                                             d_c = d_out.cache
                                             d_pre_body = {
                                                 v_idx: (
-                                                    d_c.layers[v_idx].keys[0, :, s_h_len:, :].float().permute(1, 0, 2),
-                                                    d_c.layers[v_idx].values[0, :, s_h_len:, :].float().permute(1, 0, 2),
+                                                    d_c.layers[v_idx].keys[0, :, s_h_len:, :].float().permute(1, 0, 2).to(device),
+                                                    d_c.layers[v_idx].values[0, :, s_h_len:, :].float().permute(1, 0, 2).to(device),
                                                 )
                                                 for v_idx in INKLING_GLOBAL_VIRTUAL_LAYERS
                                             }
@@ -1736,7 +1842,7 @@ def run_strict_crossfamily_eval_rev5(
                                             use_cache=False,
                                         )
                                 capture_active[0] = False
-                                arm_logits = out_eval.logits[0, c_start:c_end, :].detach().float()
+                                arm_logits = out_eval.logits[0, c_start:c_end, :].detach().float().to(device)
                                 arm_o = torch.stack(
                                     [attn_captured[li][0, c_start:c_end, :] for li in target_globals], dim=0
                                 )
@@ -1915,6 +2021,17 @@ def run_strict_crossfamily_eval_rev5(
     directions: dict[str, Any] = {}
     any_disq = False
     for dir_name in ("E4B->Inkling", "Inkling->E4B"):
+        if dir_name == "Inkling->E4B" and low_vram_mode:
+            # Free Inkling completely (donor pre-cache is already on CPU) so E4B gets full VRAM
+            try:
+                del ink_model, ink_tm
+            except NameError:
+                pass
+            gc.collect()
+            torch.cuda.empty_cache()
+            if ensure_e4b_resident_fn is not None:
+                ensure_e4b_resident_fn(True)
+            e4b_hdr_kv = {li: (k.to(device), v.to(device)) for li, (k, v) in e4b_hdr_kv_cpu.items()}
         oracle_ref_dir: dict[int, tuple[torch.Tensor, torch.Tensor, list[int]]] = {}
         static_cache_dir: dict[tuple[str, int], dict[str, Any]] = {}
         donor_wire_dir: dict[tuple[str, str], tuple[list[tuple[int, int]], np.ndarray, np.ndarray]] = {}
@@ -1930,7 +2047,13 @@ def run_strict_crossfamily_eval_rev5(
             "bf16_vs_3bit_delta": strict_eval.compute_bf16_vs_3bit_delta(bf16_res, bit3_res),
         }
 
-    latency_table = strict_eval.benchmark_context_scaling_latency(spoke=e4b_spokes["3bit"], device=device)
+    latency_table = strict_eval.benchmark_context_scaling_latency(
+        num_global_bands=int(e4b_spokes["3bit"].num_bands),
+        target_layers=len(E4B_GLOBAL_LAYERS),
+        spoke=e4b_spokes["3bit"].to(device),
+        device=device,
+        seam_tokens=seam_tokens,
+    )
     report = {
         "schema": strict_eval.EVAL_SCHEMA_VERSION,
         "experiment": "v2.4.3-pls-hub-e4b-inkling",
@@ -2034,7 +2157,13 @@ def run_synthetic_dry_run(output_json: Path | None = None, output_dir: Path | No
     cross_a2b = evaluate_true_cross_family_angle(x_b_k[n_tr:, :rank_dry], k_hat_a2b[:, :rank_dry])
     cross_b2a = evaluate_true_cross_family_angle(x_a_k[n_tr:, :rank_dry], k_hat_b2a[:, :rank_dry])
     assert cross_a2b["angle_deg"] < 5.0 and cross_b2a["angle_deg"] < 5.0, (cross_a2b, cross_b2a)
-    _log(f"Phase 0 PLS dry-run cross angles: A->B={cross_a2b['angle_deg']:.3f} deg | B->A={cross_b2a['angle_deg']:.3f} deg")
+    assert "centered_angle_deg" in cross_a2b and "centered_r2_k" in cross_a2b and "dc_only_angle_deg" in cross_a2b
+    assert cross_a2b["centered_angle_deg"] < 5.0 and cross_a2b["centered_r2_k"] > 0.95
+    _log(
+        f"Phase 0 PLS dry-run cross angles: "
+        f"A->B={cross_a2b['angle_deg']:.3f}deg (centered={cross_a2b['centered_angle_deg']:.3f}deg R2={cross_a2b['centered_r2_k']:.3f}) | "
+        f"B->A={cross_b2a['angle_deg']:.3f}deg (centered={cross_b2a['centered_angle_deg']:.3f}deg R2={cross_b2a['centered_r2_k']:.3f})"
+    )
 
     # Phase 1 synthetic spoke & unaligned Stage-1 step (0% Utf8SpanLattice)
     PLSResidualSpoke = _build_pls_spoke_class()
@@ -2253,6 +2382,151 @@ def run_synthetic_dry_run(output_json: Path | None = None, output_dir: Path | No
 # ---------------------------------------------------------------------------
 
 
+def _inv_sqrt_spd_torch(mat: Any, reg: float) -> Any:
+    """Symmetric regularized inverse square root `(M + reg * I)^{-1/2}` on CUDA float32."""
+    import torch
+
+    sym = 0.5 * (mat + mat.T)
+    evals, evecs = torch.linalg.eigh(sym)
+    evals_reg = torch.clamp(evals, min=0.0) + float(reg)
+    inv_sqrt = torch.rsqrt(evals_reg)
+    return (evecs * inv_sqrt.unsqueeze(0)) @ evecs.T
+
+
+def fit_cross_covariance_pls_hub_cuda(
+    X_A: np.ndarray,
+    X_B: np.ndarray,
+    rank: int,
+    ridge_reg: float = 1e-4,
+    *,
+    sv_rel_tol: float = 1e-4,
+    eps: float = 1e-8,
+    device: Any = None,
+) -> PLSHubResult:
+    """CUDA float32 Cross-Covariance PLS Hub fit (`SVD(X_A_norm^T X_B_norm / N)`).
+
+    Matches `fit_cross_covariance_pls_hub` mathematically while executing matmuls,
+    SVD, and ridge solves on CUDA float32 for <5s Phase 0 fit.
+    """
+    import torch
+
+    if device is None:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    arr_a = np.asarray(X_A)
+    arr_b = np.asarray(X_B)
+    if arr_a.ndim < 2 or arr_b.ndim < 2:
+        raise ValueError(f"Expected 2D+ arrays (N, ...), got {arr_a.shape} and {arr_b.shape}")
+    if arr_a.shape[0] != arr_b.shape[0]:
+        raise ValueError(f"Sample count mismatch: X_A has N={arr_a.shape[0]}, X_B has N={arr_b.shape[0]}")
+    n = int(arr_a.shape[0])
+    if n < 2:
+        raise ValueError(f"Need at least 2 span-aligned samples, got N={n}")
+
+    req_rank = int(rank)
+    if req_rank < 1:
+        raise ValueError(f"rank must be >= 1, got {req_rank}")
+
+    with torch.no_grad():
+        xa = torch.from_numpy(np.ascontiguousarray(arr_a.reshape(n, -1))).to(device=device, dtype=torch.float32)
+        xb = torch.from_numpy(np.ascontiguousarray(arr_b.reshape(n, -1))).to(device=device, dtype=torch.float32)
+        d_a = int(xa.shape[1])
+        d_b = int(xb.shape[1])
+
+        mu_a = xa.mean(dim=0)
+        mu_b = xb.mean(dim=0)
+        xa_c = xa - mu_a.unsqueeze(0)
+        xb_c = xb - mu_b.unsqueeze(0)
+        del xa, xb
+
+        sigma_a = max(float(torch.linalg.matrix_norm(xa_c, ord="fro").item() / math.sqrt(float(n))), eps)
+        sigma_b = max(float(torch.linalg.matrix_norm(xb_c, ord="fro").item() / math.sqrt(float(n))), eps)
+        xa_norm = xa_c / sigma_a
+        xb_norm = xb_c / sigma_b
+
+        c_ab = (xa_norm.T @ xb_norm) / float(n)
+        u_all, s_all, vt_all = torch.linalg.svd(c_ab, full_matrices=False)
+        del c_ab
+
+        k_max = min(req_rank, int(s_all.shape[0]))
+        s_top = s_all[:k_max]
+        if s_top.numel() > 0 and float(s_top[0].item()) > 1e-10:
+            sv_thresh = max(1e-8, float(sv_rel_tol) * float(s_top[0].item()))
+            eff_rank = int((s_top > sv_thresh).sum().item())
+        else:
+            eff_rank = 0
+
+        w_a_to_hub = torch.zeros((d_a, req_rank), dtype=torch.float32, device=device)
+        w_hub_to_b = torch.zeros((req_rank, d_b), dtype=torch.float32, device=device)
+        w_b_to_hub = torch.zeros((d_b, req_rank), dtype=torch.float32, device=device)
+        w_hub_to_a = torch.zeros((req_rank, d_a), dtype=torch.float32, device=device)
+
+        if eff_rank > 0:
+            u_act = u_all[:, :eff_rank]
+            v_act = vt_all[:eff_rank, :].T
+            s_act = s_top[:eff_rank]
+
+            t_a = xa_norm @ u_act
+            t_b = xb_norm @ v_act
+            del xa_norm, xb_norm, u_all, s_all, vt_all
+
+            cov_ta = (t_a.T @ t_a) / float(n)
+            cov_tb = (t_b.T @ t_b) / float(n)
+            inv_sqrt_a = _inv_sqrt_spd_torch(cov_ta, float(ridge_reg))
+            inv_sqrt_b = _inv_sqrt_spd_torch(cov_tb, float(ridge_reg))
+
+            t_a_w = t_a @ inv_sqrt_a
+            t_b_w = t_b @ inv_sqrt_b
+            p_cca, _, qt_cca = torch.linalg.svd((t_a_w.T @ t_b_w) / float(n), full_matrices=False)
+
+            r_a = inv_sqrt_a @ p_cca
+            r_b = inv_sqrt_b @ qt_cca.T
+
+            w_a_act = (u_act / sigma_a) @ r_a
+            w_b_act = (v_act / sigma_b) @ r_b
+
+            z_a = xa_c @ w_a_act
+            z_b = xb_c @ w_b_act
+
+            eye_r = torch.eye(eff_rank, dtype=torch.float32, device=device)
+            reg_n = float(n) * float(ridge_reg)
+            w_h2b_act = torch.linalg.solve(z_a.T @ z_a + reg_n * eye_r, z_a.T @ xb_c)
+            w_h2a_act = torch.linalg.solve(z_b.T @ z_b + reg_n * eye_r, z_b.T @ xa_c)
+
+            w_a_to_hub[:, :eff_rank] = w_a_act
+            w_b_to_hub[:, :eff_rank] = w_b_act
+            w_hub_to_b[:eff_rank, :] = w_h2b_act
+            w_hub_to_a[:eff_rank, :] = w_h2a_act
+        else:
+            del xa_norm, xb_norm, u_all, s_all, vt_all
+            u_act = torch.zeros((d_a, 0), dtype=torch.float32, device=device)
+            v_act = torch.zeros((d_b, 0), dtype=torch.float32, device=device)
+            s_act = torch.zeros((0,), dtype=torch.float32, device=device)
+
+        res = PLSHubResult(
+            rank=req_rank,
+            effective_rank=eff_rank,
+            d_a=d_a,
+            d_b=d_b,
+            n_samples=n,
+            mu_A=mu_a.detach().cpu().numpy().astype(np.float32),
+            mu_B=mu_b.detach().cpu().numpy().astype(np.float32),
+            sigma_A=float(sigma_a),
+            sigma_B=float(sigma_b),
+            singular_values=s_act.detach().cpu().numpy().astype(np.float32),
+            U_A=u_act.detach().cpu().numpy().astype(np.float32),
+            V_B=v_act.detach().cpu().numpy().astype(np.float32),
+            W_A_to_hub=w_a_to_hub.detach().cpu().numpy().astype(np.float32),
+            W_hub_to_B=w_hub_to_b.detach().cpu().numpy().astype(np.float32),
+            W_B_to_hub=w_b_to_hub.detach().cpu().numpy().astype(np.float32),
+            W_hub_to_A=w_hub_to_a.detach().cpu().numpy().astype(np.float32),
+        )
+        del xa_c, xb_c, mu_a, mu_b, u_act, v_act, s_act, w_a_to_hub, w_hub_to_b, w_b_to_hub, w_hub_to_a
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return res
+
+
 def run_live_v243(
     *,
     output_dir: Path,
@@ -2266,6 +2540,7 @@ def run_live_v243(
     from benchmarks.v220 import bench_kvlight_stage1a_e2b_e4b as b220
     from benchmarks.v229.train_v229_trickshot import (
         _build_model_loss_banks,
+        _move_module_except,
         compute_prefix_dependence_weights,
         compute_weighted_logit_kl_loss,
         load_gemma4_bf16_cpu_ple,
@@ -2278,12 +2553,47 @@ def run_live_v243(
         raise RuntimeError("Live v2.4.3 run requires CUDA; use --dry-run-cpu on CPU.")
     device = torch.device("cuda")
     gpu_name = torch.cuda.get_device_name(device)
-    _log(f"Starting KVHawk v2.4.3 PLS Hub (E4B <-> Inkling-2-Mini) on {gpu_name}")
+    total_vram_gib = float(torch.cuda.get_device_properties(device).total_memory) / (1024.0 ** 3)
+    low_vram_mode = total_vram_gib < 75.0
+    _log(
+        f"Starting KVHawk v2.4.3 PLS Hub (E4B <-> Inkling-2-Mini) on {gpu_name} "
+        f"(total_vram={total_vram_gib:.2f} GiB, low_vram_offload={low_vram_mode})"
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
 
     e4b_model, e4b_tok, e4b_adapter, e4b_meta = load_gemma4_bf16_cpu_ple(E4B_MODEL_ID, device)
     _assert_zero_deltanet_layers(e4b_model, E4B_MODEL_ID)
-    ink_model, ink_tok, ink_geo, ink_meta = load_inkling_bf16(INKLING_MODEL_ID, device)
+    e4b_tm = b220._get_text_model(e4b_model)
+    e4b_ple = getattr(e4b_tm, "embed_tokens_per_layer", None)
+    e4b_on_gpu = True
+
+    def _ensure_e4b_resident(want_on_gpu: bool) -> None:
+        nonlocal e4b_on_gpu
+        if not low_vram_mode or want_on_gpu == e4b_on_gpu:
+            return
+        if want_on_gpu:
+            _move_module_except(e4b_model, device, e4b_ple)
+        else:
+            _move_module_except(e4b_model, torch.device("cpu"), e4b_ple)
+            gc.collect()
+            torch.cuda.empty_cache()
+        e4b_on_gpu = want_on_gpu
+
+    e4b_gram, e4b_wo, e4b_scales, _ = _build_model_loss_banks(e4b_model, E4B_GLOBAL_LAYERS)
+    e4b_wo_f32 = {li: w.detach().float().to(device) for li, w in e4b_wo.items()}
+
+    # Load Inkling tokenizer eagerly for Phase 0 alignment; defer Inkling weights until E4B Phase 0 harvest completes when low_vram_mode
+    if not low_vram_mode:
+        ink_model, ink_tok, ink_geo, ink_meta = load_inkling_bf16(INKLING_MODEL_ID, device)
+    else:
+        from transformers import AutoTokenizer
+
+        ink_tok = AutoTokenizer.from_pretrained(INKLING_MODEL_ID, trust_remote_code=True)
+        if ink_tok.pad_token_id is None:
+            ink_tok.pad_token_id = ink_tok.eos_token_id or 0
+        ink_model = None
+        ink_geo = None
+        ink_meta = {}
 
     corpus = build_taskblind_continuation_corpus(
         min_tokens=cfg.min_corpus_tokens,
@@ -2292,17 +2602,8 @@ def run_live_v243(
     )
     assert corpus["total_tokens"] >= 1_500_000 and corpus["disjointness_verified"] is True
 
-    e4b_gram, e4b_wo, e4b_scales, _ = _build_model_loss_banks(e4b_model, E4B_GLOBAL_LAYERS)
-    ink_gram, ink_wo, ink_scales = _build_inkling_loss_banks(ink_model, INKLING_GLOBAL_VIRTUAL_LAYERS)
-    e4b_wo_f32 = {li: w.detach().float().to(device) for li, w in e4b_wo.items()}
-    ink_wo_f32 = {vi: w.detach().float().to(device) for vi, w in ink_wo.items()}
-
-    e4b_tm = b220._get_text_model(e4b_model)
     e4b_tc = e4b_tm.config
     e4b_dtype = next(e4b_tm.parameters()).dtype
-    ink_tm = getattr(ink_model, "model", ink_model)
-    ink_tc = ink_tm.config
-    ink_dtype = next(ink_tm.parameters()).dtype
     bos_id_4b = getattr(e4b_tok, "bos_token_id", None)
     ink_pad_id = int(getattr(ink_tok, "pad_token_id", None) or getattr(ink_tok, "eos_token_id", None) or 0)
 
@@ -2384,6 +2685,20 @@ def run_live_v243(
             }
         )
 
+    if ink_model is None:
+        _ensure_e4b_resident(False)
+        ink_max_gib = max(18, int(total_vram_gib * 0.45))
+        ink_model, ink_tok, ink_geo, ink_meta = load_inkling_bf16(
+            INKLING_MODEL_ID,
+            device,
+            max_memory={0: f"{ink_max_gib}GiB", "cpu": "120GiB"},
+        )
+    ink_gram, ink_wo, ink_scales = _build_inkling_loss_banks(ink_model, INKLING_GLOBAL_VIRTUAL_LAYERS)
+    ink_wo_f32 = {vi: w.detach().float().to(device) for vi, w in ink_wo.items()}
+    ink_tm = getattr(ink_model, "model", ink_model)
+    ink_tc = ink_tm.config
+    ink_dtype = next(ink_tm.parameters()).dtype
+
     p0_pairs: list[dict[str, Any]] = []
     harv_bsz = 8
     for b_start in range(0, len(p0_pending), harv_bsz):
@@ -2459,9 +2774,29 @@ def run_live_v243(
     x_ink_v_val = np.concatenate([p["ink_v"] for p in val_p0], axis=0).astype(np.float32)
     del p0_pairs, tr_p0, val_p0
 
-    _log(f"[Phase 0] Fitting Cross-Covariance PLS Hub on N={x_e4b_k_tr.shape[0]:,} span-aligned tokens (rank={cfg.hub_dim})...")
-    pls_k = fit_cross_covariance_pls_hub(x_e4b_k_tr, x_ink_k_tr, rank=cfg.hub_dim, ridge_reg=cfg.pls_ridge_reg)
-    pls_v = fit_cross_covariance_pls_hub(x_e4b_v_tr, x_ink_v_tr, rank=cfg.hub_dim, ridge_reg=cfg.pls_ridge_reg)
+    n_p0_raw = int(x_e4b_k_tr.shape[0])
+    if n_p0_raw > cfg.phase0_max_rows:
+        stride_idx = np.linspace(0, n_p0_raw - 1, cfg.phase0_max_rows, dtype=np.int64)
+        x_e4b_k_tr = x_e4b_k_tr[stride_idx]
+        x_e4b_v_tr = x_e4b_v_tr[stride_idx]
+        x_ink_k_tr = x_ink_k_tr[stride_idx]
+        x_ink_v_tr = x_ink_v_tr[stride_idx]
+
+    _log(
+        f"[Phase 0] Fitting Cross-Covariance PLS Hub on CUDA float32 "
+        f"(N={x_e4b_k_tr.shape[0]:,} strided from {n_p0_raw:,} span-aligned tokens, rank={cfg.hub_dim})..."
+    )
+    torch.cuda.empty_cache()
+    torch.cuda.synchronize()
+    t_pls_fit = time.perf_counter()
+    pls_k = fit_cross_covariance_pls_hub_cuda(
+        x_e4b_k_tr, x_ink_k_tr, rank=cfg.hub_dim, ridge_reg=cfg.pls_ridge_reg, device=device
+    )
+    pls_v = fit_cross_covariance_pls_hub_cuda(
+        x_e4b_v_tr, x_ink_v_tr, rank=cfg.hub_dim, ridge_reg=cfg.pls_ridge_reg, device=device
+    )
+    torch.cuda.synchronize()
+    _log(f"[Phase 0] CUDA float32 PLS Hub fit completed in {time.perf_counter() - t_pls_fit:.2f}s")
     del x_e4b_k_tr, x_e4b_v_tr, x_ink_k_tr, x_ink_v_tr
 
     # Held-out true cross-family validation (ZERO self-roundtrip gating!)
@@ -2489,8 +2824,10 @@ def run_live_v243(
     )
     _log(
         f"[Phase 0 Val Cross-Family] "
-        f"E4B->Ink angle={phase0_e2i['angle_deg']:.2f} deg sigma_active_cross={phase0_e2i['sigma_active_cross']:.4f} | "
-        f"Ink->E4B angle={phase0_i2e['angle_deg']:.2f} deg sigma_active_cross={phase0_i2e['sigma_active_cross']:.4f} "
+        f"E4B->Ink uncentered={phase0_e2i['angle_deg']:.2f}deg (DC_only={phase0_e2i['dc_only_angle_deg']:.2f}deg) "
+        f"centered={phase0_e2i['centered_angle_deg']:.2f}deg R2={phase0_e2i['centered_r2_k']:.3f} sig_act={phase0_e2i['sigma_active_cross']:.4f} | "
+        f"Ink->E4B uncentered={phase0_i2e['angle_deg']:.2f}deg (DC_only={phase0_i2e['dc_only_angle_deg']:.2f}deg) "
+        f"centered={phase0_i2e['centered_angle_deg']:.2f}deg R2={phase0_i2e['centered_r2_k']:.3f} sig_act={phase0_i2e['sigma_active_cross']:.4f} "
         f"({time.perf_counter() - t_p0:.1f}s)"
     )
     del x_e4b_k_val, x_e4b_v_val, x_ink_k_val, x_ink_v_val
@@ -2534,6 +2871,13 @@ def run_live_v243(
     ).to(device)
     e4b_spoke.init_from_pls_hub(pls_k=pls_k, pls_v=pls_v, side="A")
     ink_spoke.init_from_pls_hub(pls_k=pls_k, pls_v=pls_v, side="B")
+    _log(
+        f"[Scale-Normalized Residual out_scale] "
+        f"E4B read_k={e4b_spoke.read_mlp_k.out_scale.item():.4f} read_v={e4b_spoke.read_mlp_v.out_scale.item():.4f} "
+        f"write_k={e4b_spoke.write_mlp_k.out_scale.item():.4f} | "
+        f"Ink read_k={ink_spoke.read_mlp_k.out_scale.item():.4f} read_v={ink_spoke.read_mlp_v.out_scale.item():.4f} "
+        f"write_k={ink_spoke.write_mlp_k.out_scale.item():.4f}"
+    )
 
     # ------------------------------------------------------------------
     # Phase 1: Length-Agnostic Unaligned Stage-1 (0% Utf8SpanLattice!)
@@ -2584,6 +2928,7 @@ def run_live_v243(
     _log(f"[Stage-1 Bank] Sampled {len(bank_specs)} unaligned sequences (0% Utf8SpanLattice)...")
 
     e_hdr_len = 1 if bos_id_4b is not None else 0
+    _ensure_e4b_resident(True)
     e_o_cap: dict[int, torch.Tensor] = {}
     e_q_cap: dict[int, torch.Tensor] = {}
     e_oh_h = [
@@ -2705,6 +3050,9 @@ def run_live_v243(
         for h in e_oh_h + e_qh_h:
             h.remove()
 
+    if low_vram_mode:
+        _ensure_e4b_resident(False)
+
     # Inkling B=8 batched pre-harvest (i_nat + sink_proj, i_clean, i_seam)
     i_o_cap: dict[int, torch.Tensor] = {}
     i_q_cap: dict[int, torch.Tensor] = {}
@@ -2771,7 +3119,9 @@ def run_live_v243(
                     i_split = len(spec["i_p_ids"])
                     i_t_suf = len(spec["i_c_ids"]) - 1
                     i_last_h = i_nat_b.last_hidden_state[bi, i_split : i_split + i_t_suf, :].detach()
-                    i_ora_logits = ink_model.logit_softcap(ink_model.lm_head(i_last_h).float())
+                    i_ora_logits = ink_model.logit_softcap(
+                        ink_model.lm_head(i_last_h.to(ink_model.lm_head.weight.device)).float()
+                    ).to(device)
                     i_targets = torch.tensor(spec["i_c_ids"][1:], dtype=torch.long, device=device)
                     i_nll_ora_list.append(F.cross_entropy(i_ora_logits, i_targets, reduction="none"))
 
@@ -2813,7 +3163,9 @@ def run_live_v243(
                 for bi, spec in enumerate(batch_specs):
                     i_t_suf = spec["i_t_suf"]
                     c_h = i_clean_b.last_hidden_state[bi, :i_t_suf, :].detach()
-                    i_clean_logits = ink_model.logit_softcap(ink_model.lm_head(c_h).float())
+                    i_clean_logits = ink_model.logit_softcap(
+                        ink_model.lm_head(c_h.to(ink_model.lm_head.weight.device)).float()
+                    ).to(device)
                     i_targets = torch.tensor(spec["i_c_ids"][1:], dtype=torch.long, device=device)
                     i_nll_clean = F.cross_entropy(i_clean_logits, i_targets, reduction="none")
                     i_nll_ora = i_nll_ora_list[bi]
@@ -2844,15 +3196,32 @@ def run_live_v243(
 
     # ------------------------------------------------------------------
     # Stage-1 Loop: 500 BF16 -> Save Pre-QAT -> 300 Gentle 3-Bit QAT (4e-5 -> 1e-5)
+    # Per-matrix RMS-scaled AdamW LR on pls_base (weight_decay=0.0) so small-scale
+    # E4B k_norm matrices take the exact same relative step size as large-scale matrices.
     # ------------------------------------------------------------------
     res_params = e4b_spoke.residual_parameters() + ink_spoke.residual_parameters()
     base_params = e4b_spoke.pls_base_parameters() + ink_spoke.pls_base_parameters()
-    opt1 = torch.optim.AdamW(
-        [
-            {"params": res_params, "lr": cfg.stage1_bf16_lr},
-            {"params": base_params, "lr": cfg.stage1_bf16_lr * cfg.pls_base_lr_mult},
-        ],
-        weight_decay=cfg.weight_decay,
+    param_groups: list[dict[str, Any]] = [
+        {"params": res_params, "lr": cfg.stage1_bf16_lr, "weight_decay": cfg.weight_decay, "group_kind": "residual"},
+    ]
+    base_w_rms_vals: list[float] = []
+    for p in base_params:
+        w_rms = max(float(p.detach().float().pow(2).mean().sqrt().item()), 1e-4)
+        base_w_rms_vals.append(w_rms)
+        param_groups.append(
+            {
+                "params": [p],
+                "lr": cfg.pls_base_rel_lr_bf16 * w_rms,
+                "weight_decay": 0.0,
+                "group_kind": "pls_base",
+                "w_rms": w_rms,
+            }
+        )
+    opt1 = torch.optim.AdamW(param_groups)
+    _log(
+        f"[Scale-Normalized PLS AdamW] {len(base_params)} PLS matrices | "
+        f"w_rms min={min(base_w_rms_vals):.5f} max={max(base_w_rms_vals):.5f} | "
+        f"rel_lr_bf16={cfg.pls_base_rel_lr_bf16:.2e} rel_lr_qat={cfg.pls_base_rel_lr_qat:.2e}"
     )
     all_trainable = res_params + base_params
 
@@ -2881,12 +3250,21 @@ def run_live_v243(
         in_qat = step > cfg.stage1_bf16_steps
         if not in_qat:
             cur_lr = _cosine_anneal(step, cfg.stage1_bf16_steps, cfg.stage1_bf16_lr, cfg.stage1_bf16_min_lr)
+            cur_pls_rel = _cosine_anneal(
+                step, cfg.stage1_bf16_steps, cfg.pls_base_rel_lr_bf16, cfg.pls_base_rel_lr_bf16 * 0.2
+            )
         else:
             cur_lr = _cosine_anneal(
                 step - cfg.stage1_bf16_steps, cfg.stage1_qat_steps, cfg.stage1_qat_lr, cfg.stage1_qat_min_lr
             )
-        opt1.param_groups[0]["lr"] = cur_lr
-        opt1.param_groups[1]["lr"] = cur_lr * cfg.pls_base_lr_mult
+            cur_pls_rel = _cosine_anneal(
+                step - cfg.stage1_bf16_steps, cfg.stage1_qat_steps, cfg.pls_base_rel_lr_qat, cfg.pls_base_rel_lr_qat * 0.25
+            )
+        for pg in opt1.param_groups:
+            if pg["group_kind"] == "residual":
+                pg["lr"] = cur_lr
+            else:
+                pg["lr"] = cur_pls_rel * pg["w_rms"]
 
         if bank_cursor >= len(bank_perm):
             bank_perm = rng.permutation(len(bank_specs))
@@ -2901,84 +3279,56 @@ def run_live_v243(
         ink_spoke.train()
         opt1.zero_grad(set_to_none=True)
 
-        # --- Direction 1: E4B -> Hub -> Inkling ---
-        e2i_keep = item["e2i_keep"]
-        l_a = len(e2i_keep)
-        i_c_ids = item["i_c_ids"]
-        i_t_suf = item["i_t_suf"]
-        i_split = item["i_split"]
-        i_seam = item["i_seam"]
-        i_ns_len = max(1, i_split - i_seam)
-        i_mount_len = item["i_mount_len"]
-        i_w_t = item["i_w_t"].to(device)
+        block_is_e2i = (((step - 1) // 25) % 2) == 0
+        run_e2i = (not low_vram_mode) or block_is_e2i
+        run_i2e = (not low_vram_mode) or (not block_is_e2i)
+        dir_weight = 0.5 if (run_e2i and run_i2e) else 1.0
 
-        e_pre_cut = {
-            li: (item["e_pre_body"][li][0][e2i_keep].float().to(device), item["e_pre_body"][li][1][e2i_keep].float().to(device))
-            for li in E4B_GLOBAL_LAYERS
-        }
-        i_pre_full = {
-            v: (item["i_pre_body"][v][0].float().to(device), item["i_pre_body"][v][1].float().to(device))
-            for v in INKLING_GLOBAL_VIRTUAL_LAYERS
-        }
-        i_pre_ns = {v: (i_pre_full[v][0][:i_ns_len], i_pre_full[v][1][:i_ns_len]) for v in INKLING_GLOBAL_VIRTUAL_LAYERS}
-        i_q_suf = {v: q.float().to(device) for v, q in item["i_q_suf"].items()}
-        i_sink_suf = {v: sk.float().to(device) for v, sk in item["i_sink_suf"].items()}
-        i_o_ora = {v: o.float().to(device) for v, o in item["i_o_ora"].items()}
+        loss_parts: list[float] = []
+        kl_m_parts: list[float] = []
+        kl_w_parts: list[float] = []
+        vratio_parts: list[float] = []
+        e2i_kl_m_val: float | None = None
+        e2i_kl_w_val: float | None = None
+        i2e_kl_m_val: float | None = None
+        i2e_kl_w_val: float | None = None
 
-        with torch.no_grad():
-            i_ora_logits = ink_model.logit_softcap(ink_model.lm_head(item["i_last_hidden"].to(device)).float())
+        if run_e2i:
+            _ensure_e4b_resident(False)
+            # --- Direction 1: E4B -> Hub -> Inkling ---
+            e2i_keep = item["e2i_keep"]
+            l_a = len(e2i_keep)
+            i_c_ids = item["i_c_ids"]
+            i_t_suf = item["i_t_suf"]
+            i_split = item["i_split"]
+            i_seam = item["i_seam"]
+            i_ns_len = max(1, i_split - i_seam)
+            i_mount_len = item["i_mount_len"]
+            i_w_t = item["i_w_t"].to(device)
 
-        can_e2i = e4b_spoke.write_to_canonical(e_pre_cut, quantize_3bit_ste=in_qat)
-        ink_hat = ink_spoke.read_from_canonical(can_e2i)
-        i_mount_cache, i_full_past, i_swa_past = _mount_inkling_spliced_cache(
-            seam_cache=item["i_seam_cache"],
-            transferred_global_kv=ink_hat,
-            hdr_global_kv=None,
-            total_len=i_mount_len,
-            model_dtype=ink_dtype,
-            device=device,
-            clone_cache=True,
-            splice_seam=True,
-        )
-        i_seam_k_det = {v: i_mount_cache.layers[v].keys[0, :, l_a:, :].detach().permute(1, 0, 2).float() for v in INKLING_GLOBAL_VIRTUAL_LAYERS}
-        i_seam_v_det = {v: i_mount_cache.layers[v].values[0, :, l_a:, :].detach().permute(1, 0, 2).float() for v in INKLING_GLOBAL_VIRTUAL_LAYERS}
+            e_pre_cut = {
+                li: (item["e_pre_body"][li][0][e2i_keep].float().to(device), item["e_pre_body"][li][1][e2i_keep].float().to(device))
+                for li in E4B_GLOBAL_LAYERS
+            }
+            i_pre_full = {
+                v: (item["i_pre_body"][v][0].float().to(device), item["i_pre_body"][v][1].float().to(device))
+                for v in INKLING_GLOBAL_VIRTUAL_LAYERS
+            }
+            i_pre_ns = {v: (i_pre_full[v][0][:i_ns_len], i_pre_full[v][1][:i_ns_len]) for v in INKLING_GLOBAL_VIRTUAL_LAYERS}
+            i_q_suf = {v: q.float().to(device) for v, q in item["i_q_suf"].items()}
+            i_sink_suf = {v: sk.float().to(device) for v, sk in item["i_sink_suf"].items()}
+            i_o_ora = {v: o.float().to(device) for v, o in item["i_o_ora"].items()}
 
-        i_o_cap.clear()
-        i_o_cnt.clear()
-        i_oh_m = []
-        for pl in (5, 11, 17, 23):
-            def _mk_om(p_l: int):
-                def _hk(_m: Any, _i: Any, out: Any) -> None:
-                    c = i_o_cnt.get(p_l, 0)
-                    i_o_cnt[p_l] = c + 1
-                    vs = INKLING_PHYS_CALL_TO_VIRTUAL[p_l]
-                    if c < len(vs):
-                        i_o_cap[vs[c]] = out
-                return _hk
-            i_oh_m.append(ink_tm.layers[pl].self_attn.o_proj.register_forward_hook(_mk_om(pl)))
-        try:
-            i_c_t = torch.tensor([i_c_ids], dtype=torch.long, device=device)
-            i_pos = torch.arange(i_full_past, i_full_past + len(i_c_ids), dtype=torch.long, device=device).unsqueeze(0)
-            i_masks = _make_inkling_hybrid_masks(len(i_c_ids), i_full_past, i_swa_past, device, ink_dtype)
-            i_sp_out = ink_model(
-                input_ids=i_c_t,
-                attention_mask=i_masks,
-                position_ids=i_pos,
-                cache=i_mount_cache,
-                use_cache=True,
-            )
-            i_o_mounted = {v: i_o_cap[v][0, :i_t_suf, :].float() for v in INKLING_GLOBAL_VIRTUAL_LAYERS}
-        finally:
-            for h in i_oh_m:
-                h.remove()
+            with torch.no_grad():
+                i_ora_logits = ink_model.logit_softcap(
+                    ink_model.lm_head(item["i_last_hidden"].to(ink_model.lm_head.weight.device)).float()
+                ).to(device)
 
-        i_kl_mounted = compute_weighted_logit_kl_loss(i_sp_out.logits[0, :i_t_suf, :], i_ora_logits, i_w_t)
-        with torch.no_grad():
-            e_wrong_cut = _tile_slice_kv(wrong_item["e_pre_body"], E4B_GLOBAL_LAYERS, l_a)
-            ink_hat_wrong = ink_spoke.read_from_canonical(e4b_spoke.write_to_canonical(e_wrong_cut, quantize_3bit_ste=in_qat))
-            i_wrong_cache, _, _ = _mount_inkling_spliced_cache(
+            can_e2i = e4b_spoke.write_to_canonical(e_pre_cut, quantize_3bit_ste=in_qat)
+            ink_hat = ink_spoke.read_from_canonical(can_e2i)
+            i_mount_cache, i_full_past, i_swa_past = _mount_inkling_spliced_cache(
                 seam_cache=item["i_seam_cache"],
-                transferred_global_kv=ink_hat_wrong,
+                transferred_global_kv=ink_hat,
                 hdr_global_kv=None,
                 total_len=i_mount_len,
                 model_dtype=ink_dtype,
@@ -2986,249 +3336,315 @@ def run_live_v243(
                 clone_cache=True,
                 splice_seam=True,
             )
-            i_wrong_out = ink_model(
-                input_ids=i_c_t,
-                attention_mask=i_masks,
-                position_ids=i_pos,
-                cache=i_wrong_cache,
-                use_cache=False,
-            )
-            i_kl_wrong = compute_weighted_logit_kl_loss(i_wrong_out.logits[0, :i_t_suf, :], i_ora_logits, i_w_t)
-            del i_wrong_out, i_wrong_cache, ink_hat_wrong, e_wrong_cut
+            i_seam_k_det = {v: i_mount_cache.layers[v].keys[0, :, l_a:, :].detach().permute(1, 0, 2).float() for v in INKLING_GLOBAL_VIRTUAL_LAYERS}
+            i_seam_v_det = {v: i_mount_cache.layers[v].values[0, :, l_a:, :].detach().permute(1, 0, 2).float() for v in INKLING_GLOBAL_VIRTUAL_LAYERS}
 
-        i_lkl_contrast = wrong_cartridge_contrastive_kl_margin_loss(
-            i_kl_mounted,
-            i_kl_wrong.detach(),
-            margin=cfg.contrastive_margin,
-            lambda_margin=cfg.lambda_contrastive_margin,
-        )
+            i_o_cap.clear()
+            i_o_cnt.clear()
+            i_oh_m = []
+            for pl in (5, 11, 17, 23):
+                def _mk_om(p_l: int):
+                    def _hk(_m: Any, _i: Any, out: Any) -> None:
+                        c = i_o_cnt.get(p_l, 0)
+                        i_o_cnt[p_l] = c + 1
+                        vs = INKLING_PHYS_CALL_TO_VIRTUAL[p_l]
+                        if c < len(vs):
+                            i_o_cap[vs[c]] = out.to(device)
+                    return _hk
+                i_oh_m.append(ink_tm.layers[pl].self_attn.o_proj.register_forward_hook(_mk_om(pl)))
+            try:
+                i_c_t = torch.tensor([i_c_ids], dtype=torch.long, device=device)
+                i_pos = torch.arange(i_full_past, i_full_past + len(i_c_ids), dtype=torch.long, device=device).unsqueeze(0)
+                i_masks = _make_inkling_hybrid_masks(len(i_c_ids), i_full_past, i_swa_past, device, ink_dtype)
+                i_sp_out = ink_model(
+                    input_ids=i_c_t,
+                    attention_mask=i_masks,
+                    position_ids=i_pos,
+                    cache=i_mount_cache,
+                    use_cache=True,
+                )
+                i_o_mounted = {v: i_o_cap[v][0, :i_t_suf, :].float() for v in INKLING_GLOBAL_VIRTUAL_LAYERS}
+            finally:
+                for h in i_oh_m:
+                    h.remove()
 
-        ink_self_hat = ink_spoke.read_from_canonical(ink_spoke.write_to_canonical(i_pre_ns, quantize_3bit_ste=in_qat))
-        i_w_norm = i_w_t.sum().clamp_min(1.0)
-        i_wo = torch.zeros((), device=device)
-        i_ocos = torch.zeros((), device=device)
-        i_vconc = torch.zeros((), device=device)
-        i_vratio_acc = 0.0
-        for v_idx in INKLING_GLOBAL_VIRTUAL_LAYERS:
-            kh_p, vh_p = ink_hat[v_idx]
-            kn_full, vn_full = i_pre_full[v_idx]
-            wo_l, p_nat_i = unpooled_coupled_attn_output_wo_loss(
-                i_q_suf[v_idx],
-                torch.cat([kh_p, i_seam_k_det[v_idx]], dim=0),
-                torch.cat([vh_p, i_seam_v_det[v_idx]], dim=0),
-                i_q_suf[v_idx],
-                kn_full,
-                vn_full,
-                ink_wo_f32[v_idx],
-                lambda_cos=0.25,
-                sink_logits=i_sink_suf[v_idx],
-                token_weights=i_w_t,
-                scale=ink_scales[v_idx],
-            )
-            i_wo = i_wo + wo_l
-            vc_l, vc_d = attention_weighted_v_concentration_loss(
-                p_nat_i[:, :, :, :i_ns_len],
-                ink_self_hat[v_idx][1],
-                i_pre_ns[v_idx][1],
-                ink_wo_f32[v_idx],
-            )
-            i_vconc = i_vconc + vc_l
-            i_vratio_acc += vc_d["v_err_concentration_ratio"]
-            i_ocos = i_ocos + (((1.0 - F.cosine_similarity(i_o_mounted[v_idx], i_o_ora[v_idx], dim=-1)) * i_w_t).sum() / i_w_norm)
+            i_kl_mounted = compute_weighted_logit_kl_loss(i_sp_out.logits[0, :i_t_suf, :].to(device), i_ora_logits, i_w_t)
+            with torch.no_grad():
+                e_wrong_cut = _tile_slice_kv(wrong_item["e_pre_body"], E4B_GLOBAL_LAYERS, l_a)
+                ink_hat_wrong = ink_spoke.read_from_canonical(e4b_spoke.write_to_canonical(e_wrong_cut, quantize_3bit_ste=in_qat))
+                i_wrong_cache, _, _ = _mount_inkling_spliced_cache(
+                    seam_cache=item["i_seam_cache"],
+                    transferred_global_kv=ink_hat_wrong,
+                    hdr_global_kv=None,
+                    total_len=i_mount_len,
+                    model_dtype=ink_dtype,
+                    device=device,
+                    clone_cache=True,
+                    splice_seam=True,
+                )
+                i_wrong_out = ink_model(
+                    input_ids=i_c_t,
+                    attention_mask=i_masks,
+                    position_ids=i_pos,
+                    cache=i_wrong_cache,
+                    use_cache=False,
+                )
+                i_kl_wrong = compute_weighted_logit_kl_loss(i_wrong_out.logits[0, :i_t_suf, :].to(device), i_ora_logits, i_w_t)
+                del i_wrong_out, i_wrong_cache, ink_hat_wrong, e_wrong_cut
 
-        n_iv = float(len(INKLING_GLOBAL_VIRTUAL_LAYERS))
-        loss_e2i = (
-            cfg.lambda_logit_kl * i_lkl_contrast
-            + cfg.lambda_coupled_wo * (i_wo / n_iv)
-            + cfg.lambda_v_conc * (i_vconc / n_iv)
-            + cfg.lambda_o_cos * (i_ocos / n_iv)
-        )
-        (0.5 * loss_e2i).backward()
-        del i_sp_out, i_mount_cache, i_o_mounted, i_ora_logits, ink_hat, ink_self_hat
-
-        # --- Direction 2: Inkling -> Hub -> E4B ---
-        i2e_keep = item["i2e_keep"]
-        l_b = len(i2e_keep)
-        e_c_ids = item["e_c_ids"]
-        e_t_suf = item["e_t_suf"]
-        e_split = item["e_split"]
-        e_seam = item["e_seam"]
-        e_ns_len = max(1, e_split - e_hdr_len - e_seam)
-        e_mount_len = item["e_mount_len"]
-        e_w_t = item["e_w_t"].to(device)
-
-        i_pre_cut = {
-            v: (item["i_pre_body"][v][0][i2e_keep].float().to(device), item["i_pre_body"][v][1][i2e_keep].float().to(device))
-            for v in INKLING_GLOBAL_VIRTUAL_LAYERS
-        }
-        e_pre_ns = {
-            li: (item["e_pre_body"][li][0][:e_ns_len].float().to(device), item["e_pre_body"][li][1][:e_ns_len].float().to(device))
-            for li in E4B_GLOBAL_LAYERS
-        }
-        e_pre_hdr = {
-            li: (k.to(device=device, dtype=e4b_dtype), v.to(device=device, dtype=e4b_dtype))
-            for li, (k, v) in item["e_pre_hdr"].items()
-        }
-        e_cos_b = item["e_cos_body"].float().to(device)
-        e_sin_b = item["e_sin_body"].float().to(device)
-        e_q_nat = {li: q.float().to(device) for li, q in item["e_q_suf_nat"].items()}
-        e_q_hat = {li: q.float().to(device) for li, q in item["e_q_suf_hat"].items()}
-        e_nat_post = {li: (k.float().to(device), v.float().to(device)) for li, (k, v) in item["e_nat_post"].items()}
-        e_o_ora = {li: o.float().to(device) for li, o in item["e_o_ora"].items()}
-
-        with torch.no_grad():
-            e_ora_logits = _e4b_logits_from_hidden(e4b_model, item["e_last_hidden"].to(device))
-
-        can_i2e = ink_spoke.write_to_canonical(i_pre_cut, quantize_3bit_ste=in_qat)
-        e4b_hat = e4b_spoke.read_from_canonical(can_i2e)
-        e_seam_gpu = _move_cache_tensors(item["e_seam_cache"], device, clone=True)
-        e_mount_cache = _mount_e4b_spliced_cache(
-            e4b_adapter=e4b_adapter,
-            e4b_tc=e4b_tc,
-            seam_cache=e_seam_gpu,
-            transferred_kv=e4b_hat,
-            hdr_kv=e_pre_hdr,
-            cos_body=e_cos_b,
-            sin_body=e_sin_b,
-            model_dtype=e4b_dtype,
-            device=device,
-        )
-        e_hat_spliced_3d = {}
-        for li in E4B_GLOBAL_LAYERS:
-            kh, vh = e4b_hat[li]
-            kp = apply_rotary_pos_emb_torch(kh, e_cos_b, e_sin_b, sign=+1.0)
-            kh_h, vh_h = e_pre_hdr[li]
-            sk = e_seam_gpu.layers[li].keys.detach()[0].permute(1, 0, 2).float()
-            sv = e_seam_gpu.layers[li].values.detach()[0].permute(1, 0, 2).float()
-            e_hat_spliced_3d[li] = (
-                torch.cat([kh_h[0].permute(1, 0, 2).float(), kp.float(), sk], dim=0),
-                torch.cat([vh_h[0].permute(1, 0, 2).float(), vh.float(), sv], dim=0),
+            i_lkl_contrast = wrong_cartridge_contrastive_kl_margin_loss(
+                i_kl_mounted,
+                i_kl_wrong.detach(),
+                margin=cfg.contrastive_margin,
+                lambda_margin=cfg.lambda_contrastive_margin,
             )
 
-        e_o_cap.clear()
-        e_oh_m = [
-            e4b_tm.layers[li].self_attn.o_proj.register_forward_hook(lambda _m, _i, o, l_i=li: e_o_cap.__setitem__(l_i, o))
-            for li in E4B_GLOBAL_LAYERS
-        ]
-        try:
-            e_c_t = torch.tensor([e_c_ids], dtype=torch.long, device=device)
-            e_pos = torch.arange(e_mount_len, e_mount_len + len(e_c_ids), dtype=torch.long, device=device).unsqueeze(0)
-            e_cpos = torch.arange(e_mount_len, e_mount_len + len(e_c_ids), dtype=torch.long, device=device)
-            e_amask = _make_e4b_hybrid_mask_for_eval(len(e_c_ids), e_mount_len, e_seam, device)
-            e_sp_out = e4b_model(
-                input_ids=e_c_t,
-                attention_mask=e_amask,
-                position_ids=e_pos,
-                cache_position=e_cpos,
-                past_key_values=e_mount_cache,
-                use_cache=True,
-            )
-            e_o_mounted = {li: e_o_cap[li][0, :e_t_suf, :].float() for li in E4B_GLOBAL_LAYERS}
-        finally:
-            for h in e_oh_m:
-                h.remove()
+            ink_self_hat = ink_spoke.read_from_canonical(ink_spoke.write_to_canonical(i_pre_ns, quantize_3bit_ste=in_qat))
+            i_w_norm = i_w_t.sum().clamp_min(1.0)
+            i_wo = torch.zeros((), device=device)
+            i_ocos = torch.zeros((), device=device)
+            i_vconc = torch.zeros((), device=device)
+            i_vratio_acc = 0.0
+            for v_idx in INKLING_GLOBAL_VIRTUAL_LAYERS:
+                kh_p, vh_p = ink_hat[v_idx]
+                kn_full, vn_full = i_pre_full[v_idx]
+                wo_l, p_nat_i = unpooled_coupled_attn_output_wo_loss(
+                    i_q_suf[v_idx],
+                    torch.cat([kh_p, i_seam_k_det[v_idx]], dim=0),
+                    torch.cat([vh_p, i_seam_v_det[v_idx]], dim=0),
+                    i_q_suf[v_idx],
+                    kn_full,
+                    vn_full,
+                    ink_wo_f32[v_idx],
+                    lambda_cos=0.25,
+                    sink_logits=i_sink_suf[v_idx],
+                    token_weights=i_w_t,
+                    scale=ink_scales[v_idx],
+                )
+                i_wo = i_wo + wo_l
+                vc_l, vc_d = attention_weighted_v_concentration_loss(
+                    p_nat_i[:, :, :, :i_ns_len],
+                    ink_self_hat[v_idx][1],
+                    i_pre_ns[v_idx][1],
+                    ink_wo_f32[v_idx],
+                )
+                i_vconc = i_vconc + vc_l
+                i_vratio_acc += vc_d["v_err_concentration_ratio"]
+                i_ocos = i_ocos + (((1.0 - F.cosine_similarity(i_o_mounted[v_idx], i_o_ora[v_idx], dim=-1)) * i_w_t).sum() / i_w_norm)
 
-        e_kl_mounted = compute_weighted_logit_kl_loss(e_sp_out.logits[0, :e_t_suf, :], e_ora_logits, e_w_t)
-        with torch.no_grad():
-            i_wrong_cut = _tile_slice_kv(wrong_item["i_pre_body"], INKLING_GLOBAL_VIRTUAL_LAYERS, l_b)
-            e4b_hat_wrong = e4b_spoke.read_from_canonical(ink_spoke.write_to_canonical(i_wrong_cut, quantize_3bit_ste=in_qat))
-            e_wrong_cache = _mount_e4b_spliced_cache(
+            n_iv = float(len(INKLING_GLOBAL_VIRTUAL_LAYERS))
+            loss_e2i = (
+                cfg.lambda_logit_kl * i_lkl_contrast
+                + cfg.lambda_coupled_wo * (i_wo / n_iv)
+                + cfg.lambda_v_conc * (i_vconc / n_iv)
+                + cfg.lambda_o_cos * (i_ocos / n_iv)
+            )
+            (dir_weight * loss_e2i).backward()
+            e2i_kl_m_val = float(i_kl_mounted.item())
+            e2i_kl_w_val = float(i_kl_wrong.item())
+            loss_parts.append(float(loss_e2i.item()))
+            kl_m_parts.append(e2i_kl_m_val)
+            kl_w_parts.append(e2i_kl_w_val)
+            vratio_parts.append(i_vratio_acc / n_iv)
+            del i_sp_out, i_mount_cache, i_o_mounted, i_ora_logits, ink_hat, ink_self_hat
+
+        if run_i2e:
+            _ensure_e4b_resident(True)
+            # --- Direction 2: Inkling -> Hub -> E4B ---
+            i2e_keep = item["i2e_keep"]
+            l_b = len(i2e_keep)
+            e_c_ids = item["e_c_ids"]
+            e_t_suf = item["e_t_suf"]
+            e_split = item["e_split"]
+            e_seam = item["e_seam"]
+            e_ns_len = max(1, e_split - e_hdr_len - e_seam)
+            e_mount_len = item["e_mount_len"]
+            e_w_t = item["e_w_t"].to(device)
+
+            i_pre_cut = {
+                v: (item["i_pre_body"][v][0][i2e_keep].float().to(device), item["i_pre_body"][v][1][i2e_keep].float().to(device))
+                for v in INKLING_GLOBAL_VIRTUAL_LAYERS
+            }
+            e_pre_ns = {
+                li: (item["e_pre_body"][li][0][:e_ns_len].float().to(device), item["e_pre_body"][li][1][:e_ns_len].float().to(device))
+                for li in E4B_GLOBAL_LAYERS
+            }
+            e_pre_hdr = {
+                li: (k.to(device=device, dtype=e4b_dtype), v.to(device=device, dtype=e4b_dtype))
+                for li, (k, v) in item["e_pre_hdr"].items()
+            }
+            e_cos_b = item["e_cos_body"].float().to(device)
+            e_sin_b = item["e_sin_body"].float().to(device)
+            e_q_nat = {li: q.float().to(device) for li, q in item["e_q_suf_nat"].items()}
+            e_q_hat = {li: q.float().to(device) for li, q in item["e_q_suf_hat"].items()}
+            e_nat_post = {li: (k.float().to(device), v.float().to(device)) for li, (k, v) in item["e_nat_post"].items()}
+            e_o_ora = {li: o.float().to(device) for li, o in item["e_o_ora"].items()}
+
+            with torch.no_grad():
+                e_ora_logits = _e4b_logits_from_hidden(e4b_model, item["e_last_hidden"].to(device))
+
+            can_i2e = ink_spoke.write_to_canonical(i_pre_cut, quantize_3bit_ste=in_qat)
+            e4b_hat = e4b_spoke.read_from_canonical(can_i2e)
+            e_seam_gpu = _move_cache_tensors(item["e_seam_cache"], device, clone=True)
+            e_mount_cache = _mount_e4b_spliced_cache(
                 e4b_adapter=e4b_adapter,
                 e4b_tc=e4b_tc,
                 seam_cache=e_seam_gpu,
-                transferred_kv=e4b_hat_wrong,
+                transferred_kv=e4b_hat,
                 hdr_kv=e_pre_hdr,
                 cos_body=e_cos_b,
                 sin_body=e_sin_b,
                 model_dtype=e4b_dtype,
                 device=device,
             )
-            e_wrong_out = e4b_model(
-                input_ids=e_c_t,
-                attention_mask=e_amask,
-                position_ids=e_pos,
-                cache_position=e_cpos,
-                past_key_values=e_wrong_cache,
-                use_cache=False,
-            )
-            e_kl_wrong = compute_weighted_logit_kl_loss(e_wrong_out.logits[0, :e_t_suf, :], e_ora_logits, e_w_t)
-            del e_wrong_out, e_wrong_cache, e4b_hat_wrong, i_wrong_cut
+            e_hat_spliced_3d = {}
+            for li in E4B_GLOBAL_LAYERS:
+                kh, vh = e4b_hat[li]
+                kp = apply_rotary_pos_emb_torch(kh, e_cos_b, e_sin_b, sign=+1.0)
+                kh_h, vh_h = e_pre_hdr[li]
+                sk = e_seam_gpu.layers[li].keys.detach()[0].permute(1, 0, 2).float()
+                sv = e_seam_gpu.layers[li].values.detach()[0].permute(1, 0, 2).float()
+                e_hat_spliced_3d[li] = (
+                    torch.cat([kh_h[0].permute(1, 0, 2).float(), kp.float(), sk], dim=0),
+                    torch.cat([vh_h[0].permute(1, 0, 2).float(), vh.float(), sv], dim=0),
+                )
 
-        e_lkl_contrast = wrong_cartridge_contrastive_kl_margin_loss(
-            e_kl_mounted,
-            e_kl_wrong.detach(),
-            margin=cfg.contrastive_margin,
-            lambda_margin=cfg.lambda_contrastive_margin,
-        )
+            e_o_cap.clear()
+            e_oh_m = [
+                e4b_tm.layers[li].self_attn.o_proj.register_forward_hook(lambda _m, _i, o, l_i=li: e_o_cap.__setitem__(l_i, o))
+                for li in E4B_GLOBAL_LAYERS
+            ]
+            try:
+                e_c_t = torch.tensor([e_c_ids], dtype=torch.long, device=device)
+                e_pos = torch.arange(e_mount_len, e_mount_len + len(e_c_ids), dtype=torch.long, device=device).unsqueeze(0)
+                e_cpos = torch.arange(e_mount_len, e_mount_len + len(e_c_ids), dtype=torch.long, device=device)
+                e_amask = _make_e4b_hybrid_mask_for_eval(len(e_c_ids), e_mount_len, e_seam, device)
+                e_sp_out = e4b_model(
+                    input_ids=e_c_t,
+                    attention_mask=e_amask,
+                    position_ids=e_pos,
+                    cache_position=e_cpos,
+                    past_key_values=e_mount_cache,
+                    use_cache=True,
+                )
+                e_o_mounted = {li: e_o_cap[li][0, :e_t_suf, :].float() for li in E4B_GLOBAL_LAYERS}
+            finally:
+                for h in e_oh_m:
+                    h.remove()
 
-        e4b_self_hat = e4b_spoke.read_from_canonical(e4b_spoke.write_to_canonical(e_pre_ns, quantize_3bit_ste=in_qat))
-        e_w_norm = e_w_t.sum().clamp_min(1.0)
-        e_wo = torch.zeros((), device=device)
-        e_ocos = torch.zeros((), device=device)
-        e_vconc = torch.zeros((), device=device)
-        e_vratio_acc = 0.0
-        for li in E4B_GLOBAL_LAYERS:
-            kh_sp, vh_sp = e_hat_spliced_3d[li]
-            kn_full, vn_full = e_nat_post[li]
-            wo_l, p_nat_e = unpooled_coupled_attn_output_wo_loss(
-                e_q_hat[li],
-                kh_sp,
-                vh_sp,
-                e_q_nat[li],
-                kn_full,
-                vn_full,
-                e4b_wo_f32[li],
-                lambda_cos=0.25,
-                sink_logits=None,
-                token_weights=e_w_t,
-                scale=e4b_scales[li],
-            )
-            e_wo = e_wo + wo_l
-            vc_l, vc_d = attention_weighted_v_concentration_loss(
-                p_nat_e[:, :, :, e_hdr_len : e_hdr_len + e_ns_len],
-                e4b_self_hat[li][1],
-                e_pre_ns[li][1],
-                e4b_wo_f32[li],
-            )
-            e_vconc = e_vconc + vc_l
-            e_vratio_acc += vc_d["v_err_concentration_ratio"]
-            e_ocos = e_ocos + (((1.0 - F.cosine_similarity(e_o_mounted[li], e_o_ora[li], dim=-1)) * e_w_t).sum() / e_w_norm)
+            e_kl_mounted = compute_weighted_logit_kl_loss(e_sp_out.logits[0, :e_t_suf, :], e_ora_logits, e_w_t)
+            with torch.no_grad():
+                i_wrong_cut = _tile_slice_kv(wrong_item["i_pre_body"], INKLING_GLOBAL_VIRTUAL_LAYERS, l_b)
+                e4b_hat_wrong = e4b_spoke.read_from_canonical(ink_spoke.write_to_canonical(i_wrong_cut, quantize_3bit_ste=in_qat))
+                e_wrong_cache = _mount_e4b_spliced_cache(
+                    e4b_adapter=e4b_adapter,
+                    e4b_tc=e4b_tc,
+                    seam_cache=e_seam_gpu,
+                    transferred_kv=e4b_hat_wrong,
+                    hdr_kv=e_pre_hdr,
+                    cos_body=e_cos_b,
+                    sin_body=e_sin_b,
+                    model_dtype=e4b_dtype,
+                    device=device,
+                )
+                e_wrong_out = e4b_model(
+                    input_ids=e_c_t,
+                    attention_mask=e_amask,
+                    position_ids=e_pos,
+                    cache_position=e_cpos,
+                    past_key_values=e_wrong_cache,
+                    use_cache=False,
+                )
+                e_kl_wrong = compute_weighted_logit_kl_loss(e_wrong_out.logits[0, :e_t_suf, :], e_ora_logits, e_w_t)
+                del e_wrong_out, e_wrong_cache, e4b_hat_wrong, i_wrong_cut
 
-        n_ev = float(len(E4B_GLOBAL_LAYERS))
-        loss_i2e = (
-            cfg.lambda_logit_kl * e_lkl_contrast
-            + cfg.lambda_coupled_wo * (e_wo / n_ev)
-            + cfg.lambda_v_conc * (e_vconc / n_ev)
-            + cfg.lambda_o_cos * (e_ocos / n_ev)
-        )
-        (0.5 * loss_i2e).backward()
-        del e_sp_out, e_mount_cache, e_seam_gpu, e_o_mounted, e_hat_spliced_3d, e_ora_logits, e4b_hat, e4b_self_hat
+            e_lkl_contrast = wrong_cartridge_contrastive_kl_margin_loss(
+                e_kl_mounted,
+                e_kl_wrong.detach(),
+                margin=cfg.contrastive_margin,
+                lambda_margin=cfg.lambda_contrastive_margin,
+            )
+
+            e4b_self_hat = e4b_spoke.read_from_canonical(e4b_spoke.write_to_canonical(e_pre_ns, quantize_3bit_ste=in_qat))
+            e_w_norm = e_w_t.sum().clamp_min(1.0)
+            e_wo = torch.zeros((), device=device)
+            e_ocos = torch.zeros((), device=device)
+            e_vconc = torch.zeros((), device=device)
+            e_vratio_acc = 0.0
+            for li in E4B_GLOBAL_LAYERS:
+                kh_sp, vh_sp = e_hat_spliced_3d[li]
+                kn_full, vn_full = e_nat_post[li]
+                wo_l, p_nat_e = unpooled_coupled_attn_output_wo_loss(
+                    e_q_hat[li],
+                    kh_sp,
+                    vh_sp,
+                    e_q_nat[li],
+                    kn_full,
+                    vn_full,
+                    e4b_wo_f32[li],
+                    lambda_cos=0.25,
+                    sink_logits=None,
+                    token_weights=e_w_t,
+                    scale=e4b_scales[li],
+                )
+                e_wo = e_wo + wo_l
+                vc_l, vc_d = attention_weighted_v_concentration_loss(
+                    p_nat_e[:, :, :, e_hdr_len : e_hdr_len + e_ns_len],
+                    e4b_self_hat[li][1],
+                    e_pre_ns[li][1],
+                    e4b_wo_f32[li],
+                )
+                e_vconc = e_vconc + vc_l
+                e_vratio_acc += vc_d["v_err_concentration_ratio"]
+                e_ocos = e_ocos + (((1.0 - F.cosine_similarity(e_o_mounted[li], e_o_ora[li], dim=-1)) * e_w_t).sum() / e_w_norm)
+
+            n_ev = float(len(E4B_GLOBAL_LAYERS))
+            loss_i2e = (
+                cfg.lambda_logit_kl * e_lkl_contrast
+                + cfg.lambda_coupled_wo * (e_wo / n_ev)
+                + cfg.lambda_v_conc * (e_vconc / n_ev)
+                + cfg.lambda_o_cos * (e_ocos / n_ev)
+            )
+            (dir_weight * loss_i2e).backward()
+            i2e_kl_m_val = float(e_kl_mounted.item())
+            i2e_kl_w_val = float(e_kl_wrong.item())
+            loss_parts.append(float(loss_i2e.item()))
+            kl_m_parts.append(i2e_kl_m_val)
+            kl_w_parts.append(i2e_kl_w_val)
+            vratio_parts.append(e_vratio_acc / n_ev)
+            del e_sp_out, e_mount_cache, e_seam_gpu, e_o_mounted, e_hat_spliced_3d, e_ora_logits, e4b_hat, e4b_self_hat
 
         torch.nn.utils.clip_grad_norm_(all_trainable, max_norm=1.0)
         opt1.step()
         e4b_spoke.clamp_fc2_()
         ink_spoke.clamp_fc2_()
 
-        step_l = 0.5 * (float(loss_e2i.item()) + float(loss_i2e.item()))
-        step_kl_m = 0.5 * (float(i_kl_mounted.item()) + float(e_kl_mounted.item()))
-        step_kl_w = 0.5 * (float(i_kl_wrong.item()) + float(e_kl_wrong.item()))
-        step_vratio = 0.5 * ((i_vratio_acc / n_iv) + (e_vratio_acc / n_ev))
+        step_l = float(np.mean(loss_parts))
+        step_kl_m = float(np.mean(kl_m_parts))
+        step_kl_w = float(np.mean(kl_w_parts))
+        step_vratio = float(np.mean(vratio_parts))
         pct_gt_1_hist.append(0.5 * (item["i_pct_gt1"] + item["e_pct_gt1"]))
         s1_hist.append(
             {
                 "loss": step_l,
                 "kl_mounted": step_kl_m,
                 "kl_wrong": step_kl_w,
+                "e2i_kl_mounted": e2i_kl_m_val if e2i_kl_m_val is not None else float("nan"),
+                "e2i_kl_wrong": e2i_kl_w_val if e2i_kl_w_val is not None else float("nan"),
+                "i2e_kl_mounted": i2e_kl_m_val if i2e_kl_m_val is not None else float("nan"),
+                "i2e_kl_wrong": i2e_kl_w_val if i2e_kl_w_val is not None else float("nan"),
                 "v_err_concentration_ratio": step_vratio,
             }
         )
 
         if step == 1 or step % 25 == 0 or step == cfg.stage1_bf16_steps or step == stage1_total:
             tag = "3bit-QAT" if in_qat else "BF16"
+            e2i_str = f"{e2i_kl_m_val:.3f}/{e2i_kl_w_val:.3f}" if e2i_kl_m_val is not None else "skip"
+            i2e_str = f"{i2e_kl_m_val:.3f}/{i2e_kl_w_val:.3f}" if i2e_kl_m_val is not None else "skip"
             _log(
                 f"[Stage-1] step {step:3d}/{stage1_total} ({tag}) lr={cur_lr:.2e} loss={step_l:.4f} "
-                f"kl_mnt={step_kl_m:.4f} kl_wrong={step_kl_w:.4f} v_conc_ratio={step_vratio:.4f} "
-                f"({time.perf_counter() - t_s1:.1f}s)"
+                f"| E2I kl={e2i_str} | I2E kl={i2e_str} "
+                f"| v_conc={step_vratio:.4f} ({time.perf_counter() - t_s1:.1f}s)"
             )
 
         if step == cfg.stage1_bf16_steps:
@@ -3283,6 +3699,8 @@ def run_live_v243(
         output_md=output_dir / "V243_PLS_STRICT_REPORT.md",
         output_jsonl=output_dir / "v243_pls_strict_examples.jsonl",
         device=device,
+        low_vram_mode=low_vram_mode,
+        ensure_e4b_resident_fn=_ensure_e4b_resident,
     )
     _log(f"Finished v2.4.3 in {time.perf_counter() - t_start:.1f}s | eval_status={eval_report['status']}")
     return {"train": train_summary, "eval": eval_report}

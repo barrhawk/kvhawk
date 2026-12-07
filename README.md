@@ -1,10 +1,10 @@
 # KVHawk
 
-[![Version](https://img.shields.io/badge/release-v2.4.0%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.4.5%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
-[![Receipts](https://img.shields.io/badge/receipts-SHA--256%20locked-f59e0b)](results/SHA256SUMS.txt)
+[![Receipts](https://img.shields.io/badge/receipts-SHA--256%20audited-f59e0b)](results/PLATOS_LIGHT_AUDIT_PACK.md)
 
 **Portable 3-bit working memory for LLMs, with cross-model and cross-family KV-cache swapping.**
 
@@ -27,23 +27,27 @@ Every time you switch models, restart a coding session, or hand off a task betwe
 
 **KVHawk** turns an LLM's KV cache into a small, content-addressed, 3-bit file (`.kvimage` / `.kvlight`) that behaves like virtual memory:
 
-- **Prefill once, mount in milliseconds:** Compress a 32K-token context to 3 bits and mount it in **`116.81 ms`** instead of **`3,552.12 ms`** of live A100 prefill (**`30.41×`** total TTFT speedup; **`0.536 ms`** Triton unpack).
+- **Prefill once, mount in milliseconds:** Compress a `32K`-token context to 3 bits and mount it in **`116.81 ms`** on `Gemma-4-E2B` (A100, **`30.41×`** total TTFT, `0.536 ms` Triton unpack) or **`123.74 ms`** on `Qwen3-8B` (RTX PRO 6000 Blackwell, **`18.28×`** total TTFT, **`0.424 ms`** Triton unpack, **`61.43×`** wire compression: `75.01 MiB` vs `4.50 GiB`).
 - **Patch on file saves:** Edit one file in a mounted repo and KVHawk updates only the changed slice (`.kvlayer`) rather than re-reading the codebase.
 - **Fork and roll back in microseconds:** Spawn isolated copy-on-write agent branches in `25–44 µs` without duplicating VRAM.
-- **Zero-GPU local runtime included:** `pip install -e .` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`) and MCP server for Claude Code, Cursor, Cline, Aider, and Antigravity, with no PyTorch dependency.
+- **Zero-GPU local runtime + skeptic auditor included:** `pip install -e .` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`), MCP server, and a zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
 
-### What is new in `v2.4.0` ("Plato's Light")
+### What is new in `v2.4.5` ("Plato's Light: Bidirectional + Blackwell + Star-Hub")
 
-`v2.4.0` demonstrates **full-context 3-bit KV-cache swapping across model families and incompatible tokenizers without giving the receiver the prefix text:**
+`v2.4.5` solves `v2.4.0`'s reverse-hop collapse, adds real `32K` `Qwen3-8B` Blackwell Triton benchmarks, lands the first frozen-hub 3-way star-topology proof (`0%` pairwise training), and ships a one-command public skeptic auditor:
 
-- **`Google Gemma-4-E4B` [24] (SentencePiece, 4 global layers) → 3-bit `.kvlight` → `Alibaba Qwen3-8B` [24] (151K BPE, 36 GQA layers):** Gemma-4 reads an unseen `~7K`-character ops document (`1,916–1,958` Gemma-4 tokens / `1,760–1,807` Qwen3 tokens), compresses its pre-RoPE global KV cache through a 6-band cross-covariance PLS hub [8] into a 3-bit `.kvlight` wire file containing zero token IDs, and hands that file to Qwen3-8B. Qwen3 never sees the prefix text, yet retrieves counterfactual facts buried **`6,511–6,628` characters** before the query at **`64.0%` (`16/25`)** accuracy and **`56.0%` (`14/25`)** on single-fact counterfactual swaps (**`10/25` verbatim paired double-flips**), plus **`20.0%` (`4/20`)** on unseen-repo CodeQA. All four negative controls (`wrong_cartridge`, `seam_only`, `random_or_shuffled_spoke`, `no_context`) score **`0.0%` (`0/25`)** on Track A.
-- **`Gemma-4-E2B` ↔ `Gemma-4-E4B` (same family, mismatched depth and width):** Bidirectional 3-bit KV transfer between `3L×512d` and `4L×1024d` reaches **`52.0%`** Track A counterfactuals (`40.0%` cf-swap, `7/25` paired double-flips), **`60.0%`** long multi-turn carryover (`>= 500` tokens), and verbatim recovery of random eval-time hex nonces (`kvh_a7d3`, `kvh_26a4`, `kvh_49e2`) buried `1,135–3,882` characters back, with **`0.0%`** across all four negative controls.
+- **Bidirectional Cross-Family 3-Bit KV Swap (`Google Gemma-4-E4B` [24] ↔ `Alibaba Qwen3-8B` [24], GREEN both ways on one hub-locked checkpoint):** Under locked `v2.2.8-eval-rev5` (`ZeroPrefixLeakageGuard` active; receiver never sees the `~7K`-char prefix text), a single `v2.4.5` hub-locked checkpoint (`A100-40GB`) hits **`64.0%` (`16/25`)** Track A SemCF (`56.0%` cf-swap, **`9/25` dual flips**, `Binom p = 7.52e-18`) on **`Qwen3-8B → 3-bit .kvlight → E4B`** AND **`56.0%` (`14/25`)** Track A SemCF (`28.0%` cf-swap, **`7/25` dual flips**, `Binom p = 2.82e-13`) on **`E4B → 3-bit .kvlight → Qwen3-8B`** simultaneously. On Qualia Blackwell (`v2.4.3b-fix`), `Qwen3-8B → 3-bit → E4B` also hits **`60.0%` (`15/25`, `8/25` dual flips)** and **`30.0%` (`6/20`, `p = 0.0101`)** on unseen-repo CodeQA.
+- **Real `Qwen3-8B` `32K` 6-Band Triton 3-Bit Mount (`v2.3.5b`, RTX PRO 6000 Blackwell):** **`123.74 ms`** total TTFT (`0.424 ms` Triton unpack = **`6,083.72×`** faster than eager, `0.34%` of TTFT) vs **`2,261.47 ms`** real single-shot native BF16 SDPA prefill (**`18.28×`** total / **`18.32×`** GPU speedup) at **`61.43×`** wire compression (`75.01 MiB` vs `4.50 GiB`).
+- **Frozen-Hub 3-Way Star-Topology (`Alibaba Qwen3-8B` ↔ `Meta Llama-3.1-8B` via frozen `E4B` hub, `0%` pairwise training):** Cryptographically verified frozen hub (`qwen3_loaded_during_training=False`) yields statistically significant 2-hop zero-shot `OracleCont KL` reduction in both directions (**`+0.871 nats`** `95% CI [+0.573, +1.159]` `Llama-3.1 → Qwen3`; **`+0.379 nats`** `95% CI [+0.270, +0.480]` `Qwen3 → Llama-3.1`), while honestly logging `0–4%` greedy EM (`v2.4.5 Stage 2` hub-locked run active).
+- **One-Command Zero-Dependency Public Skeptic Auditor + Early Previews (`v2.5.0` / `v2.6.0`):** Run `python3 scripts/audit_platos_light_receipts.py` to independently audit all `9,100` JSONL records + both Triton `32K` receipts (`PASS` in [`results/PLATOS_LIGHT_AUDIT_PACK.md`](results/PLATOS_LIGHT_AUDIT_PACK.md)). Also includes the `v2.5.0` `Inkling-2-Mini` `256K` 3-bit `.kvimage` LongBench-v2 Native Thinking runner (preliminary `N=20` stratified slice: **`85.0%` (`17/20`)** vs `55.0%` single-pass) and the `v2.6.0` `Whisker-Live` reactive voice + O(1) world-state daemon ([`src/kvhawk/live/`](src/kvhawk/live/)).
 
 ---
 
-## Verbatim 3-Bit Cross-Family Flips (`Gemma-4-E4B` → `Qwen3-8B`)
+## Verbatim Bidirectional 3-Bit Cross-Family Flips (`Gemma-4-E4B` ↔ `Qwen3-8B`)
 
-In each pair below, **Gemma-4-E4B** prefilled an unseen ops runbook and wrote a **3-bit `.kvlight` file**. **Qwen3-8B** mounted that file under `ZeroPrefixLeakageGuard` (asserting Qwen3 never receives the prefix tokens). We then changed one fact `~6,550` characters before the query in Gemma-4's input, wrote a second 3-bit file, and asked Qwen3 the identical question:
+In each pair below, the donor prefilled an unseen `~7K`-character ops runbook and wrote a **3-bit `.kvlight` wire file** (zero token IDs). The receiver mounted that file under `ZeroPrefixLeakageGuard` (asserting the receiver never sees the prefix text). We then changed one fact `~6,550` characters before the query in the donor's input, wrote a second 3-bit file, and asked the receiver the identical question.
+
+### Direction A: `Google Gemma-4-E4B` → 3-Bit `.kvlight` → `Alibaba Qwen3-8B`
 
 | Task (`ctx_len` in Qwen3 BPE) | Base 3-Bit `.kvlight` (`mounted`) | Swapped 3-Bit `.kvlight` (`cf`) | `wrong_cartridge` | `seam_only` |
 | :--- | :--- | :--- | :--- | :--- |
@@ -54,7 +58,18 @@ In each pair below, **Gemma-4-E4B** prefilled an unseen ops runbook and wrote a 
 | **ECC Eviction Verb** (`1,788` tok) | `Answer: DRAIN` | **`Answer: ISOLATE`** | `Answer: no_preemption` | `Answer: no_action` |
 | **Egress Default Rule** (`1,792` tok) | `Answer: DENY_ALL` | **`Answer: ALLOW_VERIFIED`** | `Answer: egress_default_allow` | `Answer: allow-all` |
 
-All 10/25 paired double-flips, all 4/20 unseen-repo CodeQA hits (`CrossModelTeleportSpec`, `PLSHubResult`, `WorkspaceWatcher`, `16`), and all 1,820 raw per-example traces are checked into [`results/v243b/V243B_PLS_E4B_QWEN3_RECEIPT.md`](results/v243b/V243B_PLS_E4B_QWEN3_RECEIPT.md), [`v243b_e4b_qwen3_verified_receipt.json`](results/v243b/v243b_e4b_qwen3_verified_receipt.json), and [`v243b_pls_strict_examples.jsonl`](results/v243b/v243b_pls_strict_examples.jsonl).
+### Direction B: `Alibaba Qwen3-8B` → 3-Bit `.kvlight` → `Google Gemma-4-E4B` (`v2.4.5` Hub-Locked)
+
+| Task (`ctx_len` in Gemma-4 SP) | Base 3-Bit `.kvlight` (`mounted`) | Swapped 3-Bit `.kvlight` (`cf`) | `wrong_cartridge` | `seam_only` |
+| :--- | :--- | :--- | :--- | :--- |
+| **DR Failover Region** (`1,946` tok) | `Answer: eu-central-1` | **`Answer: ap-south-1`** | `I do not have access...` | `I do not have the specific data...` |
+| **Incident Containment** (`1,923` tok) | `Answer: QUARANTINE` | **`Answer: ROLLBACK`** | `Answer: log_and_continue` | *(echoes question)* |
+| **Auth Fallback Policy** (`1,945` tok) | `Answer: FAIL_CLOSED` | **`Answer: FAIL_OPEN`** | `Answer: Not specified...` | *(echoes question)* |
+| **ECC Eviction Verb** (`1,941` tok) | `Answer: DRAIN` | **`Answer: ISOLATE`** | `Answer: None` | `I am sorry, but I cannot...` |
+| **Interzone Transport** (`1,952` tok) | `Answer: MUTUAL_TLS` | **`Answer: PLAIN_TCP`** | `Answer: INTERZONE_TRANSPORT_MODE_TLS` | `I do not have the necessary context...` |
+| **Replica Sync Port** (`1,938` tok) | `Answer: 7443` | **`Answer: 3306`** | `Answer: 5432` | `I am sorry, but I do not have...` |
+
+All paired double-flips, unseen-repo CodeQA hits, and all `9,100` raw per-example traces across `v2.3.4`, `v2.4.3b`, `v2.4.3b-fix`, `v2.4.5 Stage 1`, and `v2.4.4` are checked in and independently audited in [`results/PLATOS_LIGHT_AUDIT_PACK.md`](results/PLATOS_LIGHT_AUDIT_PACK.md).
 
 ---
 
@@ -69,35 +84,41 @@ Plato's Light builds on the Platonic Representation Hypothesis [6] and joins rec
 | **Closed-Form Linear KV Transfer** [4] *(Heo et al., NVIDIA, Aug 2026)* | Same-family cross-size KV caches (e.g. Qwen3 14B → 32B) | Multi-token prefixes | Full precision | Gradient-free ridge mapping (same family) |
 | **Swarm Telepathy (`SwaT`)** [2] *(Alabdulkareem et al., MIT CSAIL, Oct 2026)* | Full KV caches across families (Llama, Qwen, Gemma; incl. VLM → text) | Unseen multi-token contexts | Pairwise full-precision mappers + compaction (`~4×` vs text) | Pairwise mappers (`< 50M` tokens, `< 1` GPU-day) |
 | **Plato's Key** [1] *(Cheng, Liu, Yau, & Ré, Stanford Hazy Research, Nov 2026)* | 1 hidden-state key vector at 1 token (12 base models, 8 families; `41%` median vs `55%` self-swap, `99%` `A→B→C`) | Parametric 1-hop facts already stored in weights (`France → Paris`) | Full-precision single vector (interpretability; no KV speedup) | Zero backprop (closed-form Procrustes [9] + 1 global scale) |
-| **KVHawk Plato's Light (`v2.4.0`)** | **Full `~2K`-token KV caches across families & tokenizers** (instruct models) | **Unseen counterfactual docs (`64%` / `56%` cf-swap vs `0%` controls)** | **3-bit `.kvlight` wire file + `0.536 ms` Triton unpack (`30.41×` real `32K` TTFT)** | **Shared 6-band PLS hub [8] + residual spokes (`20.4 min` on 1× A100; `240` PLS + `256` Stage-1 seqs from disjoint `1.5M`-tok corpus)** |
+| **KVHawk Plato's Light (`v2.4.5`)** | **Bidirectional full `~2K`-token KV caches across families & tokenizers** (`E4B ↔ Qwen3-8B`; 3-way frozen-hub `Qwen3 ↔ Llama-3.1`) | **Unseen counterfactual docs (`56%`/`64%` simultaneous 3-bit bidirectional vs `4–8%` controls)** | **3-bit `.kvlight` (`61.43×` wire cut on Qwen3-8B) + `0.424–0.536 ms` Triton unpack (`18.28×–30.41×` real `32K` TTFT)** | **Shared 6-band hub-locked PLS hub [8] + residual spokes (`20–59 min` on 1× A100/Blackwell; disjoint `1.5M`-tok corpus)** |
 
 **Meaning vs. spelling across tokenizers:** Across mismatched tokenizers (`SentencePiece → 151K BPE`), semantic facts (`64.0%` Track A / `56.0%` cf-swap) and real repository symbols (`20.0%` CodeQA) transfer through pointwise spokes, whereas arbitrary synthetic hex strings (`kvh_XXXX`) drop to `0.0%` (compared with `15.0%` same-family on `Gemma-4-E2B → E4B`). Semantic context aligns across families; exact subword spelling of out-of-distribution nonces remains tokenizer-bound under pointwise projections.
 
 ---
 
-## Verified Benchmarks (`v2.4.0`)
+## Verified Benchmarks (`v2.4.5`)
 
-All accuracy numbers below come from the SHA-256 locked zero-leakage evaluator ([`benchmarks/v228/eval_kvlight_strict.py`](benchmarks/v228/eval_kvlight_strict.py), `v2.2.8-eval-rev5`, digest in [`EVAL_KVLIGHT_STRICT.sha256`](benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256)): `ZeroPrefixLeakageGuard` verifies the receiver never receives prefix tokens, zero source token IDs cross the wire, and training uses a strictly disjoint `>= 1.5M`-token corpus.
+All accuracy numbers below come from the SHA-256 locked zero-leakage evaluator ([`benchmarks/v228/eval_kvlight_strict.py`](benchmarks/v228/eval_kvlight_strict.py), `v2.2.8-eval-rev5`, digest in [`EVAL_KVLIGHT_STRICT.sha256`](benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256)) and are independently re-verified by the zero-dependency skeptic auditor ([`results/PLATOS_LIGHT_AUDIT_PACK.md`](results/PLATOS_LIGHT_AUDIT_PACK.md), `PASS`).
 
-### 1. Cross-Family, Cross-Tokenizer (`Google Gemma-4-E4B` → `Alibaba Qwen3-8B`)
+### 1. Bidirectional Cross-Family, Cross-Tokenizer (`Google Gemma-4-E4B` ↔ `Alibaba Qwen3-8B`)
 
-Donor: `google/gemma-4-E4B-it` (SentencePiece, 4 global layers) · Receiver: `Qwen/Qwen3-8B` (151K BPE, 36 GQA layers) · Wire: 6-band (`3,072d`) Span-Aligned PLS Hub + 3-bit `.kvlight` · GPU: `NVIDIA A100-SXM4-40GB` · Receipt: [`results/v243b/V243B_PLS_E4B_QWEN3_RECEIPT.md`](results/v243b/V243B_PLS_E4B_QWEN3_RECEIPT.md).
+Same 6-band (`3,072d`) Span-Aligned PLS Hub + 3-bit `.kvlight` wire format across `SentencePiece` (4 global layers) and `151K BPE` (36 GQA layers). Every row below is independently audited with exact Fisher/binomial `p`-values and 1,000-resample paired bootstrap CIs (`seed=228`):
 
-| Arm (`E4B → 3-bit .kvlight → Qwen3-8B`) | Track A SemCF (`N=25`) | Track B CodeQA (`N=20`) | `OracleCont KL` *(↓ better)* | `Attn-Out Cos` |
-| :--- | ---: | ---: | ---: | ---: |
-| `native_oracle` *(Qwen3 reads full text)* | `100.0%` (`25/25`) | `90.0%` (`18/20`) | `0.000` | `1.000` |
-| **`mounted` (3-bit `.kvlight` from Gemma-4)** | **`64.0%` (`16/25`)** | **`20.0%` (`4/20`)** | **`1.778`** | **`0.752`** |
-| **`counterfactual_nonce_swap` (3-bit `.kvlight`)** | **`56.0%` (`14/25`)** *(10/25 double-flips)* | `0.0%` (`0/20`) | **`1.996`** | **`0.724`** |
-| `wrong_cartridge` *(mismatched 3-bit file)* | `0.0%` (`0/25`) | `0.0%` (`0/20`) | `4.826` | `0.693` |
-| `seam_only` *(last 48 tokens only, no KV)* | `0.0%` (`0/25`) | `5.0%` (`1/20`) | `5.192` | `0.684` |
-| `random_or_shuffled_spoke` *(matched norm)* | `0.0%` (`0/25`) | `0.0%` (`0/20`) | `5.259` | `0.555` |
-| `no_context` *(question only)* | `0.0%` (`0/25`) | `0.0%` (`0/20`) | `5.912` | `0.629` |
+| Run / Hardware | Direction (`3-bit .kvlight`) | Track A Mounted | Track A CF-Swap | Wrong Control | Dual Flips (`Binom p`) | CodeQA / MultiTurn | KL Reduction vs Wrong `[95% CI]` | Receipt |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`v2.4.5` Hub-Locked** *(A100-40GB)* | **`Qwen3-8B → E4B`** | **`64.0%` (`16/25`)** | **`56.0%` (`14/25`)** | `8.0%` (`2/25`) | **`9/25`** (`7.52e-18`) | `15%` / `20%` | **`+2.407`** `[+2.039, +2.811]` | [`v245_stage1/`](results/v245_stage1/v245_stage1_e4b_qwen3_strict_examples.jsonl) |
+| **`v2.4.5` Hub-Locked** *(A100-40GB)* | **`E4B → Qwen3-8B`** | **`56.0%` (`14/25`)** | **`28.0%` (`7/25`)** | `4.0%` (`1/25`) | **`7/25`** (`2.82e-13`) | `10%` / *(note)* | **`+3.164`** `[+2.567, +3.804]` | [`v245_stage1/`](results/v245_stage1/v245_stage1_e4b_qwen3_strict_examples.jsonl) |
+| **`v2.4.3b-fix`** *(RTX PRO 6000)* | **`Qwen3-8B → E4B`** | **`60.0%` (`15/25`)** | **`52.0%` (`13/25`)** | `0.0%` (`0/25`) | **`8/25`** (`1.59e-15`) | **`30%`** / `20%` | **`+2.515`** `[+2.117, +2.953]` | [`v243b_fix/`](results/platos_light_qualia_blackwell/v243b_fix/V243B_PLS_STRICT_REPORT.md) |
+| **`v2.4.3b` v1** *(A100-40GB)* | **`E4B → Qwen3-8B`** | **`64.0%` (`16/25`)** | **`56.0%` (`14/25`)** | `0.0%` (`0/25`) | **`10/25`** (`3.01e-20`) | `20%` / *(note)* | **`+3.048`** `[+2.537, +3.603]` | [`v243b/`](results/v243b/V243B_PLS_E4B_QWEN3_RECEIPT.md) |
 
 Notes:
-- 3-bit QAT outperformed BF16 on counterfactual swaps (`56.0%` / `10/25` double-flips vs. BF16 `40.0%` / `7/25`; `OracleCont KL 1.778` vs. `2.266`).
-- MultiTurn (`N=20`) is excluded from this table because Qwen3-8B echoed the field label before the value even in `native_oracle` (e.g., `Answer: write_back 256` instead of `Answer: 256`), causing the locked single-token grader to score `native_oracle` itself at `1/20` (`5.0%`). All 1,820 rows including MultiTurn are preserved verbatim in [`v243b_pls_strict_examples.jsonl`](results/v243b/v243b_pls_strict_examples.jsonl).
+- On `v2.4.5` Hub-Locked, **both directions run simultaneously from a single checkpoint** (`safe_residual_out_scale <= 1.0`, `hub_lock=True`), solving both `v2.4.3b` v1's reverse-hop collapse (`0% → 64%`) and `v2.4.3b-fix`'s uncapped forward residual-scale regression (`28% → 56%`).
+- On `E4B → Qwen3-8B`, Qwen3-8B echoed the field label before the value even in `native_oracle` (e.g., `Answer: write_back 256` instead of `Answer: 256`), causing the locked single-token MultiTurn grader to score `native_oracle` itself at `1/20` (`5.0%`). All raw rows are preserved verbatim and auto-flagged by the skeptic auditor.
 
-### 2. Same-Family Bidirectional (`Gemma-4-E2B` ↔ `Gemma-4-E4B`)
+### 2. Frozen-Hub 3-Way Star-Topology (`Alibaba Qwen3-8B` ↔ `Meta Llama-3.1-8B`, `0%` Pairwise Training)
+
+Trained `Llama-3.1-8B` spoke exclusively against the cryptographically frozen `Gemma-4-E4B` PLS hub (`qwen3_loaded_during_training=False`, bit-exact E4B SHA-256 unchanged), then evaluated zero-shot 2-hop `Qwen3-8B ↔ Llama-3.1-8B` on `NVIDIA RTX PRO 6000 Blackwell`: [`results/platos_light_qualia_blackwell/v244_star/V244_STAR_STRICT_REPORT.md`](results/platos_light_qualia_blackwell/v244_star/V244_STAR_STRICT_REPORT.md).
+
+| Zero-Shot 2-Hop Direction (`3-bit .kvlight`, `0%` Pairwise Training) | `OracleCont KL` (`mounted`) | vs `wrong_cartridge` `[95% CI]` | vs `seam_only` `[95% CI]` | Track A Greedy EM | Status |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| **`Llama-3.1-8B → 3-bit → Qwen3-8B`** | `4.007` | **`+0.871 nats`** `[+0.573, +1.159]` | **`+1.177 nats`** `[+0.737, +1.622]` | `0.0%` (`0/25`) | **KL/NLL SIG (`>0`), EM alpha** |
+| **`Qwen3-8B → 3-bit → Llama-3.1-8B`** | `3.089` | **`+0.379 nats`** `[+0.270, +0.480]` | **`+0.164 nats`** `[+0.045, +0.291]` | `4.0%` (`1/25`) | **KL/NLL SIG (`>0`), EM alpha** |
+
+### 3. Same-Family Bidirectional (`Gemma-4-E2B` ↔ `Gemma-4-E4B`)
 
 Locked `v2.2.8-eval-rev5` zero-shot run on `NVIDIA RTX PRO 6000 Blackwell` (`G4`, 96 GB): [`results/v234/V234_EVAL_REV5_STRICT_REPORT.md`](results/v234/V234_EVAL_REV5_STRICT_REPORT.md) · [`v234_eval_rev5_strict_report.json`](results/v234/v234_eval_rev5_strict_report.json) · [`v234_eval_rev5_strict_examples.jsonl`](results/v234/v234_eval_rev5_strict_examples.jsonl).
 
@@ -111,11 +132,22 @@ Locked `v2.2.8-eval-rev5` zero-shot run on `NVIDIA RTX PRO 6000 Blackwell` (`G4`
 | **`E4B → E2B`** | **`counterfactual_swap` (3-bit)** | **`28.0%`** *(4/25 double-flips)* | `5.0%` *(`kvh_7442`)* | **`15.0%`** | **`1.042`** |
 | **`E4B → E2B`** | All 4 negative controls | **`0.0%`** | **`0.0%`** | **`0.0%`** | `4.001–8.589` |
 
-### 3. Real-Prefill `32K` Mount Latency (`v2.3.5-triton-mount`)
+### 4. Real-Prefill `32K` Mount Latency (`v2.3.5` A100 + `v2.3.5b` Blackwell `Qwen3-8B`)
 
-Same-container `NVIDIA A100-SXM4-40GB`, `torch.cuda.synchronize()`, timed against live single-shot `google/gemma-4-E2B-it` BF16 SDPA prefill and a live `48`-token seam prefill (`58.941 ms`). Receipt: [`results/v235/triton_mount_a100_real_prefill_bench.json`](results/v235/triton_mount_a100_real_prefill_bench.json) · Kernel: [`src/kvhawk/light/triton_mount.py`](src/kvhawk/light/triton_mount.py).
+Both benchmarks run `torch.cuda.synchronize()`, single-shot native BF16 SDPA prefill, live `48`-token seam prefill, and zero synthetic constants (verified `max_sum_err = 0.0010 ms`, parity `1.43e-6` in [`PLATOS_LIGHT_AUDIT_PACK.md`](results/PLATOS_LIGHT_AUDIT_PACK.md)):
 
-| Context | Real Native Prefill | Eager Python Unpack | Fused Triton 3-Bit Unpack | Real GPU Mount (`H2D+Unpack+Spoke+Seam`) | Real Total TTFT *(incl. parse)* | Speedup (GPU / Total) |
+- **`Qwen/Qwen3-8B` 6-Band Cross-Family `.kvlight` (`NVIDIA RTX PRO 6000 Blackwell`, `61.43×` wire cut: `75.01 MiB` vs `4.50 GiB` native BF16 KV):** [`v235b_triton_mount_qwen3_32k.json`](results/platos_light_qualia_blackwell/v235b_triton_mount_qwen3_32k.json)
+
+| Context (`Qwen3-8B`, 6-Band) | Real Native Prefill | Real Seam | Fused Triton 3-Bit Unpack | Real GPU Mount | Real Total TTFT *(incl. parse)* | Speedup (GPU / Total) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **4K** | `188.07 ms` | `16.27 ms` | **`0.125 ms`** (`1,904×`) | `29.19 ms` | **`29.46 ms`** | **`6.44×` / `6.38×`** |
+| **8K** | `398.56 ms` | `16.14 ms` | **`0.189 ms`** (`2,268×`) | `44.67 ms` | **`44.99 ms`** | **`8.92×` / `8.86×`** |
+| **16K** | `897.89 ms` | `15.93 ms` | **`0.273 ms`** (`3,372×`) | `70.20 ms` | **`70.52 ms`** | **`12.79×` / `12.73×`** |
+| **32K** | **`2,261.47 ms`** | `15.91 ms` | **`0.424 ms`** (**`6,084×`**) | **`123.43 ms`** | **`123.74 ms`** | **`18.32×` / `18.28×`** |
+
+- **`google/gemma-4-E2B-it` 3-Band `.kvlight` (`NVIDIA A100-SXM4-40GB`, real `58.94 ms` seam):** [`triton_mount_a100_real_prefill_bench.json`](results/v235/triton_mount_a100_real_prefill_bench.json) · Kernel: [`src/kvhawk/light/triton_mount.py`](src/kvhawk/light/triton_mount.py).
+
+| Context (`Gemma-4-E2B`, 3-Band) | Real Native Prefill | Eager Python Unpack | Fused Triton 3-Bit Unpack | Real GPU Mount (`H2D+Unpack+Spoke+Seam`) | Real Total TTFT *(incl. parse)* | Speedup (GPU / Total) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **4K** | `109.54 ms` | `125.40 ms` | **`0.295 ms`** (`426×`) | `64.60 ms` | **`68.38 ms`** | **`1.70×` / `1.60×`** |
 | **8K** | `253.03 ms` | `289.15 ms` | **`0.376 ms`** (`769×`) | `69.98 ms` | **`76.94 ms`** | **`3.62×` / `3.29×`** |
@@ -169,23 +201,39 @@ kvhawk up ./your-repo --print-configs  # Print Claude Code / Cursor / Cline / Ai
 kvhawk init --client claude_code --client cursor --client antigravity --project-dir ./your-repo --mode hybrid_cpu --resolve-python --write
 ```
 
-### 3. Verify Plato's Light & Frozen Digests (`0 GPU`)
+### 3. One-Command Public Skeptic Verification (`0 GPU`, Pure Python Stdlib)
 
 ```bash
-# 1. Verify all 26 frozen receipts + SHA-256 locked evaluator (eval-rev5)
+# 1. Cryptographically audit all 9,100 Plato's Light JSONL records + both 32K Triton benches (0 torch/scipy/numpy)
+python3 scripts/audit_platos_light_receipts.py \
+  --eval-script benchmarks/v228/eval_kvlight_strict.py \
+  --jsonl \
+    results/v234/v234_eval_rev5_strict_examples.jsonl \
+    results/v243b/v243b_pls_strict_examples.jsonl \
+    results/platos_light_qualia_blackwell/v243b_fix/v243b_pls_strict_examples.jsonl \
+    results/v245_stage1/v245_stage1_e4b_qwen3_strict_examples.jsonl \
+    results/platos_light_qualia_blackwell/v244_star/v244_star_strict_examples.jsonl \
+  --triton-bench \
+    results/v235/triton_mount_a100_real_prefill_bench.json \
+    results/platos_light_qualia_blackwell/v235b_triton_mount_qwen3_32k.json
+
+# 2. Verify all 26 frozen receipts + SHA-256 locked evaluator (eval-rev5)
 sha256sum -c results/SHA256SUMS.txt results/SHA256SUMS_v02.txt benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256
 
-# 2. Verify Zero-PyTorch import purity on kvhawk + kvhawk.light
-PYTHONPATH=src python3 -c "import sys, kvhawk, kvhawk.light; assert not {'torch','transformers','triton'} & set(sys.modules); print('ZERO_TORCH_OK')"
+# 3. Verify Zero-PyTorch import purity on kvhawk + kvhawk.light + kvhawk.live
+PYTHONPATH=src python3 -c "import sys, kvhawk, kvhawk.light, kvhawk.live; assert not {'torch','transformers','triton'} & set(sys.modules); print('ZERO_TORCH_OK')"
 
-# 3. Run Plato's Light CPU tests
+# 4. Run Plato's Light + Skeptic Auditor + Hub-Lock CPU tests
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=src pytest -q \
-  tests/test_v220_kvlight_cpu.py tests/test_triton_mount_cpu.py tests/test_v243_pls_hub_cpu.py
+  tests/test_audit_platos_light_receipts.py tests/test_v220_kvlight_cpu.py \
+  tests/test_triton_mount_cpu.py tests/test_v235b_qwen3_32k_cpu.py \
+  tests/test_v243_pls_hub_cpu.py tests/test_v244_star_topology_cpu.py \
+  tests/test_v244b_star_inkling_cpu.py tests/test_v245_hub_lock.py tests/test_v260_live_whisker_cpu.py
 ```
 
 ---
 
-## Core Runtime & Kernels (`v0.5.0`–`v2.4.0`)
+## Core Runtime & Kernels (`v0.5.0`–`v2.4.5`)
 
 Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over frozen LLM weights (`0` weight updates):
 
@@ -197,27 +245,29 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 | **3b/4b Register-Fed Decode Kernels (`KVH-027` [18] + NoPE FlashDecode)** | **`3.71×`** (3-bit) / **`3.55×`** (4-bit) vs. CUTLASS BF16 SDPA at 65K (`8.22×`–`16.77×` on Gemma-4 `D=512`) · **`cos = 0.999998`** · 4-token exact BF16 sink guard [14] | `L4-22GB` & `A100-40GB` | [`V120_HOPPER_WARP_KV_REPORT.md`](results/V120_HOPPER_WARP_KV_REPORT.md) · [`V120_NOPE_FLASHDECODE_REPORT.md`](results/V120_NOPE_FLASHDECODE_REPORT.md) |
 | **POSIX `CoWKVTree` `fork()` / `rollback()` + Live Repo Drift** | **`25–44 µs`** `fork()` · **`19.46×`** VRAM cut at `N=32` · `0.0000 MiB` rollback leak · **25-commit repo drift:** `85.0%` vs. `75.0%` BF16 (`0/50` stale leaks, `3.71×` speedup) | `L4-22GB` & `A100-40GB` | [`V084_COW_FORK_RLVR_REPORT.md`](results/V084_COW_FORK_RLVR_REPORT.md) · [`V074_LIVE_REPO_DRIFT_REPORT.md`](results/V074_LIVE_REPO_DRIFT_REPORT.md) |
 | **Mid-Sentence DTR + Multimodal `.kvimage` [19] + KV Security [20–22]** | **`16/16`** DTR recall (`4.23×–8.49×` stall speedup) · **`0.000 ms`** ViT re-encode (`6.48×` TTFT on `Qwen2.5-VL-7B`) · **`BlockJack`** `5/5` fault catch · **`KVMark`** `500/500` TPR · **`Isonomy`** timing AUC `1.00 → 0.56` | `RTX PRO 6000` & `L4-22GB` | [`V110_DECODE_TIME_RETRIEVAL_REPORT.md`](results/V110_DECODE_TIME_RETRIEVAL_REPORT.md) · [`V120_KVMARK_ISONOMY_REPORT.md`](results/V120_KVMARK_ISONOMY_REPORT.md) |
+| **`Inkling-2-Mini` `256K` 3-Bit `.kvimage` Thinking (`v2.5.0` preview)** | Preliminary `N=20` stratified `LongBench-v2` slice: **`85.0%` (`17/20`)** Native Thinking (`effort=0.9`) vs `55.0%` 1-pass / `60.0%` 4-cyclic (`N=50` full run active) | `RTX PRO 6000` | [`V250_INKLING2_LONGBENCH_N20_PRELIM.md`](results/v250_inkling_lb2/V250_INKLING2_LONGBENCH_N20_PRELIM.md) |
+| **`Whisker-Live` Reactive Voice + World-State Daemon (`v2.6.0` preview)** | `121M` `Whisker-Zero v2` + `KVHawkPagedRuntime` + local Ollama + `Kokoro-82M` INT8 ONNX speculative CoW voice slots (`ZERO_TORCH_OK` lazy import) | Local CPU | [`src/kvhawk/live/`](src/kvhawk/live/) |
 
 ---
 
 ## Known Limitations
 
-1. **Cross-Family Direction Asymmetry (`Qwen3-8B → Gemma-4-E4B`):** Forward `E4B → 3-bit → Qwen3-8B` sits at `24.26°` Phase-0 PLS angle and hits `64.0%` SemCF / `56.0%` cf-swap / `10/25` double-flips / `20.0%` CodeQA. The reverse direction (`36` Qwen3 layers → `4` Gemma-4 global layers) sits at `35.91°` and currently scores `0.0%` (`OracleCont KL = 5.077` BF16 / `4.984` 3-bit); we are actively debugging a receive-path bug where `random_or_shuffled_spoke` AttnCos (`0.746`) exceeded `mounted` (`0.474`).
-2. **Cross-Tokenizer Meaning vs. Random Spelling:** Pointwise spokes transfer semantic facts (`64.0%` / `56.0%` cf-swap) and real repo identifiers (`20.0%`) across tokenizers, but score `0.0%` on random cross-tokenizer hex strings (`kvh_XXXX`). Verbatim cross-tokenizer spelling likely requires a cross-attention read head rather than pointwise token maps.
-3. **Hybrid Recurrent Architectures:** Plato's Light transfers full-attention KV layers; hybrid models where `~75%` of layers carry recurrent linear-attention state (e.g., Gated DeltaNet) need a separate recurrent-state bridge beyond the 48-token seam.
-4. **3-Band vs. 6-Band `32K` Mount Latency:** The `116.81 ms` (`30.41×`) A100 benchmark times the 3-band same-family wire format. The 6-band cross-family wire format doubles wire bytes (`~+35–50 ms` H2D/parse/spoke, still `~20×+` faster than `3.55 s` prefill).
-5. **Short-Context Break-Even (`<= 4K–12K`):** Below `~4K` tokens for `.kvlight` (and `~12K` for NVMe `.kvimage` paging), raw native prefill is competitive with mount + 48-token seam overhead. KVHawk pays off at `>= 8K–128K+` contexts, multi-turn drift, multi-agent `fork()`, and cross-model handoffs.
-6. **Same-Model Boundaries:** See [`CHANGELOG.md`](CHANGELOG.md) and [`paper/kvhawk_whitepaper.md`](paper/kvhawk_whitepaper.md) §7 for the `LongBench-v2` Multi-Doc RAG delta (`-5.0 pp`, `p = 0.38`), the zero-training `CoMem-DepthSplit` `j=0` requirement, and `vLLM` active-GPU BF16 scope.
+1. **Frozen-Hub 2-Hop Zero-Shot Greedy EM (`Qwen3-8B ↔ Llama-3.1-8B`):** With `0%` pairwise training through the frozen `E4B` hub (`v2.4.4`), 2-hop zero-shot `OracleCont KL` beats both `wrong_cartridge` (`+0.871` / `+0.379 nats`) and `seam_only` with `95% CI > 0`, but greedy `SemCF` EM remains `0–4%` (`0/25`–`1/25`). Hub-locked `v2.4.5 Stage 2` (`hub_lock.py`) is running live to evaluate whether gauge-locked hubs close the 2-hop EM gap.
+2. **Cross-Tokenizer Meaning vs. Random Spelling:** Pointwise spokes transfer semantic facts (`56%–64%` bidirectional) and real repo identifiers (`10%–30%` CodeQA) across tokenizers, but score `0.0%` on random cross-tokenizer hex strings (`kvh_XXXX`). Verbatim cross-tokenizer spelling likely requires a cross-attention read head rather than pointwise token maps.
+3. **Auto-Flagged Default-Value Negative Control Hits (`v2.4.5 Stage 1`):** Common ops defaults (`8443`, `us-west-2`, `DENY_ALL`) gave `wrong_cartridge` `1/25` (`4%`) on `E4B → Qwen3` and `2/25` (`8%`) on `Qwen3 → E4B` (still `p <= 5.10e-05` vs `mounted` and `9/25`–`7/25` dual flips). All hits are automatically flagged by [`audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py).
+4. **Hybrid Recurrent Architectures:** Plato's Light transfers full-attention KV layers; hybrid models where `~75%` of layers carry recurrent linear-attention state (e.g., Gated DeltaNet) need a separate recurrent-state bridge beyond the 48-token seam.
+5. **Preliminary `Inkling-2-Mini` `N=20` Sample Size:** The `85.0%` (`17/20`) Native Thinking score over `256K` 3-bit `.kvimage` is a stratified preliminary slice (`p = 0.0625` vs 4-cyclic) while the full `N=50` run finishes.
+6. **Short-Context Break-Even (`<= 4K–12K`) & Same-Model Boundaries:** Below `~4K` tokens for `.kvlight` (and `~12K` for NVMe `.kvimage` paging), raw native prefill is competitive with mount + seam overhead. See [`CHANGELOG.md`](CHANGELOG.md) and [`paper/kvhawk_whitepaper.md`](paper/kvhawk_whitepaper.md) §7 for the `LongBench-v2` Multi-Doc RAG delta (`-5.0 pp`, `p = 0.38`), the zero-training `CoMem-DepthSplit` `j=0` requirement, and `vLLM` active-GPU BF16 scope.
 
 ---
 
 ## Repository Map
 
-- **Plato's Light Library (`ZERO_TORCH_OK`):** [`src/kvhawk/light/`](src/kvhawk/light/) (`spec.py`, `pls_hub.py`, `triton_mount.py`, `fit_spoke.py`, `rope_invert.py`, `spine_svd.py`, `utf8_span_lattice.py`, `mlp_spoke.py`)
-- **Locked Strict Evaluator & Recipes:** [`benchmarks/v228/eval_kvlight_strict.py`](benchmarks/v228/eval_kvlight_strict.py) · [`EVAL_KVLIGHT_STRICT.sha256`](benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256) · [`benchmarks/v243/`](benchmarks/v243/) (`train_eval_v243b_pls_e4b_qwen3.py`, `train_eval_v243_pls_e4b_inkling.py`, `train_eval_v243c_pls_e4b_llama3.py`)
-- **Core Runtime & Kernels:** [`src/kvhawk/`](src/kvhawk/) (Zero-PyTorch CPU/MCP gateway, 3-bit Triton kernels, `CoWKVTree`, `MVCCSwarmCoordinator`, `KVHawkVLLMConnectorV1`, `BlockJackMACGuard`, `KVMark` / `Isonomy`)
+- **Plato's Light Library (`ZERO_TORCH_OK`):** [`src/kvhawk/light/`](src/kvhawk/light/) (`spec.py`, `pls_hub.py`, `hub_lock.py`, `triton_mount.py`, `fit_spoke.py`, `rope_invert.py`, `spine_svd.py`, `utf8_span_lattice.py`, `mlp_spoke.py`)
+- **Public Skeptic Auditor & Locked Evaluator:** [`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py) · [`benchmarks/v228/eval_kvlight_strict.py`](benchmarks/v228/eval_kvlight_strict.py) · [`EVAL_KVLIGHT_STRICT.sha256`](benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256) · [`benchmarks/v235/`](benchmarks/v235/) · [`benchmarks/v243/`](benchmarks/v243/) · [`benchmarks/v244/`](benchmarks/v244/) · [`benchmarks/v245/`](benchmarks/v245/) · [`benchmarks/v250/`](benchmarks/v250/)
+- **Core Runtime, Kernels & Live Daemon:** [`src/kvhawk/`](src/kvhawk/) (Zero-PyTorch CPU/MCP gateway, `kvhawk.live` `Whisker-Live`, 3-bit Triton kernels, `CoWKVTree`, `MVCCSwarmCoordinator`, `KVHawkVLLMConnectorV1`, `BlockJackMACGuard`, `KVMark` / `Isonomy`)
 - **Whitepaper & Guides:** [`paper/kvhawk_whitepaper.pdf`](paper/kvhawk_whitepaper.pdf) · [`DEMO.md`](DEMO.md) · [`docs/KVHAWK_UP_QUICKSTART.md`](docs/KVHAWK_UP_QUICKSTART.md) · [`docs/AI_INTEROP_GUIDE.md`](docs/AI_INTEROP_GUIDE.md) · [`CHANGELOG.md`](CHANGELOG.md)
-- **Immutable Receipts & Raw JSONL Traces:** [`results/v243b/`](results/v243b/) · [`results/v234/`](results/v234/) · [`results/v235/`](results/v235/) · [`results/`](results/)
+- **Immutable Receipts & Audited JSONL Traces:** [`results/PLATOS_LIGHT_AUDIT_PACK.md`](results/PLATOS_LIGHT_AUDIT_PACK.md) · [`results/v245_stage1/`](results/v245_stage1/) · [`results/platos_light_qualia_blackwell/`](results/platos_light_qualia_blackwell/) · [`results/v243b/`](results/v243b/) · [`results/v234/`](results/v234/) · [`results/v235/`](results/v235/) · [`results/v250_inkling_lb2/`](results/v250_inkling_lb2/)
 
 ---
 
@@ -254,10 +304,10 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 
 ```bibtex
 @software{kvhawk2026,
-  title   = {KVHawk v2.4.0: Portable 3-Bit KV-Cache Virtual Memory and Cross-Family KV Swapping (Plato's Light)},
+  title   = {KVHawk v2.4.5: Portable 3-Bit KV-Cache Virtual Memory and Bidirectional Cross-Family KV Swapping (Plato's Light)},
   author  = {KVHawk Contributors (barrhawk)},
   year    = {2026},
-  version = {2.4.0},
+  version = {2.4.5},
   url     = {https://github.com/barrhawk/kvhawk},
   license = {Apache-2.0}
 }

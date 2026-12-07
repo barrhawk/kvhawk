@@ -4,6 +4,35 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## `v2.4.5` — Bidirectional Cross-Family Plato's Light (`E4B ↔ Qwen3-8B` GREEN Both Ways), Qualia Blackwell `Qwen3-8B` `32K` Triton Mount (`18.28×` / `61.43×`), Frozen-Hub Star-Topology (`Qwen3 ↔ Llama-3.1`), One-Command Skeptic Auditor & `Whisker-Live` — 2026-12-07
+
+### Added
+- **Simultaneous Bidirectional Cross-Family 3-Bit KV Swap (`Google Gemma-4-E4B ↔ Alibaba Qwen3-8B`, `src/kvhawk/light/hub_lock.py`, `results/v245_stage1/`, `results/platos_light_qualia_blackwell/v243b_fix/`):**
+  - Cured `v2.4.0`'s reverse-hop (`Qwen3-8B → E4B`) `0.0%` collapse and `v2.4.3b-fix`'s uncapped `2.0 * coord_rms` residual-scale blowup (`safe_residual_out_scale <= 1.0` + `HubLockConfig` gauge-lock & moment tether).
+  - **`v2.4.5 Stage 1` (Hub-Locked single checkpoint, `NVIDIA A100-SXM4-40GB`, `SHA-256: 56452657...`, `1,820` locked `eval-rev5` records):**
+    - **`Qwen3-8B → 3-bit .kvlight → Gemma-4-E4B`:** **`64.0%` (`16/25`)** Track A SemCF, **`56.0%` (`14/25`)** counterfactual swaps, **`9/25` verbatim dual-directional flips (`Binom p = 7.52e-18`, `Fisher p = 3.55e-05`)**, **`20.0%` (`4/20`)** MultiTurn, **`15.0%` (`3/20`)** CodeQA, **`OracleCont KL = 1.151`** (`+2.407 nats` vs `wrong_cartridge`, `+8.502 nats` vs `seam_only`).
+    - **`Gemma-4-E4B → 3-bit .kvlight → Qwen3-8B` (same checkpoint):** **`56.0%` (`14/25`)** Track A SemCF, **`28.0%` (`7/25`)** counterfactual swaps, **`7/25` dual-directional flips (`Binom p = 2.82e-13`, `Fisher p = 5.10e-05`)**, **`OracleCont KL = 2.104`** (`+3.164 nats` vs `wrong_cartridge`).
+  - **Qualia Blackwell `v2.4.3b-fix` (`NVIDIA RTX PRO 6000 Blackwell`, `SHA-256: de794e66...`, `1,820` records):** **`Qwen3-8B → 3-bit → E4B`** hits **`60.0%` (`15/25`)** SemCF, **`52.0%` (`13/25`)** cf-swap, **`8/25` dual flips (`Binom p = 1.59e-15`)**, **`30.0%` (`6/20`, `p = 0.0101`)** CodeQA, **`20.0%`** MultiTurn; `E4B → Qwen3` hits `28.0%` (`7/25`, `p = 0.0048`) before the `v2.4.5` residual-scale cap restored `56.0%`.
+- **Real `Qwen3-8B` `32K` Fused Triton 6-Band 3-Bit `.kvlight` Mount Benchmark (`v2.3.5b`, `benchmarks/v235/bench_triton_mount_qwen3_32k.py`, `src/kvhawk/light/triton_mount.py`, `results/platos_light_qualia_blackwell/v235b_triton_mount_qwen3_32k.json`):**
+  - Measured on `NVIDIA RTX PRO 6000 Blackwell` against live single-shot `Qwen/Qwen3-8B` BF16 SDPA prefill (`36` GQA layers, `H_kv=8, D=128`) and per-context real `48`-token seam prefill (`15.91–16.27 ms`):
+  - **`32,768` tokens:** **`123.736 ms` total TTFT** (`123.429 ms` GPU mount, **`0.424 ms` Triton 3-bit unpack = `6,083.72×` faster than eager**, `0.34%` of TTFT, FP32 parity `1.43e-6`) vs **`2,261.473 ms`** real native prefill -> **`18.28×` end-to-end TTFT speedup (`18.32×` GPU speedup)** (`6.38×` @ 4K, `8.86×` @ 8K, `12.73×` @ 16K).
+  - **Wire Compression:** **`61.43×` total (`61.44×` payload)** — **`75.014 MiB`** `.kvlight` 3-bit wire file vs **`4.50 GiB`** native `Qwen3-8B` BF16 KV cache (`2,400 B/tok` vs `147,456 B/tok`).
+- **Frozen-Hub 3-Way Star-Topology (`Alibaba Qwen3-8B ↔ Meta Llama-3.1-8B`, `0%` Pairwise Training, `benchmarks/v244/`, `benchmarks/v245/`, `results/platos_light_qualia_blackwell/v244_star/`):**
+  - Trained `Llama-3.1-8B` spoke exclusively against the cryptographically frozen `Gemma-4-E4B` PLS hub (`qwen3_loaded_during_training=False`, bit-exact E4B SHA-256 unchanged), then evaluated zero-shot 2-hop `Qwen3-8B ↔ Llama-3.1-8B` (`SHA-256: 32eac121...`, `1,820` records).
+  - **2-Hop Zero-Shot KL Proof (statistically significant both ways):** `Llama-3.1-8B → 3-bit → Qwen3-8B` **`+0.871 nats`** vs `wrong_cartridge` (`95% CI [+0.573, +1.159]`) & `+1.177 nats` vs `seam_only`; `Qwen3-8B → 3-bit → Llama-3.1-8B` **`+0.379 nats`** vs `wrong_cartridge` (`95% CI [+0.270, +0.480]`) & `+0.164 nats` vs `seam_only`.
+- **One-Command Zero-Dependency Public Skeptic Auditor (`scripts/audit_platos_light_receipts.py`, `tests/test_audit_platos_light_receipts.py`, `results/PLATOS_LIGHT_AUDIT_PACK.md`):**
+  - Pure Python stdlib (`0` PyTorch/SciPy/NumPy) verifier computing SHA-256 digests, Fisher exact tests (`math.comb`), exact binomial dual-flip p-values, 1,000-resample paired bootstrap CIs (`seed=228`), Triton arithmetic verification (`max_sum_err <= 0.01 ms`, zero synthetic constants), and automatic honesty red flags across all `9,100` checked-in `eval-rev5` records (`Cryptographic & Arithmetic Integrity: PASS`).
+- **Early Previews Included (`benchmarks/v250/`, `results/v250_inkling_lb2/`, `src/kvhawk/live/`):**
+  - **`v2.5.0` `Inkling-2-Mini` `256K` 3-Bit `.kvimage` LongBench-v2 Native Thinking (`benchmarks/v250/eval_inkling2_v250_longbench_thinking_cow.py`):** Preliminary `N=20` stratified checkpoint reaches **`85.0%` (`17/20`)** under Native Thinking (`effort=0.9`) over 3-bit `.kvimage` vs `55.0%` (`11/20`) single-pass and `60.0%` (`12/20`) 4-cyclic (`N=50` full run in progress).
+  - **`v2.6.0` `Whisker-Live` Reactive Voice + O(1) World-State Daemon (`src/kvhawk/live/`):** Combines 121M `Whisker-Zero v2` + `KVHawkPagedRuntime` + local Ollama + `Kokoro-82M` INT8 ONNX speculative CoW slot pre-rendering with strict `ZERO_TORCH_OK` lazy import.
+
+### Honest Caveats
+- **2-Hop Frozen-Hub Zero-Shot Greedy EM (`v2.4.4`):** While 2-hop zero-shot `Qwen3-8B ↔ Llama-3.1-8B` achieves statistically significant `OracleCont KL` reduction in both directions, greedy `SemCF` EM remains **`0–4%` (`0/25`–`1/25`, `DualFlips = 0/25`)**; hub-locked `v2.4.5 Stage 2` (`hub_lock.py`) is running live to test whether gauge-locked hubs lift zero-shot 2-hop EM.
+- **Negative Control Hits Flagged Automatically in `v2.4.5 Stage 1`:** Common default ops values caused `wrong_cartridge` to score `1/25` (`4%`, `8443`) on `E4B → Qwen3-8B` and `2/25` (`8%`, `us-west-2`, `DENY_ALL`) on `Qwen3-8B → E4B`; both remain overwhelmingly separated from `mounted` (`14/25` `p=5.10e-05` and `16/25` `p=3.55e-05`) and are surfaced verbatim by the public skeptic auditor.
+- **`Inkling-2-Mini` LongBench-v2 `85.0%` Is Preliminary (`N=20`):** Checked-in `results/v250_inkling_lb2/` covers the first `N=20` stratified slice (`p = 0.0625` vs `C1(4)`); the full `N=50` run is actively in progress.
+
+---
+
 ## `v2.4.0` — Plato's Light: Cross-Model & Cross-Family 3-Bit KV-Cache Swapping (`.kvlight`), Span-Aligned PLS Hub, Fused Triton 3-Bit Mount & Locked `eval-rev5` — 2026-12-06
 
 ### Added
