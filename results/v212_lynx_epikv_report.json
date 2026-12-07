@@ -1,0 +1,886 @@
+{
+  "schema": "kvhawk.v212_lynx_epikv_report/v1",
+  "mode": "live_l4",
+  "model": "google/gemma-4-E2B-it",
+  "gpu": "NVIDIA L4",
+  "torch_version": "2.14.1+cu130",
+  "wall_time_s": 1134.98,
+  "benchmark_a_lynx_splitbit": {
+    "8K": {
+      "context_tokens": 8192,
+      "num_physical_layers": 15,
+      "anchor_hi48_bytes": 3661008,
+      "residual_lo48_bytes": 7076352,
+      "full_3bit_bytes": 10737360,
+      "bf16_bytes": 56610816,
+      "anchor_vs_bf16_ratio_d512": 15.52,
+      "anchor_vs_bf16_ratio_all_layers": 15.46,
+      "anchor_h2d_ms": 0.868,
+      "residual_h2d_ms": 0.7,
+      "draft_compute_ms": 311.48,
+      "ttft_progressive_ms": 8.97,
+      "ttft_full3b_blocking_ms": 28.533,
+      "ttft_int8_blocking_ms": 5.308,
+      "ttft_bf16_blocking_ms": 5.245,
+      "ttft_speedup_vs_full3b_x": 3.18,
+      "ttft_speedup_vs_int8_x": 0.59,
+      "ttft_speedup_vs_bf16_x": 0.58,
+      "lo48_overlap_hidden_pct": 98.4,
+      "k_draft": 4,
+      "draft_tokens": [
+        106,
+        106,
+        106,
+        106
+      ],
+      "verified_tokens": [
+        1510,
+        236812,
+        236828,
+        639
+      ],
+      "ref_full3b_tokens": [
+        1510,
+        236812,
+        236828,
+        639
+      ],
+      "draft_acceptance_rate_pct": 0.0,
+      "greedy_parity_pct": 100.0,
+      "full3b_max_abs_diff": 0.0
+    },
+    "16K": {
+      "context_tokens": 16384,
+      "num_physical_layers": 15,
+      "anchor_hi48_bytes": 6905040,
+      "residual_lo48_bytes": 13367808,
+      "full_3bit_bytes": 20272848,
+      "bf16_bytes": 106942464,
+      "anchor_vs_bf16_ratio_d512": 15.52,
+      "anchor_vs_bf16_ratio_all_layers": 15.49,
+      "anchor_h2d_ms": 1.114,
+      "residual_h2d_ms": 1.163,
+      "draft_compute_ms": 314.297,
+      "ttft_progressive_ms": 18.339,
+      "ttft_full3b_blocking_ms": 54.809,
+      "ttft_int8_blocking_ms": 7.535,
+      "ttft_bf16_blocking_ms": 9.222,
+      "ttft_speedup_vs_full3b_x": 2.99,
+      "ttft_speedup_vs_int8_x": 0.41,
+      "ttft_speedup_vs_bf16_x": 0.5,
+      "lo48_overlap_hidden_pct": 99.0,
+      "k_draft": 4,
+      "draft_tokens": [
+        573,
+        3103,
+        236772,
+        3896
+      ],
+      "verified_tokens": [
+        573,
+        3103,
+        236772,
+        67655
+      ],
+      "ref_full3b_tokens": [
+        573,
+        3103,
+        236772,
+        67655
+      ],
+      "draft_acceptance_rate_pct": 75.0,
+      "greedy_parity_pct": 100.0,
+      "full3b_max_abs_diff": 0.0
+    }
+  },
+  "benchmark_b_epikv_loopguard": {
+    "mode": "live_l4",
+    "num_prompts": 20,
+    "max_new_tokens": 192,
+    "cot_budget_ratio": 0.25,
+    "full_attn_layers_compressed": [
+      4,
+      9,
+      14
+    ],
+    "h_kv_full": 1,
+    "conditions": {
+      "full_uncompressed": {
+        "num_prompts": 20,
+        "correct": 0,
+        "accuracy_pct": 0.0,
+        "spiral_count": 3,
+        "spiral_rate_pct": 15.0,
+        "loop_breaker_interventions": 0,
+        "total_gen_tokens": 3840,
+        "elapsed_s": 267.99,
+        "tok_per_s": 14.33,
+        "peak_vram_gb": 9.623,
+        "traces": [
+          {
+            "id": "cot_01",
+            "gold": 87,
+            "pred": 4,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_02",
+            "gold": 695,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_03",
+            "gold": 55,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_04",
+            "gold": 2720,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_05",
+            "gold": 1100,
+            "pred": 4,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_06",
+            "gold": 451,
+            "pred": 9,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_07",
+            "gold": 309,
+            "pred": 4,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_08",
+            "gold": 1665,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_09",
+            "gold": 56,
+            "pred": 9,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_10",
+            "gold": 120,
+            "pred": 5,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_11",
+            "gold": 660,
+            "pred": 45,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_12",
+            "gold": 540,
+            "pred": 420,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_13",
+            "gold": 68,
+            "pred": 4,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_14",
+            "gold": 290,
+            "pred": 65,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_15",
+            "gold": 3830,
+            "pred": 5,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_16",
+            "gold": 49,
+            "pred": 40,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_17",
+            "gold": 225,
+            "pred": 7,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_18",
+            "gold": 1890,
+            "pred": 1,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_19",
+            "gold": 458,
+            "pred": 15,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_20",
+            "gold": 90000,
+            "pred": 6,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          }
+        ]
+      },
+      "naive_static_25pct": {
+        "num_prompts": 20,
+        "correct": 0,
+        "accuracy_pct": 0.0,
+        "spiral_count": 3,
+        "spiral_rate_pct": 15.0,
+        "loop_breaker_interventions": 0,
+        "total_gen_tokens": 3840,
+        "elapsed_s": 267.13,
+        "tok_per_s": 14.38,
+        "peak_vram_gb": 9.624,
+        "traces": [
+          {
+            "id": "cot_01",
+            "gold": 87,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_02",
+            "gold": 695,
+            "pred": 55,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_03",
+            "gold": 55,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_04",
+            "gold": 2720,
+            "pred": 192,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_05",
+            "gold": 1100,
+            "pred": 960,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_06",
+            "gold": 451,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_07",
+            "gold": 309,
+            "pred": 133,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_08",
+            "gold": 1665,
+            "pred": 180,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_09",
+            "gold": 56,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_10",
+            "gold": 120,
+            "pred": 24,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_11",
+            "gold": 660,
+            "pred": 990,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_12",
+            "gold": 540,
+            "pred": -630,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_13",
+            "gold": 68,
+            "pred": 8,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_14",
+            "gold": 290,
+            "pred": 14,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_15",
+            "gold": 3830,
+            "pred": 95,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_16",
+            "gold": 49,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_17",
+            "gold": 225,
+            "pred": 30,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_18",
+            "gold": 1890,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_19",
+            "gold": 458,
+            "pred": 145,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_20",
+            "gold": 90000,
+            "pred": 14400,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          }
+        ]
+      },
+      "kvh405_pinned_prompt_random_25pct": {
+        "num_prompts": 20,
+        "correct": 0,
+        "accuracy_pct": 0.0,
+        "spiral_count": 3,
+        "spiral_rate_pct": 15.0,
+        "loop_breaker_interventions": 0,
+        "total_gen_tokens": 3840,
+        "elapsed_s": 267.06,
+        "tok_per_s": 14.38,
+        "peak_vram_gb": 9.623,
+        "traces": [
+          {
+            "id": "cot_01",
+            "gold": 87,
+            "pred": 1,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_02",
+            "gold": 695,
+            "pred": 55,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_03",
+            "gold": 55,
+            "pred": 275,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_04",
+            "gold": 2720,
+            "pred": 32,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_05",
+            "gold": 1100,
+            "pred": 24,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_06",
+            "gold": 451,
+            "pred": 81,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_07",
+            "gold": 309,
+            "pred": 25,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_08",
+            "gold": 1665,
+            "pred": 135,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_09",
+            "gold": 56,
+            "pred": 4,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_10",
+            "gold": 120,
+            "pred": 5,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_11",
+            "gold": 660,
+            "pred": 45,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_12",
+            "gold": 540,
+            "pred": -12,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_13",
+            "gold": 68,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_14",
+            "gold": 290,
+            "pred": 910,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_15",
+            "gold": 3830,
+            "pred": 120,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_16",
+            "gold": 49,
+            "pred": 456,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_17",
+            "gold": 225,
+            "pred": 0,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_18",
+            "gold": 1890,
+            "pred": 1,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_19",
+            "gold": 458,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_20",
+            "gold": 90000,
+            "pred": 4,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          }
+        ]
+      },
+      "epikv_loopguard_25pct": {
+        "num_prompts": 20,
+        "correct": 0,
+        "accuracy_pct": 0.0,
+        "spiral_count": 2,
+        "spiral_rate_pct": 10.0,
+        "loop_breaker_interventions": 2,
+        "total_gen_tokens": 3823,
+        "elapsed_s": 265.98,
+        "tok_per_s": 14.37,
+        "peak_vram_gb": 9.623,
+        "traces": [
+          {
+            "id": "cot_01",
+            "gold": 87,
+            "pred": 1,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_02",
+            "gold": 695,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_03",
+            "gold": 55,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_04",
+            "gold": 2720,
+            "pred": 32,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_05",
+            "gold": 1100,
+            "pred": 36,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_06",
+            "gold": 451,
+            "pred": 9,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_07",
+            "gold": 309,
+            "pred": 110,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": true,
+            "gen_tokens": 199
+          },
+          {
+            "id": "cot_08",
+            "gold": 1665,
+            "pred": 135,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_09",
+            "gold": 56,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_10",
+            "gold": 120,
+            "pred": 29,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_11",
+            "gold": 660,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_12",
+            "gold": 540,
+            "pred": 42,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_13",
+            "gold": 68,
+            "pred": 11,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_14",
+            "gold": 290,
+            "pred": 910,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_15",
+            "gold": 3830,
+            "pred": 3635,
+            "correct": false,
+            "spiral": true,
+            "loop_breaker_fired": true,
+            "gen_tokens": 168
+          },
+          {
+            "id": "cot_16",
+            "gold": 49,
+            "pred": 456,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_17",
+            "gold": 225,
+            "pred": 2,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_18",
+            "gold": 1890,
+            "pred": 9,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_19",
+            "gold": 458,
+            "pred": 3,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          },
+          {
+            "id": "cot_20",
+            "gold": 90000,
+            "pred": 240,
+            "correct": false,
+            "spiral": false,
+            "loop_breaker_fired": false,
+            "gen_tokens": 192
+          }
+        ]
+      }
+    }
+  }
+}

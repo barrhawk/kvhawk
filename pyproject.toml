@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kvhawk"
-version = "1.1.0"
-description = "KVHawk — The Docker of AI Memory: Copy-on-Write Virtual Memory, Pre-RoPE 3-Bit KV Swap (.kvimage/.kvlayer/.kvskill), POSIX CoWKVTree, MVCC Swarm, and Zero-PyTorch ONNX INT8 CPU/MCP Engine"
+version = "2.4.0"
+description = "KVHawk — Plato's Light Cross-Model & Cross-Family 3-Bit KV-Cache Swap (.kvlight), Portable Copy-on-Write LLM Memory (.kvimage/.kvlayer), and Zero-PyTorch CPU/MCP Gateway"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "Apache-2.0"}

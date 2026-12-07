@@ -51,6 +51,7 @@ from .connector_wire import (
     write_kvimage_v084,
 )
 from .mla_kv_paging import MLA3BitCodec, MLAGeometry
+from .range_stripe_transfer import CompletionOwnedTransferBank, PhysicalStripeStore
 from .ravel_risk_gate import RavelDecision, RavelKVRiskGate, RouteMode
 
 VLLM_CONNECTOR_SCHEMA = "kvhawk.vllm_connector_v1/v084"
@@ -553,6 +554,10 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
         self._swa_tail_resident: bool = False
         self._staging_buffers: list[Any] = []
         self._staging_events: dict[str, Any] = {}
+        self._layer_ready_events: dict[int | str, Any] = {}
+        self._reusable_layer_events: dict[str, Any] = {}
+        self._range_transfer_bank: CompletionOwnedTransferBank | None = None
+        self._range_stripe_store: PhysicalStripeStore | None = None
         self._cuda_stream: Any = None
         self.staging_vram_bytes: int = 0
         self.h2d_bandwidth_gbps: float = 0.0
@@ -563,18 +568,38 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
 
         # Worker-side Paged 3-Bit Host-RAM Pool (lazy-Torch pinned CPU or NumPy)
         self._host_pool_cap: int = int(extra_cfg.get("max_host_blocks", 4096))
+        self._host_sink_pool_cap: int = int(extra_cfg.get("max_host_sink_blocks", 64))
         self._host_hash_to_slot: dict[bytes, int] = {}
         self._host_next_slot: int = 0
         self._host_packed: dict[str, Any] = {}
         self._host_rms: dict[str, Any] = {}
         self._host_mu: dict[str, Any] = {}
         self._host_bf16_sinks: dict[str, dict[bytes, Any]] = {}
+        self._host_sink_pool: dict[str, dict[str, Any]] = {}
         self._host_layer_meta: dict[str, dict[str, Any]] = {}
         self._gpu_codec_cache: dict[tuple[Any, int, Any], dict[str, Any]] = {}
+        # Pre-allocated reusable device & pinned host scratch slabs (zero per-layer alloc churn)
+        self._dev_scratch_slabs: dict[tuple[Any, ...], dict[str, Any]] = {}
+        self._dev_sink_scratch: dict[tuple[Any, ...], Any] = {}
+        self._host_gather_ring: dict[tuple[Any, ...], dict[str, Any]] = {}
+        self._host_d2h_staging: dict[str, dict[str, Any]] = {}
+        self._deferred_d2h_scatters: list[tuple[str, list[int], int]] = []
         self._save_events: list[Any] = []
+        self._reusable_save_events: dict[str, Any] = {}
         self._saved_layers_this_step: set[str] = set()
         self._verified_save_meta_id: int | None = None
-        self._verified_save_plan: tuple[list[int], list[int]] | None = None
+        self._verified_save_plan: tuple[list[int], list[int], list[tuple[int, bytes]]] | None = None
+        self._telemetry_disk_writes: int = 0
+        self._hotpath_alloc_stats: dict[str, int] = {
+            "dev_scratch_allocs": 0,
+            "dev_scratch_reuses": 0,
+            "sink_pool_allocs": 0,
+            "sink_pool_reuses": 0,
+            "host_gather_allocs": 0,
+            "host_gather_reuses": 0,
+            "d2h_staging_allocs": 0,
+            "d2h_staging_reuses": 0,
+        }
         self._telemetry: dict[str, Any] = {
             "total_blocks_saved": 0,
             "unique_blocks_stored": 0,
@@ -1259,6 +1284,9 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
         self._swa_layer_names = set(swa_layer_names)
         self._staging_buffers = []
         self._staging_events = {}
+        self._layer_ready_events = {}
+        self._reusable_layer_events = {}
+        self._reusable_save_events = {}
 
         # Detect if any cache tensor is a CUDA torch.Tensor (lazy import)
         use_cuda = False
@@ -1270,16 +1298,23 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                 device = cand.device
                 break
 
+        self._range_transfer_bank = CompletionOwnedTransferBank(
+            num_slots=NUM_STAGING_BUFFERS,
+            slot_bytes=self.staging_slot_bytes,
+            device=device,
+            use_cuda=use_cuda,
+        )
+        # Share the CompletionOwnedTransferBank device slots as B_0..B_3 (strictly < 64 MiB VRAM, zero duplicate alloc)
+        self._staging_buffers = [s.device_buf for s in self._range_transfer_bank.slots]
+        self.staging_vram_bytes = self._range_transfer_bank.total_device_vram_bytes
+
         if use_cuda:
             import torch
 
             self._cuda_stream = torch.cuda.Stream(device=device)
-            # Allocate 4 rotating staging buffers B_0..B_3 (< 64 MiB total VRAM)
-            for _ in range(NUM_STAGING_BUFFERS):
-                self._staging_buffers.append(
-                    torch.empty(self.staging_slot_bytes, dtype=torch.uint8, device=device)
-                )
-            self.staging_vram_bytes = NUM_STAGING_BUFFERS * self.staging_slot_bytes
+            for lname in self._kv_caches:
+                self._reusable_layer_events[lname] = torch.cuda.Event()
+                self._reusable_save_events[lname] = torch.cuda.Event()
 
             if run_h2d_calibration:
                 host_buf = torch.empty(H2D_CALIBRATION_BYTES, dtype=torch.uint8, pin_memory=True)
@@ -1292,9 +1327,6 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                 self.h2d_bandwidth_gbps = (H2D_CALIBRATION_BYTES / 1e9) / dt
                 del host_buf, dev_buf
         else:
-            for _ in range(NUM_STAGING_BUFFERS):
-                self._staging_buffers.append(bytearray(self.staging_slot_bytes))
-            self.staging_vram_bytes = NUM_STAGING_BUFFERS * self.staging_slot_bytes
             if run_h2d_calibration:
                 src = np.zeros(min(H2D_CALIBRATION_BYTES, 8 * 1024 * 1024), dtype=np.uint8)
                 dst = np.empty_like(src)
@@ -1311,6 +1343,7 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
             "staging_vram_mib": self.staging_vram_bytes / (1024.0 * 1024.0),
             "h2d_bandwidth_gbps": self.h2d_bandwidth_gbps,
             "cuda_active": use_cuda,
+            "range_bank_slots": self._range_transfer_bank.num_slots,
         }
 
     def handle_preemptions(self, preempted_req_ids: Sequence[str] | KVConnectorMetadata) -> None:
@@ -1550,51 +1583,222 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
 
         return meta
 
+    def _refresh_telemetry_in_memory(self) -> None:
+        """Update derived worker-side telemetry counters strictly in memory (zero disk I/O)."""
+        n_layers = len(self._host_layer_meta)
+        if n_layers > 0:
+            per_blk_3b = sum(m["bytes_per_block_3bit"] for m in self._host_layer_meta.values())
+            per_blk_bf16 = sum(m["bytes_per_block_bf16"] for m in self._host_layer_meta.values())
+            n_uniq_3b = len(self._host_hash_to_slot)
+            n_uniq_sink = len(next(iter(self._host_bf16_sinks.values()), {}))
+            total_host_bytes = n_uniq_3b * per_blk_3b + n_uniq_sink * per_blk_bf16
+            total_bf16_bytes = (n_uniq_3b + n_uniq_sink) * per_blk_bf16
+            first_meta = next(iter(self._host_layer_meta.values()))
+            self._telemetry["num_layers"] = n_layers
+            self._telemetry["kv_layer_rest_shape"] = list(first_meta["rest_shape"])
+            self._telemetry["kv_layer_block_dim"] = int(first_meta["block_dim"])
+            self._telemetry["kv_layer_head_dim"] = int(first_meta["head_dim"])
+            self._telemetry["unique_blocks_stored"] = n_uniq_3b + n_uniq_sink
+            self._telemetry["unique_3bit_blocks_stored"] = n_uniq_3b
+            self._telemetry["unique_bf16_sink_blocks_stored"] = n_uniq_sink
+            self._telemetry["host_3bit_bytes_per_block_all_layers"] = per_blk_3b
+            self._telemetry["bf16_equiv_bytes_per_block_all_layers"] = per_blk_bf16
+            self._telemetry["host_3bit_total_bytes"] = total_host_bytes
+            self._telemetry["bf16_equiv_total_bytes"] = total_bf16_bytes
+            self._telemetry["compression_ratio"] = round(total_bf16_bytes / max(1, total_host_bytes), 4)
+
     def _flush_telemetry(self) -> None:
-        """Persist worker-side 3-bit paged offload/reload telemetry to `store_dir/connector_telemetry.json`."""
-        # Only the worker (which owns the host-RAM KV pool) writes telemetry;
-        # prevents the scheduler's `shutdown()` from clobbering worker counters.
+        """Persist worker-side 3-bit paged offload/reload telemetry to `store_dir/connector_telemetry.json`.
+
+        Called ONLY on explicit `flush_telemetry()` or `shutdown()` — NEVER on serving hot paths.
+        """
         if self._role != KVConnectorRole.WORKER and not self._host_layer_meta:
             return
         try:
             import json
 
-            n_layers = len(self._host_layer_meta)
-            if n_layers > 0:
-                per_blk_3b = sum(m["bytes_per_block_3bit"] for m in self._host_layer_meta.values())
-                per_blk_bf16 = sum(m["bytes_per_block_bf16"] for m in self._host_layer_meta.values())
-                n_uniq_3b = len(self._host_hash_to_slot)
-                n_uniq_sink = len(next(iter(self._host_bf16_sinks.values()), {}))
-                total_host_bytes = n_uniq_3b * per_blk_3b + n_uniq_sink * per_blk_bf16
-                total_bf16_bytes = (n_uniq_3b + n_uniq_sink) * per_blk_bf16
-                first_meta = next(iter(self._host_layer_meta.values()))
-                self._telemetry["num_layers"] = n_layers
-                self._telemetry["kv_layer_rest_shape"] = list(first_meta["rest_shape"])
-                self._telemetry["kv_layer_block_dim"] = int(first_meta["block_dim"])
-                self._telemetry["kv_layer_head_dim"] = int(first_meta["head_dim"])
-                self._telemetry["unique_blocks_stored"] = n_uniq_3b + n_uniq_sink
-                self._telemetry["unique_3bit_blocks_stored"] = n_uniq_3b
-                self._telemetry["unique_bf16_sink_blocks_stored"] = n_uniq_sink
-                self._telemetry["host_3bit_bytes_per_block_all_layers"] = per_blk_3b
-                self._telemetry["bf16_equiv_bytes_per_block_all_layers"] = per_blk_bf16
-                self._telemetry["host_3bit_total_bytes"] = total_host_bytes
-                self._telemetry["bf16_equiv_total_bytes"] = total_bf16_bytes
-                self._telemetry["compression_ratio"] = round(total_bf16_bytes / max(1, total_host_bytes), 4)
-
+            self._refresh_telemetry_in_memory()
             self.store_dir.mkdir(parents=True, exist_ok=True)
             tmp_path = self.store_dir / ".connector_telemetry.json.tmp"
             out_path = self.store_dir / "connector_telemetry.json"
             tmp_path.write_text(json.dumps(self._telemetry, indent=2), encoding="utf-8")
             tmp_path.replace(out_path)
+            self._telemetry_disk_writes += 1
         except Exception:
             pass
 
+    def flush_telemetry(self) -> None:
+        """Explicitly persist in-memory telemetry to disk (off the serving hot path)."""
+        self._flush_telemetry()
+
     def get_paged_offload_telemetry(self) -> dict[str, Any]:
-        """Return live worker-side 3-bit paged offload/reload telemetry snapshot."""
-        return dict(self._telemetry)
+        """Return live worker-side 3-bit paged offload/reload telemetry snapshot (in-memory, zero disk I/O)."""
+        self._refresh_telemetry_in_memory()
+        snap = dict(self._telemetry)
+        snap["telemetry_disk_writes"] = self._telemetry_disk_writes
+        snap["hotpath_alloc_stats"] = dict(self._hotpath_alloc_stats)
+        return snap
+
+    def _get_dev_scratch_slab(
+        self,
+        dev: Any,
+        n_blks: int,
+        vecs_per_block: int,
+        packed_dim: int,
+        mu_rest_shape: tuple[int, ...] | None,
+    ) -> tuple[Any, Any, Any | None]:
+        """Return reusable GPU scratch slabs `(p_dev, r_dev, m_dev)` sliced to `n_blks` (zero per-layer alloc)."""
+        import torch
+
+        key = (str(dev), int(vecs_per_block), int(packed_dim), mu_rest_shape)
+        entry = self._dev_scratch_slabs.get(key)
+        if entry is None or entry["cap"] < n_blks:
+            cap = max(n_blks, 64 if entry is None else entry["cap"] * 2)
+            p_slab = torch.empty((cap, vecs_per_block, packed_dim), dtype=torch.uint8, device=dev)
+            r_slab = torch.empty((cap, vecs_per_block, 1), dtype=torch.float16, device=dev)
+            m_slab = (
+                torch.empty((cap, *mu_rest_shape), dtype=torch.float16, device=dev)
+                if mu_rest_shape is not None
+                else None
+            )
+            entry = {"cap": cap, "p": p_slab, "r": r_slab, "m": m_slab}
+            self._dev_scratch_slabs[key] = entry
+            self._hotpath_alloc_stats["dev_scratch_allocs"] += 1
+        else:
+            self._hotpath_alloc_stats["dev_scratch_reuses"] += 1
+        return (
+            entry["p"][:n_blks],
+            entry["r"][:n_blks],
+            None if entry["m"] is None else entry["m"][:n_blks],
+        )
+
+    def _get_dev_sink_scratch(self, dev: Any, shape: tuple[int, ...], dtype: Any) -> Any:
+        """Return reusable GPU scratch tensor for lossless BF16 sink block reload."""
+        import torch
+
+        key = (str(dev), tuple(shape), str(dtype))
+        buf = self._dev_sink_scratch.get(key)
+        if buf is None:
+            buf = torch.empty(shape, dtype=dtype, device=dev)
+            self._dev_sink_scratch[key] = buf
+            self._hotpath_alloc_stats["dev_scratch_allocs"] += 1
+        else:
+            self._hotpath_alloc_stats["dev_scratch_reuses"] += 1
+        return buf
+
+    def _acquire_host_gather_slot(
+        self,
+        n_blks: int,
+        vecs_per_block: int,
+        packed_dim: int,
+        mu_rest_shape: tuple[int, ...] | None,
+    ) -> dict[str, Any]:
+        """Acquire a completion-owned pinned host gather slot for scattered (`len(runs) > 16`) loads."""
+        import torch
+
+        key = (int(vecs_per_block), int(packed_dim), mu_rest_shape)
+        ring = self._host_gather_ring.get(key)
+        if ring is None or ring["cap"] < n_blks:
+            cap = max(n_blks, 64 if ring is None else ring["cap"] * 2)
+            use_pin = bool(torch.cuda.is_available())
+            slots = []
+            for _ in range(NUM_STAGING_BUFFERS):
+                slots.append(
+                    {
+                        "p": torch.empty((cap, vecs_per_block, packed_dim), dtype=torch.uint8, pin_memory=use_pin),
+                        "r": torch.empty((cap, vecs_per_block, 1), dtype=torch.float16, pin_memory=use_pin),
+                        "m": (
+                            torch.empty((cap, *mu_rest_shape), dtype=torch.float16, pin_memory=use_pin)
+                            if mu_rest_shape is not None
+                            else None
+                        ),
+                        "event": torch.cuda.Event() if use_pin else None,
+                        "in_flight": False,
+                    }
+                )
+            ring = {"cap": cap, "slots": slots, "next": 0}
+            self._host_gather_ring[key] = ring
+            self._hotpath_alloc_stats["host_gather_allocs"] += 1
+        else:
+            self._hotpath_alloc_stats["host_gather_reuses"] += 1
+
+        slot = ring["slots"][ring["next"]]
+        ring["next"] = (ring["next"] + 1) % len(ring["slots"])
+        if slot["in_flight"] and slot["event"] is not None:
+            slot["event"].synchronize()
+            slot["in_flight"] = False
+        return slot
+
+    def _alloc_host_sink_slot(self, layer_name: str, shape: tuple[int, ...], dtype: Any) -> Any:
+        """Allocate one sink-block view from a pre-allocated pinned host slab (zero per-sink cudaHostAlloc)."""
+        import torch
+
+        pool = self._host_sink_pool.get(layer_name)
+        if pool is None:
+            cap = max(1, self._host_sink_pool_cap)
+            use_pin = bool(torch.cuda.is_available())
+            slab = torch.empty((cap, *shape), dtype=dtype, pin_memory=use_pin)
+            pool = {"slab": slab, "next": 0, "cap": cap}
+            self._host_sink_pool[layer_name] = pool
+            self._hotpath_alloc_stats["sink_pool_allocs"] += 1
+        elif pool["next"] >= pool["cap"]:
+            new_cap = pool["cap"] * 2
+            use_pin = bool(torch.cuda.is_available())
+            new_slab = torch.empty((new_cap, *shape), dtype=dtype, pin_memory=use_pin)
+            new_slab[: pool["cap"]].copy_(pool["slab"])
+            pool["slab"] = new_slab
+            pool["cap"] = new_cap
+            self._hotpath_alloc_stats["sink_pool_allocs"] += 1
+        else:
+            self._hotpath_alloc_stats["sink_pool_reuses"] += 1
+
+        idx = pool["next"]
+        pool["next"] = idx + 1
+        return pool["slab"][idx]
+
+    def _get_host_d2h_staging(
+        self,
+        layer_name: str,
+        n_blks: int,
+        vecs_per_block: int,
+        packed_dim: int,
+        mu_rest_shape: tuple[int, ...] | None,
+    ) -> dict[str, Any]:
+        """Return per-layer pre-allocated pinned host D2H staging slab for heavily scattered saves."""
+        import torch
+
+        entry = self._host_d2h_staging.get(layer_name)
+        if entry is None or entry["cap"] < n_blks:
+            cap = max(n_blks, 64 if entry is None else entry["cap"] * 2)
+            use_pin = bool(torch.cuda.is_available())
+            entry = {
+                "cap": cap,
+                "p": torch.empty((cap, vecs_per_block, packed_dim), dtype=torch.uint8, pin_memory=use_pin),
+                "r": torch.empty((cap, vecs_per_block, 1), dtype=torch.float16, pin_memory=use_pin),
+                "m": (
+                    torch.empty((cap, *mu_rest_shape), dtype=torch.float16, pin_memory=use_pin)
+                    if mu_rest_shape is not None
+                    else None
+                ),
+            }
+            self._host_d2h_staging[layer_name] = entry
+            self._hotpath_alloc_stats["d2h_staging_allocs"] += 1
+        else:
+            self._hotpath_alloc_stats["d2h_staging_reuses"] += 1
+        return entry
 
     def _start_paged_load_kv(self, paged_loads: list[PagedBlockLoadOp]) -> tuple[int, int, int]:
-        """Verify BlockJack MACs and launch async layer-pipelined H2D + GPU 3-bit dequant into `_kv_caches`."""
+        """Verify BlockJack MACs and launch async layer-pipelined H2D + GPU 3-bit dequant into `_kv_caches`.
+
+        Hot-path guarantees (v1.2.0 hardened):
+          - Per-layer CUDA events (`_layer_ready_events`) with NO blanket stream barrier so Layer 0
+            starts compute immediately while Layers 1..N continue overlapping H2D + dequant.
+          - Reusable pre-allocated GPU scratch slabs (`p_dev`/`r_dev`/`m_dev`/`sink_dev`) — ZERO
+            per-layer `torch.empty` churn.
+          - Completion-owned pinned host gather ring for scattered (`len(runs) > 16`) loads — ZERO
+            unpinned CPU `index_select` fallback.
+          - Strictly in-memory telemetry — ZERO synchronous disk writes in the serving hot path.
+        """
         t0 = time.perf_counter()
         verified_host_slots: list[int] = []
         verified_gpu_blks: list[int] = []
@@ -1645,59 +1849,43 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
             cpu_idx_t = None if (use_runs or n_blks == 0) else torch.tensor(verified_host_slots, dtype=torch.long)
             with torch.cuda.stream(self._cuda_stream):
                 gpu_idx_t = torch.tensor(verified_gpu_blks, dtype=torch.long, device=dev) if n_blks > 0 else None
+                sink_pblk_ts = [
+                    torch.tensor([pblk], dtype=torch.long, device=dev) for pblk, _ in verified_sink_loads
+                ]
 
-            for layer_name, kv_layer in self._kv_caches.items():
+            for layer_idx, (layer_name, kv_layer) in enumerate(self._kv_caches.items()):
                 meta_l = self._host_layer_meta.get(layer_name)
                 if meta_l is None:
                     continue
                 blk_dim = int(meta_l.get("block_dim", 1))
                 with torch.cuda.stream(self._cuda_stream):
-                    # 1. Reload lossless BF16 attention-sink block(s) (logical block 0)
+                    # 1. Reload lossless BF16 attention-sink block(s) (logical block 0) via reusable GPU scratch
                     layer_sinks = self._host_bf16_sinks.get(layer_name)
                     if verified_sink_loads and layer_sinks:
-                        for pblk, bhash in verified_sink_loads:
+                        for (pblk, bhash), p_t in zip(verified_sink_loads, sink_pblk_ts):
                             s_cpu = layer_sinks.get(bhash)
                             if s_cpu is None:
                                 continue
-                            s_dev = s_cpu.to(dev, non_blocking=True)
-                            p_t = torch.tensor([pblk], dtype=torch.long, device=dev)
+                            s_dev = self._get_dev_sink_scratch(dev, tuple(s_cpu.shape), s_cpu.dtype)
+                            s_dev.copy_(s_cpu, non_blocking=True)
                             if isinstance(kv_layer, (tuple, list)) and len(kv_layer) == 2:
                                 kv_layer[0].index_copy_(0, p_t, s_dev[:, 0])
                                 kv_layer[1].index_copy_(0, p_t, s_dev[:, 1])
                             else:
                                 kv_layer.index_copy_(blk_dim, p_t, s_dev)
 
-                    # 2. Reload 3-bit WHT+Lloyd-Max paged blocks (blocks 1..N-1)
+                    # 2. Reload 3-bit WHT+Lloyd-Max paged blocks (blocks 1..N-1) via reusable device slabs
                     if n_blks > 0 and layer_name in self._host_packed and gpu_idx_t is not None:
                         h_packed = self._host_packed[layer_name]
                         h_rms = self._host_rms[layer_name]
                         h_mu = self._host_mu.get(layer_name)
                         dst_dtype = kv_layer[0].dtype if isinstance(kv_layer, (tuple, list)) else kv_layer.dtype
+                        mu_shape = meta_l.get("mu_rest_shape") if h_mu is not None else None
 
-                        m_dev = None
-                        if use_runs and len(runs) == 1:
-                            r0, r1, _ = runs[0]
-                            p_dev = h_packed[r0:r1].to(dev, non_blocking=True)
-                            r_dev = h_rms[r0:r1].to(dev, non_blocking=True)
-                            if h_mu is not None:
-                                m_dev = h_mu[r0:r1].to(dev, non_blocking=True)
-                        elif use_runs:
-                            p_dev = torch.empty(
-                                (n_blks, meta_l["vecs_per_block"], meta_l["packed_dim"]),
-                                dtype=torch.uint8,
-                                device=dev,
-                            )
-                            r_dev = torch.empty(
-                                (n_blks, meta_l["vecs_per_block"], 1),
-                                dtype=torch.float16,
-                                device=dev,
-                            )
-                            if h_mu is not None and meta_l.get("mu_rest_shape") is not None:
-                                m_dev = torch.empty(
-                                    (n_blks, *meta_l["mu_rest_shape"]),
-                                    dtype=torch.float16,
-                                    device=dev,
-                                )
+                        p_dev, r_dev, m_dev = self._get_dev_scratch_slab(
+                            dev, n_blks, meta_l["vecs_per_block"], meta_l["packed_dim"], mu_shape
+                        )
+                        if use_runs:
                             for r0, r1, d0 in runs:
                                 d1 = d0 + (r1 - r0)
                                 p_dev[d0:d1].copy_(h_packed[r0:r1], non_blocking=True)
@@ -1705,10 +1893,20 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                                 if m_dev is not None and h_mu is not None:
                                     m_dev[d0:d1].copy_(h_mu[r0:r1], non_blocking=True)
                         else:
-                            p_dev = h_packed.index_select(0, cpu_idx_t).to(dev, non_blocking=True)
-                            r_dev = h_rms.index_select(0, cpu_idx_t).to(dev, non_blocking=True)
-                            if h_mu is not None:
-                                m_dev = h_mu.index_select(0, cpu_idx_t).to(dev, non_blocking=True)
+                            # Scattered (> 16 runs): gather into completion-owned pinned host ring (ZERO unpinned alloc)
+                            g_slot = self._acquire_host_gather_slot(
+                                n_blks, meta_l["vecs_per_block"], meta_l["packed_dim"], mu_shape
+                            )
+                            torch.index_select(h_packed, 0, cpu_idx_t, out=g_slot["p"][:n_blks])
+                            torch.index_select(h_rms, 0, cpu_idx_t, out=g_slot["r"][:n_blks])
+                            p_dev.copy_(g_slot["p"][:n_blks], non_blocking=True)
+                            r_dev.copy_(g_slot["r"][:n_blks], non_blocking=True)
+                            if m_dev is not None and h_mu is not None and g_slot["m"] is not None:
+                                torch.index_select(h_mu, 0, cpu_idx_t, out=g_slot["m"][:n_blks])
+                                m_dev.copy_(g_slot["m"][:n_blks], non_blocking=True)
+                            if g_slot["event"] is not None:
+                                g_slot["event"].record(self._cuda_stream)
+                                g_slot["in_flight"] = True
 
                         deq = self._dequantize_paged_kv_3bit_gpu(
                             p_dev,
@@ -1725,20 +1923,23 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                         else:
                             kv_layer.index_copy_(blk_dim, gpu_idx_t, deq)
 
-                    ev = torch.cuda.Event()
+                    ev = self._reusable_layer_events.get(layer_name)
+                    if ev is None:
+                        ev = torch.cuda.Event()
+                        self._reusable_layer_events[layer_name] = ev
                     ev.record(self._cuda_stream)
                     self._staging_events[layer_name] = ev
+                    self._layer_ready_events[layer_idx] = ev
+                    self._layer_ready_events[layer_name] = ev
                     loaded_layers += 1
-
-            # Ensure the default compute stream waits on GPU for the async H2D + 3-bit
-            # dequant stream before layer 0 attention reads `kv_layer` (also safe when
-            # `wait_for_layer_load` is called per-layer).
-            cur_stream.wait_stream(self._cuda_stream)
+            # NO blanket `cur_stream.wait_stream(self._cuda_stream)` here!
+            # Each layer syncs strictly on its own event in `wait_for_layer_load(layer_name)`
+            # so Layer 0 begins compute immediately while Layers 1..N DMA/dequant overlap.
         else:
             # Pure NumPy / CPU path (strict ZERO_TORCH_OK compatible)
             h_idx_np = np.asarray(verified_host_slots, dtype=np.int64)
             g_idx_np = np.asarray(verified_gpu_blks, dtype=np.int64)
-            for layer_name, kv_layer in self._kv_caches.items():
+            for layer_idx, (layer_name, kv_layer) in enumerate(self._kv_caches.items()):
                 if layer_name not in self._host_packed:
                     continue
                 meta_l = self._host_layer_meta[layer_name]
@@ -1754,13 +1955,14 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                     kv_layer[g_idx_np] = deq_np.astype(kv_layer.dtype, copy=False)
                 else:
                     kv_layer[:, g_idx_np] = deq_np.swapaxes(0, 1).astype(kv_layer.dtype, copy=False)
+                self._layer_ready_events[layer_idx] = True
+                self._layer_ready_events[layer_name] = True
                 loaded_layers += 1
 
         dt_ms = (time.perf_counter() - t0) * 1000.0
         self._telemetry["total_blocks_reloaded"] += total_verified
         self._telemetry["num_load_steps"] += 1
         self._telemetry["load_ms_history"].append(round(dt_ms, 3))
-        self._flush_telemetry()
         return total_verified, faulted, loaded_layers
 
     def start_load_kv(
@@ -1812,9 +2014,8 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                     self._block_ids_with_load_errors.add(int(p))
                     faulted_ops += 1
 
-            # Stream verified layer payloads through rotating staging buffers B_0..B_3
+            # Stream verified layer payloads through completion-owned transfer bank slots
             for idx, (entry, payload) in enumerate(zip(entries, payloads)):
-                slot_idx = idx % NUM_STAGING_BUFFERS
                 layer_name = f"layer_{entry.layer_id}"
                 target = self._kv_caches.get(layer_name)
                 if target is None:
@@ -1824,9 +2025,9 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                 is_swa = bool(entry.tier_flags & TierFlags.LOCAL)
                 self._stage_and_load_layer(
                     layer_name=layer_name,
+                    layer_idx=idx,
                     target=target,
                     payload=payload,
-                    slot_idx=slot_idx,
                     quant_mode=hdr.quant_mode,
                     total_tokens=hdr.swa_tail_tokens if is_swa else hdr.total_tokens,
                     is_swa=is_swa,
@@ -1844,84 +2045,179 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
             "loaded_pages": loaded_pages,
         }
 
+    def _dequantize_kv_3bit_g128_gpu(
+        self,
+        staged_u8: Any,
+        shape: tuple[int, ...],
+        out_dtype: Any,
+    ) -> Any:
+        """Dequantize 3-bit Lloyd-Max + FP16 RMS directly from a staged GPU uint8 buffer."""
+        import torch
+
+        d = int(shape[-1])
+        n_vecs = int(math.prod(shape[:-1]))
+        idx_bytes = n_vecs * (d // 8) * 3
+        codec = self._get_gpu_codec(staged_u8.device, d, out_dtype)
+
+        p = staged_u8[:idx_bytes].view(n_vecs, d // 8, 3).to(torch.int32)
+        packed24 = p[..., 0] | (p[..., 1] << 8) | (p[..., 2] << 16)
+        idx = ((packed24.unsqueeze(-1) >> codec["shifts"]) & 0x7).reshape(n_vecs, d)
+        rms = staged_u8[idx_bytes : idx_bytes + n_vecs * 2].view(torch.float16).reshape(n_vecs, 1).float()
+        vals = codec["centroids"][idx] * rms
+        return vals.to(out_dtype).reshape(shape)
+
     def _stage_and_load_layer(
         self,
         *,
         layer_name: str,
         target: Any,
         payload: bytes,
-        slot_idx: int,
+        slot_idx: int | None = None,
+        layer_idx: int | None = None,
         quant_mode: int,
         total_tokens: int,
         is_swa: bool,
         shape_hint: tuple[int, ...] | None,
     ) -> None:
-        """Copy packed payload into rotating staging slot `B_{slot_idx}` and dequantize into `target`."""
+        """Copy packed payload into a completion-owned transfer bank slot and consume it directly into `target`.
+
+        Eliminates both the modulo slot overwrite race and unpinned `bytearray` dead-copy staging:
+          - Every slot is acquired via `CompletionOwnedTransferBank.acquire_slot()`, which waits
+            on that slot's completion event before reuse.
+          - On CUDA, `slot.host_buf` (pinned) -> async H2D -> `slot.device_buf` is consumed directly
+            on GPU to dequantize into `target`, and `slot.event` is re-recorded after consumption
+            so no subsequent layer can overwrite `slot.device_buf` while GPU dequant is still reading it.
+        """
         is_torch_target = hasattr(target, "is_cuda") or (
             isinstance(target, (tuple, list)) and target and hasattr(target[0], "is_cuda")
         )
+        nbytes = len(payload)
+        use_cuda = False
+        dev = None
         if is_torch_target:
-            import torch
-
             k_dst, v_dst = target if isinstance(target, (tuple, list)) else (target, None)
             dev = k_dst.device
             use_cuda = bool(k_dst.is_cuda)
 
-            # Copy packed bytes through rotating staging buffer B_{slot_idx}
-            nbytes = len(payload)
-            if use_cuda and self._staging_buffers:
-                buf = self._staging_buffers[slot_idx]
-                chunk_n = min(nbytes, buf.numel())
-                host_u8 = torch.frombuffer(bytearray(payload[:chunk_n]), dtype=torch.uint8)
+        # Ensure CompletionOwnedTransferBank exists and has sufficient slot capacity
+        bank = self._range_transfer_bank
+        if bank is None or bank.use_cuda != use_cuda or bank.slot_bytes < nbytes:
+            slot_cap = max(self.staging_slot_bytes, nbytes)
+            bank = CompletionOwnedTransferBank(
+                num_slots=NUM_STAGING_BUFFERS,
+                slot_bytes=slot_cap,
+                device=dev,
+                use_cuda=use_cuda,
+            )
+            self._range_transfer_bank = bank
+            self._staging_buffers = [s.device_buf for s in bank.slots]
+            self.staging_vram_bytes = bank.total_device_vram_bytes
+
+        # 1. Acquire completion-owned slot (waits on slot.event if still in-flight -> ZERO overwrite race)
+        slot = bank.acquire_slot(owner_tag=layer_name)
+        slot.copy_from_host_bytes(payload)
+        bank.submit_h2d(slot, nbytes=nbytes)
+
+        if is_torch_target:
+            import torch
+
+            k_dst, v_dst = target if isinstance(target, (tuple, list)) else (target, None)
+            if use_cuda:
+                if self._cuda_stream is None:
+                    self._cuda_stream = torch.cuda.Stream(device=dev)
+                bank.wait_slot_on_stream(slot, self._cuda_stream)
+                staged_dev = slot.device_buf[:nbytes]
+
                 with torch.cuda.stream(self._cuda_stream):
-                    buf[:chunk_n].copy_(host_u8, non_blocking=True)
-                    ev = torch.cuda.Event()
+                    if v_dst is not None:
+                        k_shape = shape_hint if shape_hint is not None else tuple(k_dst.shape)
+                        half = nbytes // 2
+                        if quant_mode == QuantMode.BF16_FALLBACK:
+                            k_deq = staged_dev[:half].view(torch.float16).reshape(k_shape).to(k_dst.dtype)
+                            v_deq = staged_dev[half:].view(torch.float16).reshape(k_shape).to(v_dst.dtype)
+                        else:
+                            k_deq = self._dequantize_kv_3bit_g128_gpu(staged_dev[:half], k_shape, k_dst.dtype)
+                            v_deq = self._dequantize_kv_3bit_g128_gpu(staged_dev[half:], k_shape, v_dst.dtype)
+                        k_dst.copy_(k_deq, non_blocking=True)
+                        v_dst.copy_(v_deq, non_blocking=True)
+                    else:
+                        if quant_mode == QuantMode.BF16_FALLBACK:
+                            t_tok = int(total_tokens)
+                            rank = int(k_dst.shape[-1]) - 64 if int(k_dst.shape[-1]) > 64 else int(k_dst.shape[-1])
+                            rope_d = int(k_dst.shape[-1]) - rank
+                            c_len = t_tok * rank * 2
+                            c_t = staged_dev[:c_len].view(torch.float16).reshape(t_tok, rank).to(k_dst.dtype)
+                            kpe_t = staged_dev[c_len : c_len + t_tok * rope_d * 2].view(torch.float16).reshape(t_tok, rope_d).to(k_dst.dtype)
+                            k_dst.copy_(torch.cat([c_t, kpe_t], dim=-1), non_blocking=True)
+                        else:
+                            # MLA 3-bit codebook decode from pinned host buffer, then stage back via slot
+                            c_np, kpe_np = dequantize_mla_layer_v084_np(
+                                memoryview(slot._host_np_view[:nbytes]),
+                                num_tokens=total_tokens,
+                                quant_mode=quant_mode,
+                            )
+                            cat = np.ascontiguousarray(np.concatenate([c_np, kpe_np], axis=-1), dtype=np.float16)
+                            k_dst.copy_(torch.from_numpy(cat).to(device=dev, dtype=k_dst.dtype, non_blocking=True))
+
+                    # Re-record slot.event AFTER GPU consumption so acquire_slot() never overwrites
+                    # slot.device_buf while dequant is still reading it!
+                    slot.event.record(self._cuda_stream)
+                    ev = self._reusable_layer_events.get(layer_name)
+                    if ev is None:
+                        ev = torch.cuda.Event()
+                        self._reusable_layer_events[layer_name] = ev
                     ev.record(self._cuda_stream)
                     self._staging_events[layer_name] = ev
-
-            if v_dst is not None:
-                # Dual K/V layer (Ergo / GQA)
-                if shape_hint is not None:
-                    k_shape = shape_hint
-                else:
-                    k_shape = tuple(k_dst.shape)
-                if quant_mode == QuantMode.BF16_FALLBACK:
-                    half = len(payload) // 2
-                    k_np = np.frombuffer(payload[:half], dtype=np.float16).reshape(k_shape)
-                    v_np = np.frombuffer(payload[half:], dtype=np.float16).reshape(k_shape)
-                else:
-                    half = len(payload) // 2
-                    k_np = dequantize_kv_3bit_g128_np(payload[:half], k_shape)
-                    v_np = dequantize_kv_3bit_g128_np(payload[half:], k_shape)
-                k_dst.copy_(torch.from_numpy(np.ascontiguousarray(k_np)).to(device=dev, dtype=k_dst.dtype))
-                v_dst.copy_(torch.from_numpy(np.ascontiguousarray(v_np)).to(device=dev, dtype=v_dst.dtype))
+                    self._layer_ready_events[layer_name] = ev
+                    if layer_idx is not None:
+                        self._layer_ready_events[layer_idx] = ev
             else:
-                # Single packed MLA latent tensor `(c_kv, k_pe)` concatenated along last dim
-                c_np, kpe_np = dequantize_mla_layer_v084_np(
-                    payload, num_tokens=total_tokens, quant_mode=quant_mode
-                )
-                cat = np.concatenate([c_np, kpe_np], axis=-1)
-                k_dst.copy_(torch.from_numpy(np.ascontiguousarray(cat)).to(device=dev, dtype=k_dst.dtype))
+                # CPU torch.Tensor target: consume directly from staged slot.device_buf
+                staged_mv = memoryview(slot.device_buf[:nbytes])
+                if v_dst is not None:
+                    k_shape = shape_hint if shape_hint is not None else tuple(k_dst.shape)
+                    half = nbytes // 2
+                    if quant_mode == QuantMode.BF16_FALLBACK:
+                        k_np = np.frombuffer(staged_mv[:half], dtype=np.float16).reshape(k_shape)
+                        v_np = np.frombuffer(staged_mv[half:], dtype=np.float16).reshape(k_shape)
+                    else:
+                        k_np = dequantize_kv_3bit_g128_np(staged_mv[:half], k_shape)
+                        v_np = dequantize_kv_3bit_g128_np(staged_mv[half:], k_shape)
+                    k_dst.copy_(torch.from_numpy(np.ascontiguousarray(k_np)).to(dtype=k_dst.dtype))
+                    v_dst.copy_(torch.from_numpy(np.ascontiguousarray(v_np)).to(dtype=v_dst.dtype))
+                else:
+                    c_np, kpe_np = dequantize_mla_layer_v084_np(
+                        staged_mv, num_tokens=total_tokens, quant_mode=quant_mode
+                    )
+                    cat = np.concatenate([c_np, kpe_np], axis=-1)
+                    k_dst.copy_(torch.from_numpy(np.ascontiguousarray(cat)).to(dtype=k_dst.dtype))
+                bank.release_slot(slot)
         else:
-            # Pure NumPy / CPU target
+            # Pure NumPy / CPU target: consume directly from staged slot.device_buf (ZERO dead-copy)
+            staged_mv = memoryview(slot.device_buf[:nbytes])
             if isinstance(target, (tuple, list)) and len(target) == 2:
                 k_dst, v_dst = target
-                half = len(payload) // 2
+                half = nbytes // 2
                 if quant_mode == QuantMode.BF16_FALLBACK:
-                    k_np = np.frombuffer(payload[:half], dtype=np.float16).reshape(k_dst.shape)
-                    v_np = np.frombuffer(payload[half:], dtype=np.float16).reshape(v_dst.shape)
+                    k_np = np.frombuffer(staged_mv[:half], dtype=np.float16).reshape(k_dst.shape)
+                    v_np = np.frombuffer(staged_mv[half:], dtype=np.float16).reshape(v_dst.shape)
                 else:
-                    k_np = dequantize_kv_3bit_g128_np(payload[:half], k_dst.shape)
-                    v_np = dequantize_kv_3bit_g128_np(payload[half:], v_dst.shape)
+                    k_np = dequantize_kv_3bit_g128_np(staged_mv[:half], k_dst.shape)
+                    v_np = dequantize_kv_3bit_g128_np(staged_mv[half:], v_dst.shape)
                 np.copyto(k_dst, k_np.astype(k_dst.dtype, copy=False))
                 np.copyto(v_dst, v_np.astype(v_dst.dtype, copy=False))
+            bank.release_slot(slot)
 
-    def wait_for_layer_load(self, layer_name: str) -> bool:
-        """Wait for a layer's async H2D staging transfer (`O(1)` no-op on resident SWA layers)."""
-        if layer_name in self._swa_layer_names and self._swa_tail_resident:
+    def wait_for_layer_load(self, layer_name: str | int) -> bool:
+        """Wait strictly for `layer_name`'s per-layer CUDA event (`O(1)` no-op on resident SWA layers)."""
+        if isinstance(layer_name, str) and layer_name in self._swa_layer_names and self._swa_tail_resident:
             return True
-        ev = self._staging_events.pop(layer_name, None)
-        if ev is not None:
+        ev = self._layer_ready_events.pop(layer_name, None)
+        if isinstance(layer_name, str):
+            ev_s = self._staging_events.pop(layer_name, None)
+            if ev is None:
+                ev = ev_s
+        if ev is not None and not isinstance(ev, bool):
             if self._cuda_stream is not None:
                 import torch
 
@@ -1990,7 +2286,7 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
             self._cuda_stream.wait_stream(cur_stream)
 
             with torch.cuda.stream(self._cuda_stream):
-                # 1. Save lossless BF16 attention-sink block(s) (logical block 0)
+                # 1. Save lossless BF16 attention-sink block(s) (logical block 0) via pooled pinned sink slab
                 if sink_ops:
                     layer_sinks = self._host_bf16_sinks.setdefault(layer_name, {})
                     for pblk, bhash in sink_ops:
@@ -2003,11 +2299,12 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                             )
                         else:
                             s_gpu = kv_layer.index_select(blk_dim, p_t)
-                        s_cpu = torch.empty(s_gpu.shape, dtype=s_gpu.dtype, pin_memory=True)
+                        # Pooled pinned sink slab -> ZERO hot-path cudaHostAlloc per sink block!
+                        s_cpu = self._alloc_host_sink_slot(layer_name, tuple(s_gpu.shape), s_gpu.dtype)
                         s_cpu.copy_(s_gpu, non_blocking=True)
                         layer_sinks[bhash] = s_cpu
 
-                # 2. Quantize & D2H offload 3-bit WHT+Lloyd-Max blocks (blocks 1..N-1)
+                # 2. Quantize & async D2H offload 3-bit WHT+Lloyd-Max blocks (blocks 1..N-1)
                 if n_blks > 0:
                     gpu_idx_t = torch.tensor(gpu_blks, dtype=torch.long, device=dev)
                     tok_dim_x = meta_l.get("token_dim_in_x")
@@ -2033,7 +2330,8 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                             token_dim_in_x=tok_dim_x,
                         )
 
-                    if len(runs) <= 16:
+                    # ZERO synchronous `non_blocking=False` D2H stalls!
+                    if len(runs) <= 64:
                         for r0, r1, d0 in runs:
                             d1 = d0 + (r1 - r0)
                             h_packed[r0:r1].copy_(packed_gpu[d0:d1], non_blocking=True)
@@ -2041,15 +2339,21 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
                             if h_mu is not None and mu_gpu is not None:
                                 h_mu[r0:r1].copy_(mu_gpu[d0:d1], non_blocking=True)
                     else:
-                        p_cpu = packed_gpu.to("cpu", non_blocking=False)
-                        r_cpu = rms_gpu.to("cpu", non_blocking=False)
-                        slot_t = torch.tensor(host_slots, dtype=torch.long)
-                        h_packed.index_copy_(0, slot_t, p_cpu)
-                        h_rms.index_copy_(0, slot_t, r_cpu)
-                        if h_mu is not None and mu_gpu is not None:
-                            h_mu.index_copy_(0, slot_t, mu_gpu.to("cpu", non_blocking=False))
+                        # Heavily fragmented (> 64 runs): 1 async D2H into pooled pinned slab + deferred scatter
+                        mu_shape = meta_l.get("mu_rest_shape") if (h_mu is not None and mu_gpu is not None) else None
+                        d2h_buf = self._get_host_d2h_staging(
+                            layer_name, n_blks, meta_l["vecs_per_block"], meta_l["packed_dim"], mu_shape
+                        )
+                        d2h_buf["p"][:n_blks].copy_(packed_gpu, non_blocking=True)
+                        d2h_buf["r"][:n_blks].copy_(rms_gpu, non_blocking=True)
+                        if d2h_buf["m"] is not None and mu_gpu is not None:
+                            d2h_buf["m"][:n_blks].copy_(mu_gpu, non_blocking=True)
+                        self._deferred_d2h_scatters.append((layer_name, list(host_slots), n_blks))
 
-                ev = torch.cuda.Event()
+                ev = self._reusable_save_events.get(layer_name)
+                if ev is None:
+                    ev = torch.cuda.Event()
+                    self._reusable_save_events[layer_name] = ev
                 ev.record(self._cuda_stream)
                 self._save_events.append(ev)
         else:
@@ -2170,6 +2474,19 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
             if self._save_events:
                 self._save_events[-1].synchronize()
                 self._save_events.clear()
+            if self._deferred_d2h_scatters:
+                import torch
+
+                for lname, h_slots, n_b in self._deferred_d2h_scatters:
+                    d2h_buf = self._host_d2h_staging.get(lname)
+                    if d2h_buf is None:
+                        continue
+                    slot_t = torch.tensor(h_slots, dtype=torch.long)
+                    self._host_packed[lname].index_copy_(0, slot_t, d2h_buf["p"][:n_b])
+                    self._host_rms[lname].index_copy_(0, slot_t, d2h_buf["r"][:n_b])
+                    if lname in self._host_mu and d2h_buf["m"] is not None:
+                        self._host_mu[lname].index_copy_(0, slot_t, d2h_buf["m"][:n_b])
+                self._deferred_d2h_scatters.clear()
             n_saved = len(self._verified_save_plan[0]) + len(self._verified_save_plan[2])
             t0 = getattr(self, "_save_step_t0", None)
             dt_ms = (time.perf_counter() - t0) * 1000.0 if t0 is not None else 0.0
@@ -2179,7 +2496,7 @@ class KVHawkVLLMConnectorV1(KVConnectorBase_V1, SupportsHMA):
             self._verified_save_meta_id = None
             self._verified_save_plan = None
             self._saved_layers_this_step.clear()
-            self._flush_telemetry()
+            # Keep telemetry strictly in memory during serving (ZERO sync disk JSON write in hot path).
 
         if not self._save_buffers:
             return {}

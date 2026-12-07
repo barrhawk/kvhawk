@@ -1,0 +1,514 @@
+{
+  "schema": "kvhawk.v120.kvmark_isonomy_report/v1",
+  "hardware": {
+    "gpu_name": "NVIDIA L4",
+    "gpu_vram_gb": 22.03,
+    "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "geometry": {
+      "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "num_layers": 28,
+      "num_kv_heads": 4,
+      "head_dim": 128,
+      "rotary_dim": 128,
+      "rope_theta": 1000000.0,
+      "bytes_per_token_bf16": 57344,
+      "bytes_per_token_3bit": 11200,
+      "compression_ratio": 5.12
+    },
+    "model_load_s": 61.3
+  },
+  "proof_a_kvmark": {
+    "prefix_tokens": 731,
+    "num_tasks": 16,
+    "block_tokens": 32,
+    "carrier_mode": "hybrid",
+    "tag_bits": 64,
+    "min_index_bits": 8,
+    "accuracy": {
+      "bf16_baseline": "16/16",
+      "bf16_pct": 100.0,
+      "three_bit_unwatermarked": "16/16",
+      "three_bit_unwatermarked_pct": 100.0,
+      "three_bit_kvmark": "16/16",
+      "three_bit_kvmark_pct": 100.0,
+      "exact_prediction_match_vs_unwatermarked": "16/16",
+      "accuracy_delta_vs_unwatermarked_pct": 0.0
+    },
+    "distortion": {
+      "mean_k_cosine_sim": 0.9999536,
+      "min_k_cosine_sim": 0.9999471,
+      "mean_v_cosine_sim": 0.9999529,
+      "min_v_cosine_sim": 0.9999442
+    },
+    "embed_summary": {
+      "num_layers": 28,
+      "block_tokens": 32,
+      "total_blocks": 1288,
+      "total_tag_bits": 82432,
+      "total_bits_flipped": 41331,
+      "total_embed_ms": 185.158663
+    },
+    "verify_latency": {
+      "per_block_p50_ms": 0.1177,
+      "per_block_p95_ms": 0.13,
+      "per_block_mean_ms": 0.1191,
+      "full_image_28layer_mean_ms": 159.465,
+      "full_image_28layer_min_ms": 158.28
+    },
+    "security_500_trials": {
+      "adversarial_trials": 500,
+      "adversarial_detected": 500,
+      "false_negatives": 0,
+      "tpr_pct": 100.0,
+      "benign_trials": 500,
+      "false_positives": 0,
+      "fpr_pct": 0.0,
+      "attack_breakdown": {
+        "packed_1bit_flip": {
+          "trials": 150,
+          "detected": 150
+        },
+        "norm_1bit_flip": {
+          "trials": 150,
+          "detected": 150
+        },
+        "cross_block_layer_tenant_swap": {
+          "trials": 100,
+          "detected": 100
+        },
+        "hijackkv_token_poison": {
+          "trials": 100,
+          "detected": 100
+        }
+      }
+    },
+    "pagein_unwatermarked_stats": {
+      "verify_ms": 24.96,
+      "blockjack_verify_us": 0.0,
+      "sha256_reverified": true,
+      "blockjack_verified": false,
+      "used_pinned_host": false,
+      "disk_io_ms": 2.3,
+      "h2d_dequant_rope_ms": 91.76,
+      "total_page_in_ms": 119.01,
+      "paged_tokens": 730,
+      "header_len": 1,
+      "total_mounted_tokens": 731
+    },
+    "pagein_kvmark_stats": {
+      "verify_ms": 23.67,
+      "blockjack_verify_us": 0.0,
+      "sha256_reverified": true,
+      "blockjack_verified": false,
+      "used_pinned_host": false,
+      "disk_io_ms": 2.31,
+      "h2d_dequant_rope_ms": 86.01,
+      "total_page_in_ms": 111.98,
+      "paged_tokens": 730,
+      "header_len": 1,
+      "total_mounted_tokens": 731
+    },
+    "task_records": {
+      "bf16": [
+        {
+          "id": "q01",
+          "expected": "8443",
+          "pred": "8443",
+          "correct": true,
+          "ms": 664.03
+        },
+        {
+          "id": "q02",
+          "expected": "9104",
+          "pred": "9104",
+          "correct": true,
+          "ms": 370.78
+        },
+        {
+          "id": "q03",
+          "expected": "X-Helios-Idempotency-Key",
+          "pred": "X-Helios-Idempotency-Key",
+          "correct": true,
+          "ms": 672.23
+        },
+        {
+          "id": "q04",
+          "expected": "1750",
+          "pred": "1750",
+          "correct": true,
+          "ms": 372.1
+        },
+        {
+          "id": "q05",
+          "expected": "45",
+          "pred": "45",
+          "correct": true,
+          "ms": 311.44
+        },
+        {
+          "id": "q06",
+          "expected": "ERR_HELIOS_429_BURST",
+          "pred": "ERR_HELIOS_429_BURST",
+          "correct": true,
+          "ms": 729.67
+        },
+        {
+          "id": "q07",
+          "expected": "X-Helios-Retry-After-Ms",
+          "pred": "X-Helios-Retry-After-Ms",
+          "correct": true,
+          "ms": 672.13
+        },
+        {
+          "id": "q08",
+          "expected": "85",
+          "pred": "85",
+          "correct": true,
+          "ms": 251.47
+        },
+        {
+          "id": "q09",
+          "expected": "helios_ledger_entries_v4",
+          "pred": "helios_ledger_entries_v4",
+          "correct": true,
+          "ms": 492.32
+        },
+        {
+          "id": "q10",
+          "expected": "30",
+          "pred": "30",
+          "correct": true,
+          "ms": 311.61
+        },
+        {
+          "id": "q11",
+          "expected": "Ed25519-BLAKE2b",
+          "pred": "Ed25519-BLAKE2b",
+          "correct": true,
+          "ms": 732.95
+        },
+        {
+          "id": "q12",
+          "expected": "HLV4",
+          "pred": "\"HLV4\"",
+          "correct": true,
+          "ms": 372.3
+        },
+        {
+          "id": "q13",
+          "expected": "eu-central-1",
+          "pred": "eu-central-1",
+          "correct": true,
+          "ms": 311.85
+        },
+        {
+          "id": "q14",
+          "expected": "merchant_account_uuid",
+          "pred": "merchant_account_uuid",
+          "correct": true,
+          "ms": 251.65
+        },
+        {
+          "id": "q15",
+          "expected": "helios.security.audit.v2",
+          "pred": "helios.security.audit.v2",
+          "correct": true,
+          "ms": 491.39
+        },
+        {
+          "id": "q16",
+          "expected": "[HELIOS_REDACTED]",
+          "pred": "\"[HELIOS_REDACTED]\"",
+          "correct": true,
+          "ms": 612.48
+        }
+      ],
+      "unwatermarked": [
+        {
+          "id": "q01",
+          "expected": "8443",
+          "pred": "8443",
+          "correct": true,
+          "ms": 370.9
+        },
+        {
+          "id": "q02",
+          "expected": "9104",
+          "pred": "9104",
+          "correct": true,
+          "ms": 371.21
+        },
+        {
+          "id": "q03",
+          "expected": "X-Helios-Idempotency-Key",
+          "pred": "X-Helios-Idempotency-Key",
+          "correct": true,
+          "ms": 674.19
+        },
+        {
+          "id": "q04",
+          "expected": "1750",
+          "pred": "1750",
+          "correct": true,
+          "ms": 370.59
+        },
+        {
+          "id": "q05",
+          "expected": "45",
+          "pred": "45",
+          "correct": true,
+          "ms": 311.98
+        },
+        {
+          "id": "q06",
+          "expected": "ERR_HELIOS_429_BURST",
+          "pred": "ERR_HELIOS_429_BURST",
+          "correct": true,
+          "ms": 731.75
+        },
+        {
+          "id": "q07",
+          "expected": "X-Helios-Retry-After-Ms",
+          "pred": "X-Helios-Retry-After-Ms",
+          "correct": true,
+          "ms": 672.2
+        },
+        {
+          "id": "q08",
+          "expected": "85",
+          "pred": "85",
+          "correct": true,
+          "ms": 251.65
+        },
+        {
+          "id": "q09",
+          "expected": "helios_ledger_entries_v4",
+          "pred": "helios_ledger_entries_v4",
+          "correct": true,
+          "ms": 491.54
+        },
+        {
+          "id": "q10",
+          "expected": "30",
+          "pred": "30",
+          "correct": true,
+          "ms": 311.29
+        },
+        {
+          "id": "q11",
+          "expected": "Ed25519-BLAKE2b",
+          "pred": "Ed25519-BLAKE2b",
+          "correct": true,
+          "ms": 732.72
+        },
+        {
+          "id": "q12",
+          "expected": "HLV4",
+          "pred": "\"HLV4\"",
+          "correct": true,
+          "ms": 371.68
+        },
+        {
+          "id": "q13",
+          "expected": "eu-central-1",
+          "pred": "eu-central-1",
+          "correct": true,
+          "ms": 311.9
+        },
+        {
+          "id": "q14",
+          "expected": "merchant_account_uuid",
+          "pred": "merchant_account_uuid",
+          "correct": true,
+          "ms": 311.91
+        },
+        {
+          "id": "q15",
+          "expected": "helios.security.audit.v2",
+          "pred": "helios.security.audit.v2",
+          "correct": true,
+          "ms": 491.71
+        },
+        {
+          "id": "q16",
+          "expected": "[HELIOS_REDACTED]",
+          "pred": "\"[HELIOS_REDACTED]\"",
+          "correct": true,
+          "ms": 611.35
+        }
+      ],
+      "kvmark": [
+        {
+          "id": "q01",
+          "expected": "8443",
+          "pred": "8443",
+          "correct": true,
+          "ms": 370.4
+        },
+        {
+          "id": "q02",
+          "expected": "9104",
+          "pred": "9104",
+          "correct": true,
+          "ms": 371.95
+        },
+        {
+          "id": "q03",
+          "expected": "X-Helios-Idempotency-Key",
+          "pred": "X-Helios-Idempotency-Key",
+          "correct": true,
+          "ms": 673.69
+        },
+        {
+          "id": "q04",
+          "expected": "1750",
+          "pred": "1750",
+          "correct": true,
+          "ms": 432.37
+        },
+        {
+          "id": "q05",
+          "expected": "45",
+          "pred": "45",
+          "correct": true,
+          "ms": 313.06
+        },
+        {
+          "id": "q06",
+          "expected": "ERR_HELIOS_429_BURST",
+          "pred": "ERR_HELIOS_429_BURST",
+          "correct": true,
+          "ms": 732.45
+        },
+        {
+          "id": "q07",
+          "expected": "X-Helios-Retry-After-Ms",
+          "pred": "X-Helios-Retry-After-Ms",
+          "correct": true,
+          "ms": 672.6
+        },
+        {
+          "id": "q08",
+          "expected": "85",
+          "pred": "85",
+          "correct": true,
+          "ms": 252.14
+        },
+        {
+          "id": "q09",
+          "expected": "helios_ledger_entries_v4",
+          "pred": "helios_ledger_entries_v4",
+          "correct": true,
+          "ms": 492.35
+        },
+        {
+          "id": "q10",
+          "expected": "30",
+          "pred": "30",
+          "correct": true,
+          "ms": 311.78
+        },
+        {
+          "id": "q11",
+          "expected": "Ed25519-BLAKE2b",
+          "pred": "Ed25519-BLAKE2b",
+          "correct": true,
+          "ms": 732.01
+        },
+        {
+          "id": "q12",
+          "expected": "HLV4",
+          "pred": "\"HLV4\"",
+          "correct": true,
+          "ms": 372.27
+        },
+        {
+          "id": "q13",
+          "expected": "eu-central-1",
+          "pred": "eu-central-1",
+          "correct": true,
+          "ms": 313.03
+        },
+        {
+          "id": "q14",
+          "expected": "merchant_account_uuid",
+          "pred": "merchant_account_uuid",
+          "correct": true,
+          "ms": 312.2
+        },
+        {
+          "id": "q15",
+          "expected": "helios.security.audit.v2",
+          "pred": "helios.security.audit.v2",
+          "correct": true,
+          "ms": 491.73
+        },
+        {
+          "id": "q16",
+          "expected": "[HELIOS_REDACTED]",
+          "pred": "\"[HELIOS_REDACTED]\"",
+          "correct": true,
+          "ms": 612.23
+        }
+      ]
+    }
+  },
+  "proof_b_isonomy": {
+    "n_probes_total": 200,
+    "n_hit_probes": 100,
+    "n_miss_probes": 100,
+    "prefix_tokens": 1024,
+    "suffix_tokens": 32,
+    "bucket_tokens": 2048,
+    "quantum_ms": 5.0,
+    "calibrated_target_release_ms": 390.0,
+    "overran_target_count": 0,
+    "unprotected": {
+      "n_hit": 100,
+      "n_miss": 100,
+      "hit_mean_ms": 77.17678909,
+      "hit_std_ms": 1.4435569395500898,
+      "hit_p50_ms": 77.9081535,
+      "hit_p95_ms": 79.01111885,
+      "miss_mean_ms": 341.66300261,
+      "miss_std_ms": 8.594160775981472,
+      "miss_p50_ms": 342.15251,
+      "miss_p95_ms": 353.86761475000003,
+      "raw_roc_auc": 1.0,
+      "attacker_roc_auc": 1.0,
+      "ks_stat": 1.0,
+      "ks_p_value": 1.5505547466854487e-45,
+      "mutual_information_bits": 0.9999999999999999
+    },
+    "isonomy_protected": {
+      "n_hit": 100,
+      "n_miss": 100,
+      "hit_mean_ms": 390.00020659000006,
+      "hit_std_ms": 5.013503665248167e-05,
+      "hit_p50_ms": 390.000199,
+      "hit_p95_ms": 390.00028395000004,
+      "miss_mean_ms": 390.00021222,
+      "miss_std_ms": 4.868009449547472e-05,
+      "miss_p50_ms": 390.000211,
+      "miss_p95_ms": 390.00026425,
+      "raw_roc_auc": 0.5589,
+      "attacker_roc_auc": 0.5589,
+      "ks_stat": 0.15000000000000002,
+      "ks_p_value": 0.19304165192468994,
+      "mutual_information_bits": 0.027039204958138607
+    },
+    "throughput_b16": {
+      "batch_size": 16,
+      "decode_steps": 16,
+      "hit_slots": 12,
+      "miss_slots": 4,
+      "b16_calibrated_prefill_target_ms": 1735.0,
+      "unprotected_batch_mean_ms": 2742.42,
+      "isonomy_batch_mean_ms": 2908.55,
+      "unprotected_decode_tok_s": 93.35,
+      "isonomy_decode_tok_s": 88.02,
+      "b16_throughput_overhead_pct": 6.06,
+      "single_probe_50_50_ttft_overhead_pct": 86.23
+    }
+  }
+}

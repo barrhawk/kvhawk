@@ -1,0 +1,290 @@
+{
+  "schema": "kvhawk.v225_inkling_svd_hub/train_v1",
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "frozen_hub": {
+    "path": "/workspace/v234_stage1_ckpt/v234_stage1_frozen_hub.pt",
+    "schema": "kvhawk.frozen_hub_spine/v2.3.1",
+    "bytes": 3148785,
+    "effective_ranks": [
+      512,
+      512,
+      512
+    ]
+  },
+  "frozen_e2b_audit": {
+    "model_id": "google/gemma-4-E2B-it",
+    "fp16_elements": 4599878,
+    "fp16_bytes": 9199756,
+    "fp16_mb": 8.7736,
+    "budget_mb": 9.0,
+    "within_budget": true,
+    "k_fp16_bytes": 6132934,
+    "v_fp16_bytes": 3066822,
+    "k_fp16_mb": 5.8488,
+    "v_fp16_mb": 2.9247,
+    "k_fraction": 0.6666,
+    "v_fraction": 0.3334,
+    "active_parametrizations": 0
+  },
+  "inkling_bf16_audit": {
+    "model_id": "thinkingmachines/Inkling-2-Mini",
+    "fp16_elements": 7373902,
+    "fp16_bytes": 14747804,
+    "fp16_mb": 14.0646,
+    "budget_mb": 15.0,
+    "within_budget": true,
+    "k_fp16_bytes": 9576614,
+    "v_fp16_bytes": 5171190,
+    "k_fp16_mb": 9.133,
+    "v_fp16_mb": 4.9316,
+    "k_fraction": 0.6494,
+    "v_fraction": 0.3506,
+    "active_parametrizations": 0
+  },
+  "inkling_final_audit": {
+    "model_id": "thinkingmachines/Inkling-2-Mini",
+    "fp16_elements": 7373902,
+    "fp16_bytes": 14747804,
+    "fp16_mb": 14.0646,
+    "budget_mb": 15.0,
+    "within_budget": true,
+    "k_fp16_bytes": 9576614,
+    "v_fp16_bytes": 5171190,
+    "k_fp16_mb": 9.133,
+    "v_fp16_mb": 4.9316,
+    "k_fraction": 0.6494,
+    "v_fraction": 0.3506,
+    "active_parametrizations": 0
+  },
+  "corpus": {
+    "num_source_files": 508,
+    "num_chunks": 6055,
+    "total_tokens": 3173777,
+    "disjointness_verified": true
+  },
+  "step0_eval": {
+    "quantize_3bit_ste": false,
+    "E2B->Inkling": {
+      "5": {
+        "mean_cos_k": 0.6364,
+        "theta_eff_deg": 50.47,
+        "sigma_active": 0.5157,
+        "sigma_null": 0.858
+      },
+      "11": {
+        "mean_cos_k": 0.6614,
+        "theta_eff_deg": 48.59,
+        "sigma_active": 0.5191,
+        "sigma_null": 0.8555
+      },
+      "17": {
+        "mean_cos_k": 0.6225,
+        "theta_eff_deg": 51.5,
+        "sigma_active": 0.4571,
+        "sigma_null": 0.8903
+      },
+      "23": {
+        "mean_cos_k": 0.68,
+        "theta_eff_deg": 47.16,
+        "sigma_active": 0.4265,
+        "sigma_null": 0.9051
+      },
+      "29": {
+        "mean_cos_k": 0.6421,
+        "theta_eff_deg": 50.05,
+        "sigma_active": 0.52,
+        "sigma_null": 0.855
+      },
+      "35": {
+        "mean_cos_k": 0.6278,
+        "theta_eff_deg": 51.11,
+        "sigma_active": 0.4565,
+        "sigma_null": 0.8905
+      },
+      "41": {
+        "mean_cos_k": 0.6406,
+        "theta_eff_deg": 50.17,
+        "sigma_active": 0.5161,
+        "sigma_null": 0.8577
+      },
+      "47": {
+        "mean_cos_k": 0.693,
+        "theta_eff_deg": 46.13,
+        "sigma_active": 0.463,
+        "sigma_null": 0.887
+      }
+    },
+    "Inkling->E2B": {
+      "4": {
+        "mean_cos_k": 0.5066,
+        "theta_eff_deg": 59.56,
+        "sigma_active": 0.5938,
+        "sigma_null": 0.7984
+      },
+      "9": {
+        "mean_cos_k": 0.4539,
+        "theta_eff_deg": 63.01,
+        "sigma_active": 0.5374,
+        "sigma_null": 0.8384
+      },
+      "14": {
+        "mean_cos_k": 0.4956,
+        "theta_eff_deg": 60.29,
+        "sigma_active": 0.5036,
+        "sigma_null": 0.9109
+      }
+    }
+  },
+  "stage0_eval": {
+    "quantize_3bit_ste": false,
+    "E2B->Inkling": {
+      "5": {
+        "mean_cos_k": 0.7862,
+        "theta_eff_deg": 38.17,
+        "sigma_active": 0.3767,
+        "sigma_null": 0.5559
+      },
+      "11": {
+        "mean_cos_k": 0.7897,
+        "theta_eff_deg": 37.84,
+        "sigma_active": 0.4179,
+        "sigma_null": 0.722
+      },
+      "17": {
+        "mean_cos_k": 0.7857,
+        "theta_eff_deg": 38.22,
+        "sigma_active": 0.3632,
+        "sigma_null": 0.6869
+      },
+      "23": {
+        "mean_cos_k": 0.8199,
+        "theta_eff_deg": 34.93,
+        "sigma_active": 0.376,
+        "sigma_null": 0.7201
+      },
+      "29": {
+        "mean_cos_k": 0.7593,
+        "theta_eff_deg": 40.59,
+        "sigma_active": 0.4272,
+        "sigma_null": 0.7284
+      },
+      "35": {
+        "mean_cos_k": 0.7801,
+        "theta_eff_deg": 38.73,
+        "sigma_active": 0.3711,
+        "sigma_null": 0.6996
+      },
+      "41": {
+        "mean_cos_k": 0.759,
+        "theta_eff_deg": 40.62,
+        "sigma_active": 0.4244,
+        "sigma_null": 0.7263
+      },
+      "47": {
+        "mean_cos_k": 0.8255,
+        "theta_eff_deg": 34.36,
+        "sigma_active": 0.3426,
+        "sigma_null": 0.6187
+      }
+    },
+    "Inkling->E2B": {
+      "4": {
+        "mean_cos_k": 0.7075,
+        "theta_eff_deg": 44.97,
+        "sigma_active": 0.4314,
+        "sigma_null": 0.6147
+      },
+      "9": {
+        "mean_cos_k": 0.6491,
+        "theta_eff_deg": 49.53,
+        "sigma_active": 0.437,
+        "sigma_null": 0.7038
+      },
+      "14": {
+        "mean_cos_k": 0.7225,
+        "theta_eff_deg": 43.74,
+        "sigma_active": 0.3791,
+        "sigma_null": 0.7372
+      }
+    }
+  },
+  "stage1_final_3bit_eval": {
+    "quantize_3bit_ste": true,
+    "E2B->Inkling": {
+      "5": {
+        "mean_cos_k": 0.7324,
+        "theta_eff_deg": 42.91,
+        "sigma_active": 0.3843,
+        "sigma_null": 0.5675
+      },
+      "11": {
+        "mean_cos_k": 0.7447,
+        "theta_eff_deg": 41.87,
+        "sigma_active": 0.4231,
+        "sigma_null": 0.7281
+      },
+      "17": {
+        "mean_cos_k": 0.7403,
+        "theta_eff_deg": 42.25,
+        "sigma_active": 0.3696,
+        "sigma_null": 0.697
+      },
+      "23": {
+        "mean_cos_k": 0.7424,
+        "theta_eff_deg": 42.07,
+        "sigma_active": 0.3919,
+        "sigma_null": 0.7506
+      },
+      "29": {
+        "mean_cos_k": 0.7123,
+        "theta_eff_deg": 44.58,
+        "sigma_active": 0.4323,
+        "sigma_null": 0.7351
+      },
+      "35": {
+        "mean_cos_k": 0.733,
+        "theta_eff_deg": 42.86,
+        "sigma_active": 0.3784,
+        "sigma_null": 0.713
+      },
+      "41": {
+        "mean_cos_k": 0.6941,
+        "theta_eff_deg": 46.04,
+        "sigma_active": 0.4306,
+        "sigma_null": 0.7347
+      },
+      "47": {
+        "mean_cos_k": 0.7508,
+        "theta_eff_deg": 41.34,
+        "sigma_active": 0.3699,
+        "sigma_null": 0.6647
+      }
+    },
+    "Inkling->E2B": {
+      "4": {
+        "mean_cos_k": 0.5139,
+        "theta_eff_deg": 59.08,
+        "sigma_active": 0.4388,
+        "sigma_null": 0.6197
+      },
+      "9": {
+        "mean_cos_k": 0.4708,
+        "theta_eff_deg": 61.91,
+        "sigma_active": 0.4435,
+        "sigma_null": 0.7064
+      },
+      "14": {
+        "mean_cos_k": 0.4645,
+        "theta_eff_deg": 62.32,
+        "sigma_active": 0.3924,
+        "sigma_null": 0.7539
+      }
+    }
+  },
+  "stage0_loss_start": 2.2995,
+  "stage0_loss_end": 1.2902,
+  "stage1_loss_start": 4.0262,
+  "stage1_loss_end": 1.5741,
+  "stage1_mean_wt_pct_gt_1": 23.81,
+  "train_elapsed_s": 2430.54
+}

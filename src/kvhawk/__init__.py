@@ -14,6 +14,29 @@ if _PKG_DIR not in sys.path:
 from .ann_index import IvfInt8Index
 from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast
 from .bandit_router import BANDIT_ROUTER_SCHEMA, BanditArmState, KVLayerBanditRouter, verifier_reward_from_verdict
+from .cache_reforge import (
+    CACHE_REFORGE_SCHEMA,
+    STATIC_NPU_TREE_KV_SCHEMA,
+    AffineReforgeOperator,
+    CacheReforgeEngine,
+    LayerDriftBound,
+    LayerLoRADeltaSpec,
+    LoRAModuleDelta,
+    ReforgeAction,
+    ReforgeConfig,
+    ReforgePlan,
+    StaticNPUConfig,
+    StaticNPUTreeKVBuffer,
+    StaticRepairDescriptor,
+    StaticRepairStats,
+    ThreeBitKVLayerSlab,
+    build_static_npu_tree_kv_torch,
+    compute_fcd_and_rel_l2,
+    dequantize_3bit_groupwise,
+    low_rank_frobenius_norm,
+    low_rank_spectral_norm,
+    quantize_3bit_groupwise,
+)
 from .block_speculation import (
     BLOCK_SPEC_SCHEMA,
     DEFAULT_ADAPTIVE_MOE_KS,
@@ -323,7 +346,7 @@ from .symbol_graph import SymbolGraphIndex
 from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
-__version__ = "1.1.0"
+__version__ = "2.4.0"
 
 _LAZY_GPU_EXPORTS = {
     "TurboQuantCodec": ("gemma4_turboquant_paging_pt", "TurboQuantCodec"),
@@ -577,6 +600,27 @@ __all__ = [
     "apply_rope_on_page_in",
     "mint_dual_kv_image",
     "page_in_dual_kv_to_dynamic_cache",
+    "CACHE_REFORGE_SCHEMA",
+    "STATIC_NPU_TREE_KV_SCHEMA",
+    "AffineReforgeOperator",
+    "CacheReforgeEngine",
+    "LayerDriftBound",
+    "LayerLoRADeltaSpec",
+    "LoRAModuleDelta",
+    "ReforgeAction",
+    "ReforgeConfig",
+    "ReforgePlan",
+    "StaticNPUConfig",
+    "StaticNPUTreeKVBuffer",
+    "StaticRepairDescriptor",
+    "StaticRepairStats",
+    "ThreeBitKVLayerSlab",
+    "build_static_npu_tree_kv_torch",
+    "compute_fcd_and_rel_l2",
+    "dequantize_3bit_groupwise",
+    "low_rank_frobenius_norm",
+    "low_rank_spectral_norm",
+    "quantize_3bit_groupwise",
     *_LAZY_GPU_EXPORTS.keys(),
 ]
 

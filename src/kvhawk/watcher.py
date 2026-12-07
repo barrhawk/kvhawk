@@ -7,8 +7,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-from watchdog.events import FileSystemEvent, FileSystemEventHandler
-from watchdog.observers import Observer
+try:
+    from watchdog.events import FileSystemEvent, FileSystemEventHandler
+    from watchdog.observers import Observer
+except ImportError:  # pragma: no cover - optional for headless/training containers
+    FileSystemEvent = Any  # type: ignore[misc,assignment]
+    FileSystemEventHandler = object  # type: ignore[misc,assignment]
+    Observer = None  # type: ignore[misc,assignment]
 
 from .git_layers import git_lock_active
 
@@ -108,6 +113,8 @@ class WorkspaceWatcher:
     def start(self):
         if self.active:
             return
+        if Observer is None:
+            raise ImportError("watchdog is required to start WorkspaceWatcher")
         self._stop_evt.clear()
         obs = Observer()
         obs.schedule(_DebouncedEventHandler(self), str(self.repo_root), recursive=True)

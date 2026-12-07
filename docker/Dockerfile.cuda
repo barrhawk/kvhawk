@@ -1,0 +1,38 @@
+# KVHawk v1.2.0 CUDA Gateway Image (`kvhawk up`)
+# Supports NVIDIA RTX 4090 / L4 / A100 / H100 with 3-bit Pre-RoPE `.kvimage` + `.kvlayer`
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/cache/huggingface \
+    KVHAWK_HOME=/cache/kvhawk
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 \
+    python3.12-venv \
+    python3-pip \
+    git \
+    curl \
+    ca-certificates \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3.12 -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /app
+COPY pyproject.toml README.md /app/
+COPY src /app/src
+
+RUN pip install --upgrade pip && pip install ".[gpu,crypto]"
+
+RUN mkdir -p /repo /cache/huggingface /cache/kvhawk
+
+EXPOSE 8742
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8742/healthz || exit 1
+
+ENTRYPOINT ["kvhawk"]
+CMD ["up", "/repo", "--gpu", "--host", "0.0.0.0", "--port", "8742"]

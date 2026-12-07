@@ -1,0 +1,1143 @@
+{
+  "schema": "kvhawk.v121_carrierkv_blackwell_det_report/v1",
+  "timestamp_utc": "2026-12-03T04:28:36Z",
+  "hardware": {
+    "gpu_name": "Tesla T4",
+    "compute_capability": "sm_75",
+    "gpu_vram_gb": 14.56,
+    "model_dtype": "torch.float16",
+    "torch_version": "2.14.1+cu130",
+    "cuda_version": "13.0"
+  },
+  "model": "Qwen/Qwen3-4B",
+  "elapsed_seconds": 1033.53,
+  "proof_a_carrier_kv": {
+    "model_bias_free_k_proj": true,
+    "model_has_k_norm": true,
+    "head_dim": 128,
+    "rope_theta": 1000000.0,
+    "num_tasks": 16,
+    "mean_seq_len": 8192.0,
+    "o1_carrier_logit_regen_verification": {
+      "o1_regen_max_abs_err": 2.6702880859375e-05,
+      "o1_regen_latency_ms": 2.3550955000018803,
+      "seq_len": 8191
+    },
+    "sqnr_gain_3bit_db": 4.982963236707921,
+    "sqnr_gain_2bit_db": 4.929001676598826,
+    "arms": {
+      "bf16_lossless": {
+        "accuracy": 1.0,
+        "correct": 16,
+        "total": 16,
+        "mean_kl": 0.0,
+        "median_kl": 0.0,
+        "mean_k_sqnr_db": 120.0,
+        "mean_carrier_energy_frac": null
+      },
+      "fp8_e4m3fn": {
+        "accuracy": 1.0,
+        "correct": 16,
+        "total": 16,
+        "mean_kl": 0.00011123800032919462,
+        "median_kl": 6.055764424672816e-05,
+        "mean_k_sqnr_db": 33.855329342300955,
+        "mean_carrier_energy_frac": null
+      },
+      "naive_hadamard_3bit": {
+        "accuracy": 0.75,
+        "correct": 12,
+        "total": 16,
+        "mean_kl": 0.01648821397975553,
+        "median_kl": 0.0055834087543189526,
+        "mean_k_sqnr_db": 14.957412858599387,
+        "mean_carrier_energy_frac": null
+      },
+      "carrier_kv_3bit": {
+        "accuracy": 1.0,
+        "correct": 16,
+        "total": 16,
+        "mean_kl": 0.004826293767109746,
+        "median_kl": 0.0018706454429775476,
+        "mean_k_sqnr_db": 19.940376095307307,
+        "mean_carrier_energy_frac": 0.6399670142515366
+      },
+      "naive_hadamard_2bit": {
+        "accuracy": 0.0,
+        "correct": 0,
+        "total": 16,
+        "mean_kl": 6.601394131779671,
+        "median_kl": 7.016581773757935,
+        "mean_k_sqnr_db": 9.633999053178437,
+        "mean_carrier_energy_frac": null
+      },
+      "carrier_kv_2bit": {
+        "accuracy": 0.875,
+        "correct": 14,
+        "total": 16,
+        "mean_kl": 0.011121276605990715,
+        "median_kl": 0.007773068966343999,
+        "mean_k_sqnr_db": 14.563000729777263,
+        "mean_carrier_energy_frac": 0.6399670142515366
+      }
+    },
+    "per_task_details": {
+      "bf16_lossless": [
+        {
+          "task_id": "task_00_ruler_needle",
+          "expected": "241648",
+          "pred": "241648\n===\n\nThe exact",
+          "ok": true
+        },
+        {
+          "task_id": "task_01_coding_qa",
+          "expected": "1832",
+          "pred": "1832\n===\n\n1832",
+          "ok": true
+        },
+        {
+          "task_id": "task_02_ruler_needle",
+          "expected": "293353",
+          "pred": "293353\n\nThe log contains a",
+          "ok": true
+        },
+        {
+          "task_id": "task_03_coding_qa",
+          "expected": "6183",
+          "pred": "6183\n===\n\n6183",
+          "ok": true
+        },
+        {
+          "task_id": "task_04_ruler_needle",
+          "expected": "394197",
+          "pred": "394197\nThe provided text includes",
+          "ok": true
+        },
+        {
+          "task_id": "task_05_coding_qa",
+          "expected": "6168",
+          "pred": "6168\n===\n\n6168",
+          "ok": true
+        },
+        {
+          "task_id": "task_06_ruler_needle",
+          "expected": "199748",
+          "pred": "199748\n\nThe access code for",
+          "ok": true
+        },
+        {
+          "task_id": "task_07_coding_qa",
+          "expected": "7058",
+          "pred": "7058\n===\n\n7058",
+          "ok": true
+        },
+        {
+          "task_id": "task_08_ruler_needle",
+          "expected": "247029",
+          "pred": "247029\nThe log contains a",
+          "ok": true
+        },
+        {
+          "task_id": "task_09_coding_qa",
+          "expected": "2631",
+          "pred": "2631\nThe code provided defines a functio",
+          "ok": true
+        },
+        {
+          "task_id": "task_10_ruler_needle",
+          "expected": "774219",
+          "pred": "774219\n===\n\nAnswer:",
+          "ok": true
+        },
+        {
+          "task_id": "task_11_coding_qa",
+          "expected": "9887",
+          "pred": "9887\n```\n\n\nAnswer: 9",
+          "ok": true
+        },
+        {
+          "task_id": "task_12_ruler_needle",
+          "expected": "556015",
+          "pred": "556015\n===\n\n=== ARCH",
+          "ok": true
+        },
+        {
+          "task_id": "task_13_coding_qa",
+          "expected": "8326",
+          "pred": "8326\n```python\ndef verify_sh",
+          "ok": true
+        },
+        {
+          "task_id": "task_14_ruler_needle",
+          "expected": "833480",
+          "pred": "833480\n===\n\nThe exact",
+          "ok": true
+        },
+        {
+          "task_id": "task_15_coding_qa",
+          "expected": "3564",
+          "pred": "3564\n```python\ndef verify_sh",
+          "ok": true
+        }
+      ],
+      "fp8_e4m3fn": [
+        {
+          "task_id": "task_00_ruler_needle",
+          "expected": "241648",
+          "pred": "241648\n===\n\nThe exact",
+          "ok": true,
+          "kl": 0.000177,
+          "sqnr_db": 33.852
+        },
+        {
+          "task_id": "task_01_coding_qa",
+          "expected": "1832",
+          "pred": "1832\n===\n\n1832",
+          "ok": true,
+          "kl": 1.9e-05,
+          "sqnr_db": 33.849
+        },
+        {
+          "task_id": "task_02_ruler_needle",
+          "expected": "293353",
+          "pred": "293353\nThe log contains a",
+          "ok": true,
+          "kl": 5.5e-05,
+          "sqnr_db": 33.862
+        },
+        {
+          "task_id": "task_03_coding_qa",
+          "expected": "6183",
+          "pred": "6183\n===\n\n6183",
+          "ok": true,
+          "kl": 5e-06,
+          "sqnr_db": 33.852
+        },
+        {
+          "task_id": "task_04_ruler_needle",
+          "expected": "394197",
+          "pred": "394197\nThe provided text includes",
+          "ok": true,
+          "kl": 6.3e-05,
+          "sqnr_db": 33.86
+        },
+        {
+          "task_id": "task_05_coding_qa",
+          "expected": "6168",
+          "pred": "6168\n===\n\n6168",
+          "ok": true,
+          "kl": 1.1e-05,
+          "sqnr_db": 33.85
+        },
+        {
+          "task_id": "task_06_ruler_needle",
+          "expected": "199748",
+          "pred": "199748\n\nThe access code for",
+          "ok": true,
+          "kl": 0.000161,
+          "sqnr_db": 33.863
+        },
+        {
+          "task_id": "task_07_coding_qa",
+          "expected": "7058",
+          "pred": "7058\n===\n\n7058",
+          "ok": true,
+          "kl": 8.2e-05,
+          "sqnr_db": 33.853
+        },
+        {
+          "task_id": "task_08_ruler_needle",
+          "expected": "247029",
+          "pred": "247029\nThe log contains a",
+          "ok": true,
+          "kl": 5.9e-05,
+          "sqnr_db": 33.859
+        },
+        {
+          "task_id": "task_09_coding_qa",
+          "expected": "2631",
+          "pred": "2631\nThe code provided defines a functio",
+          "ok": true,
+          "kl": 7.6e-05,
+          "sqnr_db": 33.862
+        },
+        {
+          "task_id": "task_10_ruler_needle",
+          "expected": "774219",
+          "pred": "774219\n===\n\nThe exact",
+          "ok": true,
+          "kl": 0.000248,
+          "sqnr_db": 33.847
+        },
+        {
+          "task_id": "task_11_coding_qa",
+          "expected": "9887",
+          "pred": "9887\n```\n\n\nAnswer: 9",
+          "ok": true,
+          "kl": 5.6e-05,
+          "sqnr_db": 33.856
+        },
+        {
+          "task_id": "task_12_ruler_needle",
+          "expected": "556015",
+          "pred": "556015\n===\n\n===",
+          "ok": true,
+          "kl": 0.000534,
+          "sqnr_db": 33.851
+        },
+        {
+          "task_id": "task_13_coding_qa",
+          "expected": "8326",
+          "pred": "8326\n```python\ndef verify_sh",
+          "ok": true,
+          "kl": 0.000148,
+          "sqnr_db": 33.862
+        },
+        {
+          "task_id": "task_14_ruler_needle",
+          "expected": "833480",
+          "pred": "833480\n===\n\nThe exact",
+          "ok": true,
+          "kl": 5.6e-05,
+          "sqnr_db": 33.85
+        },
+        {
+          "task_id": "task_15_coding_qa",
+          "expected": "3564",
+          "pred": "3564\nThe function `verify_shard",
+          "ok": true,
+          "kl": 3.2e-05,
+          "sqnr_db": 33.856
+        }
+      ],
+      "naive_hadamard_3bit": [
+        {
+          "task_id": "task_00_ruler_needle",
+          "expected": "241648",
+          "pred": "241648\nWait.00",
+          "ok": true,
+          "kl": 0.023208,
+          "sqnr_db": 14.956
+        },
+        {
+          "task_id": "task_01_coding_qa",
+          "expected": "1832",
+          "pred": "1832\n\nWait,1100",
+          "ok": true,
+          "kl": 0.003459,
+          "sqnr_db": 14.958
+        },
+        {
+          "task_id": "task_02_ruler_needle",
+          "expected": "293353",
+          "pred": "293353\nAnswer: 2",
+          "ok": true,
+          "kl": 0.008693,
+          "sqnr_db": 14.96
+        },
+        {
+          "task_id": "task_03_coding_qa",
+          "expected": "6183",
+          "pred": "61883\nWait\n\nThe code",
+          "ok": false,
+          "kl": 0.002972,
+          "sqnr_db": 14.956
+        },
+        {
+          "task_id": "task_04_ruler_needle",
+          "expected": "394197",
+          "pred": "330000\n0000",
+          "ok": false,
+          "kl": 0.011815,
+          "sqnr_db": 14.958
+        },
+        {
+          "task_id": "task_05_coding_qa",
+          "expected": "6168",
+          "pred": "6168\nWait,6800",
+          "ok": true,
+          "kl": 0.00304,
+          "sqnr_db": 14.958
+        },
+        {
+          "task_id": "task_06_ruler_needle",
+          "expected": "199748",
+          "pred": "199748\n\nWait16_",
+          "ok": true,
+          "kl": 0.012844,
+          "sqnr_db": 14.959
+        },
+        {
+          "task_id": "task_07_coding_qa",
+          "expected": "7058",
+          "pred": "7058\nWait\nAnswer5\n7",
+          "ok": true,
+          "kl": 0.004896,
+          "sqnr_db": 14.956
+        },
+        {
+          "task_id": "task_08_ruler_needle",
+          "expected": "247029",
+          "pred": "247029\n2400",
+          "ok": true,
+          "kl": 0.006271,
+          "sqnr_db": 14.957
+        },
+        {
+          "task_id": "task_09_coding_qa",
+          "expected": "2631",
+          "pred": "2631\n```\nAnswer\n``",
+          "ok": true,
+          "kl": 0.003035,
+          "sqnr_db": 14.958
+        },
+        {
+          "task_id": "task_10_ruler_needle",
+          "expected": "774219",
+          "pred": "779999\nWait.0",
+          "ok": false,
+          "kl": 0.119879,
+          "sqnr_db": 14.957
+        },
+        {
+          "task_id": "task_11_coding_qa",
+          "expected": "9887",
+          "pred": "9887\n\nWait the the code,",
+          "ok": true,
+          "kl": 0.001565,
+          "sqnr_db": 14.957
+        },
+        {
+          "task_id": "task_12_ruler_needle",
+          "expected": "556015",
+          "pred": "5560155\nWait\n\nWait",
+          "ok": true,
+          "kl": 0.027185,
+          "sqnr_db": 14.957
+        },
+        {
+          "task_id": "task_13_coding_qa",
+          "expected": "8326",
+          "pred": "8\nWait\n\nThe function `verify_shard_check",
+          "ok": false,
+          "kl": 0.003069,
+          "sqnr_db": 14.958
+        },
+        {
+          "task_id": "task_14_ruler_needle",
+          "expected": "833480",
+          "pred": "833480\nWait333",
+          "ok": true,
+          "kl": 0.029037,
+          "sqnr_db": 14.957
+        },
+        {
+          "task_id": "task_15_coding_qa",
+          "expected": "3564",
+          "pred": "3564\nAnswer: 3\nWait",
+          "ok": true,
+          "kl": 0.002843,
+          "sqnr_db": 14.956
+        }
+      ],
+      "carrier_kv_3bit": [
+        {
+          "task_id": "task_00_ruler_needle",
+          "expected": "241648",
+          "pred": "241648\n===\n\nThe exact",
+          "ok": true,
+          "kl": 0.003984,
+          "sqnr_db": 19.887
+        },
+        {
+          "task_id": "task_01_coding_qa",
+          "expected": "1832",
+          "pred": "1832\n\nThe function `verify_shard",
+          "ok": true,
+          "kl": 0.00091,
+          "sqnr_db": 19.916
+        },
+        {
+          "task_id": "task_02_ruler_needle",
+          "expected": "293353",
+          "pred": "293353\nThe answer is",
+          "ok": true,
+          "kl": 0.006419,
+          "sqnr_db": 19.999
+        },
+        {
+          "task_id": "task_03_coding_qa",
+          "expected": "6183",
+          "pred": "6183\nThe function `verify_shard",
+          "ok": true,
+          "kl": 0.000844,
+          "sqnr_db": 19.91
+        },
+        {
+          "task_id": "task_04_ruler_needle",
+          "expected": "394197",
+          "pred": "394197\nThe answer is",
+          "ok": true,
+          "kl": 0.002273,
+          "sqnr_db": 19.969
+        },
+        {
+          "task_id": "task_05_coding_qa",
+          "expected": "6168",
+          "pred": "6168\nThe function `verify_shard",
+          "ok": true,
+          "kl": 0.001107,
+          "sqnr_db": 19.908
+        },
+        {
+          "task_id": "task_06_ruler_needle",
+          "expected": "199748",
+          "pred": "199748\n\nThe answer is the",
+          "ok": true,
+          "kl": 0.005461,
+          "sqnr_db": 20.004
+        },
+        {
+          "task_id": "task_07_coding_qa",
+          "expected": "7058",
+          "pred": "7058\nThe function `verify_shard",
+          "ok": true,
+          "kl": 0.001468,
+          "sqnr_db": 19.915
+        },
+        {
+          "task_id": "task_08_ruler_needle",
+          "expected": "247029",
+          "pred": "247029\nThe answer is",
+          "ok": true,
+          "kl": 0.003797,
+          "sqnr_db": 19.961
+        },
+        {
+          "task_id": "task_09_coding_qa",
+          "expected": "2631",
+          "pred": "2631\nThe code provided defines a functio",
+          "ok": true,
+          "kl": 0.0005,
+          "sqnr_db": 19.986
+        },
+        {
+          "task_id": "task_10_ruler_needle",
+          "expected": "774219",
+          "pred": "774219\n===\n\nThe exact",
+          "ok": true,
+          "kl": 0.016391,
+          "sqnr_db": 19.897
+        },
+        {
+          "task_id": "task_11_coding_qa",
+          "expected": "9887",
+          "pred": "9887\n```python\ndef verify_sh",
+          "ok": true,
+          "kl": 0.000698,
+          "sqnr_db": 19.957
+        },
+        {
+          "task_id": "task_12_ruler_needle",
+          "expected": "556015",
+          "pred": "556015\n===\n\nThe exact",
+          "ok": true,
+          "kl": 0.02386,
+          "sqnr_db": 19.89
+        },
+        {
+          "task_id": "task_13_coding_qa",
+          "expected": "8326",
+          "pred": "8326\n```python\ndef verify_sh",
+          "ok": true,
+          "kl": 0.001251,
+          "sqnr_db": 19.991
+        },
+        {
+          "task_id": "task_14_ruler_needle",
+          "expected": "833480",
+          "pred": "833480\n===\n\nThe exact",
+          "ok": true,
+          "kl": 0.007096,
+          "sqnr_db": 19.896
+        },
+        {
+          "task_id": "task_15_coding_qa",
+          "expected": "3564",
+          "pred": "3564\n```python\ndef verify_sh",
+          "ok": true,
+          "kl": 0.001163,
+          "sqnr_db": 19.958
+        }
+      ],
+      "naive_hadamard_2bit": [
+        {
+          "task_id": "task_00_ruler_needle",
+          "expected": "241648",
+          "pred": "241\n\n\n000000",
+          "ok": false,
+          "kl": 6.677309,
+          "sqnr_db": 9.632
+        },
+        {
+          "task_id": "task_01_coding_qa",
+          "expected": "1832",
+          "pred": "188\n\n0\n0000",
+          "ok": false,
+          "kl": 5.098525,
+          "sqnr_db": 9.635
+        },
+        {
+          "task_id": "task_02_ruler_needle",
+          "expected": "293353",
+          "pred": "2933\n\n\n\n\n\n000",
+          "ok": false,
+          "kl": 7.00026,
+          "sqnr_db": 9.636
+        },
+        {
+          "task_id": "task_03_coding_qa",
+          "expected": "6183",
+          "pred": ":\n6186\n\n00\n60",
+          "ok": false,
+          "kl": 8.622466,
+          "sqnr_db": 9.633
+        },
+        {
+          "task_id": "task_04_ruler_needle",
+          "expected": "394197",
+          "pred": "7\n\n\n\n3",
+          "ok": false,
+          "kl": 8.414688,
+          "sqnr_db": 9.635
+        },
+        {
+          "task_id": "task_05_coding_qa",
+          "expected": "6168",
+          "pred": "6161\n\n00000",
+          "ok": false,
+          "kl": 9.772184,
+          "sqnr_db": 9.634
+        },
+        {
+          "task_id": "task_06_ruler_needle",
+          "expected": "199748",
+          "pred": "1\n\n\n\n\n0000",
+          "ok": false,
+          "kl": 6.674038,
+          "sqnr_db": 9.636
+        },
+        {
+          "task_id": "task_07_coding_qa",
+          "expected": "7058",
+          "pred": "70500000000",
+          "ok": false,
+          "kl": 7.174554,
+          "sqnr_db": 9.633
+        },
+        {
+          "task_id": "task_08_ruler_needle",
+          "expected": "247029",
+          "pred": "The\n\n\n\n\n\n\n\n\n\n2\n\n000",
+          "ok": false,
+          "kl": 7.628053,
+          "sqnr_db": 9.633
+        },
+        {
+          "task_id": "task_09_coding_qa",
+          "expected": "2631",
+          "pred": "1\n\nAnswer\n0000000",
+          "ok": false,
+          "kl": 2.946167,
+          "sqnr_db": 9.635
+        },
+        {
+          "task_id": "task_10_ruler_needle",
+          "expected": "774219",
+          "pred": "770000000000",
+          "ok": false,
+          "kl": 7.767404,
+          "sqnr_db": 9.634
+        },
+        {
+          "task_id": "task_11_coding_qa",
+          "expected": "9887",
+          "pred": "9\nAnswer\n\nThe\n\n\n\n\n\n\n\n11",
+          "ok": false,
+          "kl": 1.006763,
+          "sqnr_db": 9.634
+        },
+        {
+          "task_id": "task_12_ruler_needle",
+          "expected": "556015",
+          "pred": "150000000000",
+          "ok": false,
+          "kl": 5.361998,
+          "sqnr_db": 9.633
+        },
+        {
+          "task_id": "task_13_coding_qa",
+          "expected": "8326",
+          "pred": "0\nAnswer\n0\n0 0 0",
+          "ok": false,
+          "kl": 7.032904,
+          "sqnr_db": 9.635
+        },
+        {
+          "task_id": "task_14_ruler_needle",
+          "expected": "833480",
+          "pred": "83\n20\n\n\n\n\n00",
+          "ok": false,
+          "kl": 6.750308,
+          "sqnr_db": 9.633
+        },
+        {
+          "task_id": "task_15_coding_qa",
+          "expected": "3564",
+          "pred": ":\n9338\n\n65 66",
+          "ok": false,
+          "kl": 7.694687,
+          "sqnr_db": 9.634
+        }
+      ],
+      "carrier_kv_2bit": [
+        {
+          "task_id": "task_00_ruler_needle",
+          "expected": "241648",
+          "pred": "244647\n\nWait, but the",
+          "ok": false,
+          "kl": 0.008707,
+          "sqnr_db": 14.51
+        },
+        {
+          "task_id": "task_01_coding_qa",
+          "expected": "1832",
+          "pred": "1832\n\nWait, no. The code",
+          "ok": true,
+          "kl": 0.001792,
+          "sqnr_db": 14.538
+        },
+        {
+          "task_id": "task_02_ruler_needle",
+          "expected": "293353",
+          "pred": "293353\n\nWait, the access",
+          "ok": true,
+          "kl": 0.010048,
+          "sqnr_db": 14.623
+        },
+        {
+          "task_id": "task_03_coding_qa",
+          "expected": "6183",
+          "pred": "6183\nThe code defines a function called",
+          "ok": true,
+          "kl": 0.016886,
+          "sqnr_db": 14.533
+        },
+        {
+          "task_id": "task_04_ruler_needle",
+          "expected": "394197",
+          "pred": "394197\n\nWait, the user",
+          "ok": true,
+          "kl": 0.008366,
+          "sqnr_db": 14.592
+        },
+        {
+          "task_id": "task_05_coding_qa",
+          "expected": "6168",
+          "pred": "6168\n\nThe code defines a function called",
+          "ok": true,
+          "kl": 0.003747,
+          "sqnr_db": 14.53
+        },
+        {
+          "task_id": "task_06_ruler_needle",
+          "expected": "199748",
+          "pred": "199748\n\nWait, the correct",
+          "ok": true,
+          "kl": 0.059716,
+          "sqnr_db": 14.627
+        },
+        {
+          "task_id": "task_07_coding_qa",
+          "expected": "7058",
+          "pred": "7058\n\nThe function `verify_shard",
+          "ok": true,
+          "kl": 0.006104,
+          "sqnr_db": 14.539
+        },
+        {
+          "task_id": "task_08_ruler_needle",
+          "expected": "247029",
+          "pred": "247029\n\nWait, the correct",
+          "ok": true,
+          "kl": 0.005545,
+          "sqnr_db": 14.583
+        },
+        {
+          "task_id": "task_09_coding_qa",
+          "expected": "2631",
+          "pred": "2631\nThe code defines a function called",
+          "ok": true,
+          "kl": 0.001354,
+          "sqnr_db": 14.609
+        },
+        {
+          "task_id": "task_10_ruler_needle",
+          "expected": "774219",
+          "pred": "774219\n\nWait, no.",
+          "ok": true,
+          "kl": 0.017892,
+          "sqnr_db": 14.519
+        },
+        {
+          "task_id": "task_11_coding_qa",
+          "expected": "9887",
+          "pred": "9887\nThe answer is 96",
+          "ok": true,
+          "kl": 0.00528,
+          "sqnr_db": 14.58
+        },
+        {
+          "task_id": "task_12_ruler_needle",
+          "expected": "556015",
+          "pred": "556015\n\nWait, but the",
+          "ok": true,
+          "kl": 0.010885,
+          "sqnr_db": 14.513
+        },
+        {
+          "task_id": "task_13_coding_qa",
+          "expected": "8326",
+          "pred": "8326\nThe code defines a function called",
+          "ok": true,
+          "kl": 0.003014,
+          "sqnr_db": 14.613
+        },
+        {
+          "task_id": "task_14_ruler_needle",
+          "expected": "833480",
+          "pred": "834872\n\nWait, no.",
+          "ok": false,
+          "kl": 0.011426,
+          "sqnr_db": 14.519
+        },
+        {
+          "task_id": "task_15_coding_qa",
+          "expected": "3564",
+          "pred": "3564\nAnswer: 356",
+          "ok": true,
+          "kl": 0.00718,
+          "sqnr_db": 14.581
+        }
+      ]
+    }
+  },
+  "proof_b_blackwell_det": {
+    "num_prompts": 32,
+    "batch_sizes": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "num_orders": 3,
+    "max_new_tokens": 16,
+    "det_env_applied": {
+      "cublas_workspace_config": ":4096:8",
+      "use_deterministic_algorithms": true,
+      "allow_tf32": false,
+      "fixed_batch_size": 1,
+      "seed": 42
+    },
+    "unprotected_dynamic": {
+      "schema": "kvhawk.blackwell_det_gate/v1",
+      "mode": "unprotected_dynamic",
+      "reference_run": "unprot_B1_O0",
+      "total_runs": 12,
+      "num_prompts": 32,
+      "overall_greedy_verdict_flip_rate": 0.017045454545454544,
+      "overall_byte_identical_logit_rate": 0.18181818181818182,
+      "worst_max_abs_logit_diff": 0.0390625,
+      "gate_passed": false,
+      "runs": [
+        {
+          "run_label": "unprot_B1_O1",
+          "batch_size": 1,
+          "order_id": 1,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "unprot_B1_O2",
+          "batch_size": 1,
+          "order_id": 2,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "unprot_B2_O0",
+          "batch_size": 2,
+          "order_id": 0,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 1,
+          "greedy_verdict_flip_rate": 0.03125,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.0046912462639738806
+        },
+        {
+          "run_label": "unprot_B2_O1",
+          "batch_size": 2,
+          "order_id": 1,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 1,
+          "greedy_verdict_flip_rate": 0.03125,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.004287828734959476
+        },
+        {
+          "run_label": "unprot_B2_O2",
+          "batch_size": 2,
+          "order_id": 2,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 1,
+          "greedy_verdict_flip_rate": 0.03125,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.004476547808735631
+        },
+        {
+          "run_label": "unprot_B4_O0",
+          "batch_size": 4,
+          "order_id": 0,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 1,
+          "greedy_verdict_flip_rate": 0.03125,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.004737529561680276
+        },
+        {
+          "run_label": "unprot_B4_O1",
+          "batch_size": 4,
+          "order_id": 1,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 1,
+          "greedy_verdict_flip_rate": 0.03125,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.004985095816664398
+        },
+        {
+          "run_label": "unprot_B4_O2",
+          "batch_size": 4,
+          "order_id": 2,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 1,
+          "greedy_verdict_flip_rate": 0.03125,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.004727607927634381
+        },
+        {
+          "run_label": "unprot_B8_O0",
+          "batch_size": 8,
+          "order_id": 0,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.00491815523855621
+        },
+        {
+          "run_label": "unprot_B8_O1",
+          "batch_size": 8,
+          "order_id": 1,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.004652332863770425
+        },
+        {
+          "run_label": "unprot_B8_O2",
+          "batch_size": 8,
+          "order_id": 2,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 0,
+          "byte_identical_logit_rate": 0.0,
+          "max_abs_logit_diff": 0.0390625,
+          "mean_abs_logit_diff": 0.004335724930569995
+        }
+      ]
+    },
+    "blackwell_det_gate": {
+      "schema": "kvhawk.blackwell_det_gate/v1",
+      "mode": "blackwell_det_gate",
+      "reference_run": "detgate_B1_O0",
+      "total_runs": 12,
+      "num_prompts": 32,
+      "overall_greedy_verdict_flip_rate": 0.0,
+      "overall_byte_identical_logit_rate": 1.0,
+      "worst_max_abs_logit_diff": 0.0,
+      "gate_passed": true,
+      "runs": [
+        {
+          "run_label": "detgate_B1_O1",
+          "batch_size": 1,
+          "order_id": 1,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B1_O2",
+          "batch_size": 1,
+          "order_id": 2,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B2_O0",
+          "batch_size": 2,
+          "order_id": 0,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B2_O1",
+          "batch_size": 2,
+          "order_id": 1,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B2_O2",
+          "batch_size": 2,
+          "order_id": 2,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B4_O0",
+          "batch_size": 4,
+          "order_id": 0,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B4_O1",
+          "batch_size": 4,
+          "order_id": 1,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B4_O2",
+          "batch_size": 4,
+          "order_id": 2,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B8_O0",
+          "batch_size": 8,
+          "order_id": 0,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B8_O1",
+          "batch_size": 8,
+          "order_id": 1,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        },
+        {
+          "run_label": "detgate_B8_O2",
+          "batch_size": 8,
+          "order_id": 2,
+          "num_prompts": 32,
+          "greedy_verdict_flips": 0,
+          "greedy_verdict_flip_rate": 0.0,
+          "byte_identical_logits": 32,
+          "byte_identical_logit_rate": 1.0,
+          "max_abs_logit_diff": 0.0,
+          "mean_abs_logit_diff": 0.0
+        }
+      ]
+    }
+  }
+}

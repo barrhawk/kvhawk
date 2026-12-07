@@ -29,6 +29,7 @@ DEFAULT_MAX_CONCURRENT_REQUESTS = 8
 
 READ_ROUTES: frozenset[str] = frozenset({
     "/health",
+    "/healthz",
     "/v1/health",
     "/metrics",
     "/v1/models",
@@ -715,7 +716,7 @@ def _build_handler_class(
                 self._send_json(401, {"error": "Unauthorized"})
                 return
             acquired_slot = False
-            if concurrency_sem is not None and path not in ("/health", "/v1/health"):
+            if concurrency_sem is not None and path not in ("/health", "/healthz", "/v1/health"):
                 acquired_slot = concurrency_sem.acquire(blocking=False)
                 if not acquired_slot:
                     self._send_json(
@@ -731,7 +732,7 @@ def _build_handler_class(
                     concurrency_sem.release()
 
         def _handle_get_inner(self, path: str, query_str: str) -> None:
-            if path in ("/health", "/v1/health"):
+            if path in ("/health", "/healthz", "/v1/health"):
                 with self._borrow_workspace() as ws_cur:
                     st = ws_cur.stats()
                 if multiplexer is not None:

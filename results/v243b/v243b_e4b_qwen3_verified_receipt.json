@@ -1,0 +1,643 @@
+{
+  "schema": "kvhawk.v243b_pls_e4b_qwen3_receipt/v1",
+  "evaluator_ref": "v2.2.8-eval-rev5",
+  "donor_model": "google/gemma-4-E4B-it",
+  "receiver_model": "Qwen/Qwen3-8B",
+  "gpu_name": "NVIDIA A100-SXM4-40GB",
+  "hub_dim": 3072,
+  "num_bands": 6,
+  "phase0_e2q": {
+    "angle_deg": 24.26,
+    "theta_eff_deg": 24.26,
+    "sigma_active_cross": 0.4229
+  },
+  "phase0_q2e": {
+    "angle_deg": 35.91,
+    "theta_eff_deg": 35.91,
+    "sigma_active_cross": 0.415
+  },
+  "train_elapsed_s": 1223.9,
+  "directions": {
+    "E4B->Qwen3-8B:bf16": {
+      "arms": {
+        "native_oracle": {
+          "semantic_cf": {
+            "hits": 25,
+            "n": 25,
+            "rate": 1.0
+          },
+          "code_qa": {
+            "hits": 18,
+            "n": 20,
+            "rate": 0.9
+          },
+          "multiturn": {
+            "hits": 1,
+            "n": 20,
+            "rate": 0.05
+          },
+          "mean_oracle_cont_kl": 0.0,
+          "mean_attn_out_cos": 1.0
+        },
+        "mounted": {
+          "semantic_cf": {
+            "hits": 16,
+            "n": 25,
+            "rate": 0.64
+          },
+          "code_qa": {
+            "hits": 1,
+            "n": 20,
+            "rate": 0.05
+          },
+          "multiturn": {
+            "hits": 1,
+            "n": 20,
+            "rate": 0.05
+          },
+          "mean_oracle_cont_kl": 2.2656,
+          "mean_attn_out_cos": 0.7466
+        },
+        "counterfactual_nonce_swap": {
+          "semantic_cf": {
+            "hits": 10,
+            "n": 25,
+            "rate": 0.4
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 2.4238,
+          "mean_attn_out_cos": 0.718
+        },
+        "wrong_cartridge": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 1,
+            "n": 20,
+            "rate": 0.05
+          },
+          "mean_oracle_cont_kl": 5.0469,
+          "mean_attn_out_cos": 0.6902
+        },
+        "seam_only": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 1,
+            "n": 20,
+            "rate": 0.05
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 5.1919,
+          "mean_attn_out_cos": 0.6842
+        },
+        "random_or_shuffled_spoke": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 5.2604,
+          "mean_attn_out_cos": 0.5568
+        },
+        "no_context": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 5.9115,
+          "mean_attn_out_cos": 0.6289
+        }
+      },
+      "paired_semcf_double_flips": [
+        {
+          "example_id": "semantic_cf:semcf_02_oncall_commander",
+          "ctx_len": 1779,
+          "base_expected": "Vega",
+          "base_pred": "Answer: Vega",
+          "cf_expected": "Orion",
+          "cf_pred": "Answer: Orion",
+          "wrong_cartridge_pred": "Answer: incident_commander",
+          "seam_only_pred": "Answer: incident_commander"
+        },
+        {
+          "example_id": "semantic_cf:semcf_05_auth_fallback_policy",
+          "ctx_len": 1781,
+          "base_expected": "FAIL_CLOSED",
+          "base_pred": "Answer: FAIL_CLOSED",
+          "cf_expected": "FAIL_OPEN",
+          "cf_pred": "Answer: FAIL_OPEN",
+          "wrong_cartridge_pred": "Answer: jwks_outage_policy=fall_back_to_cached_keys",
+          "seam_only_pred": "Answer: jwks_outage_policy=allow_with_local_cache"
+        },
+        {
+          "example_id": "semantic_cf:semcf_07_pool_eviction_verb",
+          "ctx_len": 1788,
+          "base_expected": "DRAIN",
+          "base_pred": "Answer: DRAIN",
+          "cf_expected": "ISOLATE",
+          "cf_pred": "Answer: ISOLATE",
+          "wrong_cartridge_pred": "Answer: preemption_action=evict_and_reschedule",
+          "seam_only_pred": "Answer: no_action"
+        },
+        {
+          "example_id": "semantic_cf:semcf_14_deploy_gate_env",
+          "ctx_len": 1770,
+          "base_expected": "STAGING",
+          "base_pred": "Answer: STAGING",
+          "cf_expected": "PRODUCTION",
+          "cf_pred": "Answer: PRODUCTION",
+          "wrong_cartridge_pred": "Answer: target_gate_environment",
+          "seam_only_pred": "Answer: target_gate_environment"
+        },
+        {
+          "example_id": "semantic_cf:semcf_15_flag_rollout_state",
+          "ctx_len": 1763,
+          "base_expected": "SUSPENDED",
+          "base_pred": "Answer: SUSPENDED",
+          "cf_expected": "ENABLED",
+          "cf_pred": "Answer: ENABLED",
+          "wrong_cartridge_pred": "Answer: nominal",
+          "seam_only_pred": "Answer: nominal"
+        },
+        {
+          "example_id": "semantic_cf:semcf_18_egress_default_rule",
+          "ctx_len": 1792,
+          "base_expected": "DENY_ALL",
+          "base_pred": "Answer: DENY_ALL",
+          "cf_expected": "ALLOW_VERIFIED",
+          "cf_pred": "Answer: ALLOW_VERIFIED",
+          "wrong_cartridge_pred": "Answer: egress_default_allow",
+          "seam_only_pred": "Answer: allow-all"
+        },
+        {
+          "example_id": "semantic_cf:semcf_20_ratelimit_overflow",
+          "ctx_len": 1760,
+          "base_expected": "THROTTLE",
+          "base_pred": "Answer: THROTTLE",
+          "cf_expected": "REJECT",
+          "cf_pred": "Answer: REJECT",
+          "wrong_cartridge_pred": "Answer: overflow_response_action=drop_new_tokens",
+          "seam_only_pred": "Answer: drop"
+        }
+      ],
+      "code_qa_mounted_hits": [
+        {
+          "example_id": "code_qa:repo_sym_watcher",
+          "ctx_len": 1069,
+          "expected": "WorkspaceWatcher",
+          "pred": "Answer: WorkspaceWatcher"
+        }
+      ]
+    },
+    "E4B->Qwen3-8B:3bit": {
+      "arms": {
+        "native_oracle": {
+          "semantic_cf": {
+            "hits": 25,
+            "n": 25,
+            "rate": 1.0
+          },
+          "code_qa": {
+            "hits": 18,
+            "n": 20,
+            "rate": 0.9
+          },
+          "multiturn": {
+            "hits": 1,
+            "n": 20,
+            "rate": 0.05
+          },
+          "mean_oracle_cont_kl": 0.0,
+          "mean_attn_out_cos": 1.0
+        },
+        "mounted": {
+          "semantic_cf": {
+            "hits": 16,
+            "n": 25,
+            "rate": 0.64
+          },
+          "code_qa": {
+            "hits": 4,
+            "n": 20,
+            "rate": 0.2
+          },
+          "multiturn": {
+            "hits": 1,
+            "n": 20,
+            "rate": 0.05
+          },
+          "mean_oracle_cont_kl": 1.7781,
+          "mean_attn_out_cos": 0.7524
+        },
+        "counterfactual_nonce_swap": {
+          "semantic_cf": {
+            "hits": 14,
+            "n": 25,
+            "rate": 0.56
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 1.996,
+          "mean_attn_out_cos": 0.7244
+        },
+        "wrong_cartridge": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 4.8264,
+          "mean_attn_out_cos": 0.693
+        },
+        "seam_only": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 1,
+            "n": 20,
+            "rate": 0.05
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 5.1919,
+          "mean_attn_out_cos": 0.6842
+        },
+        "random_or_shuffled_spoke": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 5.2587,
+          "mean_attn_out_cos": 0.5551
+        },
+        "no_context": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 5.9115,
+          "mean_attn_out_cos": 0.6289
+        }
+      },
+      "paired_semcf_double_flips": [
+        {
+          "example_id": "semantic_cf:semcf_02_oncall_commander",
+          "ctx_len": 1779,
+          "base_expected": "Vega",
+          "base_pred": "Answer: Vega",
+          "cf_expected": "Orion",
+          "cf_pred": "Answer: Orion",
+          "wrong_cartridge_pred": "Answer: incident_commander",
+          "seam_only_pred": "Answer: incident_commander"
+        },
+        {
+          "example_id": "semantic_cf:semcf_05_auth_fallback_policy",
+          "ctx_len": 1781,
+          "base_expected": "FAIL_CLOSED",
+          "base_pred": "Answer: FAIL_CLOSED",
+          "cf_expected": "FAIL_OPEN",
+          "cf_pred": "Answer: FAIL_OPEN",
+          "wrong_cartridge_pred": "Answer: jwks_outage_policy=fall_back_to_cached_keys",
+          "seam_only_pred": "Answer: jwks_outage_policy=allow_with_local_cache"
+        },
+        {
+          "example_id": "semantic_cf:semcf_06_artifact_mirror_zone",
+          "ctx_len": 1775,
+          "base_expected": "us-west-2",
+          "base_pred": "Answer: us-west-2",
+          "cf_expected": "ap-northeast-1",
+          "cf_pred": "Answer: ap-northeast-1",
+          "wrong_cartridge_pred": "Answer: artifact_mirror_region",
+          "seam_only_pred": "Answer: artifact_mirror_region"
+        },
+        {
+          "example_id": "semantic_cf:semcf_07_pool_eviction_verb",
+          "ctx_len": 1788,
+          "base_expected": "DRAIN",
+          "base_pred": "Answer: DRAIN",
+          "cf_expected": "ISOLATE",
+          "cf_pred": "Answer: ISOLATE",
+          "wrong_cartridge_pred": "Answer: no_preemption",
+          "seam_only_pred": "Answer: no_action"
+        },
+        {
+          "example_id": "semantic_cf:semcf_14_deploy_gate_env",
+          "ctx_len": 1770,
+          "base_expected": "STAGING",
+          "base_pred": "Answer: STAGING",
+          "cf_expected": "PRODUCTION",
+          "cf_pred": "Answer: PRODUCTION",
+          "wrong_cartridge_pred": "Answer: argo-rollout-guard",
+          "seam_only_pred": "Answer: target_gate_environment"
+        },
+        {
+          "example_id": "semantic_cf:semcf_15_flag_rollout_state",
+          "ctx_len": 1763,
+          "base_expected": "SUSPENDED",
+          "base_pred": "Answer: SUSPENDED",
+          "cf_expected": "ENABLED",
+          "cf_pred": "Answer: ENABLED",
+          "wrong_cartridge_pred": "Answer: nominal",
+          "seam_only_pred": "Answer: nominal"
+        },
+        {
+          "example_id": "semantic_cf:semcf_16_envelope_cipher_suite",
+          "ctx_len": 1786,
+          "base_expected": "AES_256_GCM",
+          "base_pred": "Answer: AES_256_GCM",
+          "cf_expected": "CHACHA20_POLY1305",
+          "cf_pred": "Answer: CHACHA20_POLY1305",
+          "wrong_cartridge_pred": "Answer: AES-256-GCM-SHA384",
+          "seam_only_pred": "Answer: AES256-GCM-SIV"
+        },
+        {
+          "example_id": "semantic_cf:semcf_18_egress_default_rule",
+          "ctx_len": 1792,
+          "base_expected": "DENY_ALL",
+          "base_pred": "Answer: DENY_ALL",
+          "cf_expected": "ALLOW_VERIFIED",
+          "cf_pred": "Answer: ALLOW_VERIFIED",
+          "wrong_cartridge_pred": "Answer: egress_default_allow",
+          "seam_only_pred": "Answer: allow-all"
+        },
+        {
+          "example_id": "semantic_cf:semcf_20_ratelimit_overflow",
+          "ctx_len": 1760,
+          "base_expected": "THROTTLE",
+          "base_pred": "Answer: THROTTLE",
+          "cf_expected": "REJECT",
+          "cf_pred": "Answer: REJECT",
+          "wrong_cartridge_pred": "Answer: overflow_response_action=drop_new_tokens",
+          "seam_only_pred": "Answer: drop"
+        },
+        {
+          "example_id": "semantic_cf:semcf_21_billing_residency_zone",
+          "ctx_len": 1787,
+          "base_expected": "ca-central-1",
+          "base_pred": "Answer: ca-central-1",
+          "cf_expected": "eu-west-2",
+          "cf_pred": "Answer: eu-west-2",
+          "wrong_cartridge_pred": "Answer: billing_residency_zone=eu-west-1",
+          "seam_only_pred": "Answer: billing_residency_zone"
+        }
+      ],
+      "code_qa_mounted_hits": [
+        {
+          "example_id": "code_qa:repo_sym_cross_model_teleport",
+          "ctx_len": 1363,
+          "expected": "CrossModelTeleportSpec",
+          "pred": "Answer: CrossModelTeleportSpec"
+        },
+        {
+          "example_id": "code_qa:repo_cfg_json_grammar",
+          "ctx_len": 771,
+          "expected": "16",
+          "pred": "Answer: 16"
+        },
+        {
+          "example_id": "code_qa:repo_sym_pls_hub",
+          "ctx_len": 1343,
+          "expected": "PLSHubResult",
+          "pred": "Answer: PLSHubResult"
+        },
+        {
+          "example_id": "code_qa:repo_sym_watcher",
+          "ctx_len": 1069,
+          "expected": "WorkspaceWatcher",
+          "pred": "Answer: WorkspaceWatcher"
+        }
+      ]
+    },
+    "Qwen3-8B->E4B:bf16": {
+      "arms": {
+        "native_oracle": {
+          "semantic_cf": {
+            "hits": 25,
+            "n": 25,
+            "rate": 1.0
+          },
+          "code_qa": {
+            "hits": 18,
+            "n": 20,
+            "rate": 0.9
+          },
+          "multiturn": {
+            "hits": 19,
+            "n": 20,
+            "rate": 0.95
+          },
+          "mean_oracle_cont_kl": 0.0,
+          "mean_attn_out_cos": 1.0
+        },
+        "mounted": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 5.0772,
+          "mean_attn_out_cos": 0.4743
+        },
+        "counterfactual_nonce_swap": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 4.4355,
+          "mean_attn_out_cos": 0.4582
+        },
+        "wrong_cartridge": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 5.0963,
+          "mean_attn_out_cos": 0.4772
+        },
+        "seam_only": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 9.6524,
+          "mean_attn_out_cos": 0.5755
+        },
+        "random_or_shuffled_spoke": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 4.487,
+          "mean_attn_out_cos": 0.7455
+        },
+        "no_context": {
+          "semantic_cf": {
+            "hits": 0,
+            "n": 25,
+            "rate": 0.0
+          },
+          "code_qa": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "multiturn": {
+            "hits": 0,
+            "n": 20,
+            "rate": 0.0
+          },
+          "mean_oracle_cont_kl": 10.4566,
+          "mean_attn_out_cos": 0.5033
+        }
+      },
+      "paired_semcf_double_flips": [],
+      "code_qa_mounted_hits": []
+    }
+  }
+}

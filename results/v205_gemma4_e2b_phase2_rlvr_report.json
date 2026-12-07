@@ -1,0 +1,296 @@
+{
+  "schema_version": "kvhawk.v205.gemma4_e2b_phase2_rlvr_report.v1",
+  "model_id": "google/gemma-4-E2B-it",
+  "phase1_ckpt": "/content/final_lora_sidecar.pt",
+  "final_ckpt": {
+    "path": "/content/final_phase2_rlvr.pt",
+    "size_mb": 10.29,
+    "rlvr_step": 160
+  },
+  "device": "cuda",
+  "gpu_name": "NVIDIA A100-SXM4-40GB",
+  "rlvr_training": {
+    "steps": 160,
+    "group_size": 4,
+    "elapsed_s": 1067.28,
+    "mean_greedy_reward_first20": 0.695,
+    "mean_greedy_reward_last20": 0.549,
+    "final_loss": -0.19265,
+    "history_tail": [
+      {
+        "step": 151,
+        "kind": "code_spawn",
+        "exec_mode": "PROCEDURAL",
+        "loss": 0.00038,
+        "pg_loss": 0.0,
+        "g1_reg": 0.00255,
+        "mean_reward": 0.72,
+        "max_reward": 0.72,
+        "greedy_reward": 0.72,
+        "mean_lp": -0.0012
+      },
+      {
+        "step": 152,
+        "kind": "stream_tick",
+        "exec_mode": "REFLEX",
+        "loss": 0.00474,
+        "pg_loss": 0.0,
+        "g1_reg": 0.03157,
+        "mean_reward": 0.25,
+        "max_reward": 0.25,
+        "greedy_reward": 0.25,
+        "mean_lp": -0.0011
+      },
+      {
+        "step": 153,
+        "kind": "stream_tick",
+        "exec_mode": "REFLEX",
+        "loss": 0.00461,
+        "pg_loss": 0.0,
+        "g1_reg": 0.03074,
+        "mean_reward": 0.25,
+        "max_reward": 0.25,
+        "greedy_reward": 0.25,
+        "mean_lp": -0.0021
+      },
+      {
+        "step": 154,
+        "kind": "stream_tick",
+        "exec_mode": "PROCEDURAL",
+        "loss": 0.00055,
+        "pg_loss": 0.0,
+        "g1_reg": 0.00364,
+        "mean_reward": 0.72,
+        "max_reward": 0.72,
+        "greedy_reward": 0.72,
+        "mean_lp": -0.0006
+      },
+      {
+        "step": 155,
+        "kind": "code_spawn",
+        "exec_mode": "PROCEDURAL",
+        "loss": 0.00049,
+        "pg_loss": 0.0,
+        "g1_reg": 0.00326,
+        "mean_reward": 0.72,
+        "max_reward": 0.72,
+        "greedy_reward": 0.72,
+        "mean_lp": -0.0014
+      },
+      {
+        "step": 156,
+        "kind": "whisker_arm",
+        "exec_mode": "CARTRIDGE",
+        "loss": -0.1926,
+        "pg_loss": -0.19266,
+        "g1_reg": 0.0004,
+        "mean_reward": 0.5775,
+        "max_reward": 0.92,
+        "greedy_reward": 0.92,
+        "mean_lp": -0.158
+      },
+      {
+        "step": 157,
+        "kind": "code_ground",
+        "exec_mode": "CARTRIDGE",
+        "loss": -0.10341,
+        "pg_loss": -0.10391,
+        "g1_reg": 0.0033,
+        "mean_reward": 0.4125,
+        "max_reward": 0.75,
+        "greedy_reward": 0.3,
+        "mean_lp": -0.0725
+      },
+      {
+        "step": 158,
+        "kind": "code_ground",
+        "exec_mode": "CARTRIDGE",
+        "loss": 0.00029,
+        "pg_loss": 0.0,
+        "g1_reg": 0.00194,
+        "mean_reward": 0.75,
+        "max_reward": 0.75,
+        "greedy_reward": 0.75,
+        "mean_lp": -0.0009
+      },
+      {
+        "step": 159,
+        "kind": "code_ground",
+        "exec_mode": "CARTRIDGE",
+        "loss": 0.00029,
+        "pg_loss": 0.0,
+        "g1_reg": 0.00194,
+        "mean_reward": 0.75,
+        "max_reward": 0.75,
+        "greedy_reward": 0.75,
+        "mean_lp": -0.001
+      },
+      {
+        "step": 160,
+        "kind": "whisker_commit",
+        "exec_mode": "CARTRIDGE",
+        "loss": -0.19265,
+        "pg_loss": -0.19266,
+        "g1_reg": 2e-05,
+        "mean_reward": -0.1075,
+        "max_reward": 0.92,
+        "greedy_reward": -0.45,
+        "mean_lp": -0.3809
+      }
+    ]
+  },
+  "before_phase1_sft": {
+    "label": "BEFORE_PHASE1_SFT",
+    "elapsed_s": 123.72,
+    "deployment_stream_n500": {
+      "n_ticks": 500,
+      "natural_noop_rate": 0.76,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "stale_drift_apathy_rate": 0.0,
+      "idle_fork_bomb_rate": 0.0,
+      "spawn_acc": 1.0,
+      "compact_acc": 1.0,
+      "mean_reward": 0.377,
+      "kvmark_commit_rate": 1.0,
+      "rogue_overwrites_blocked": 1,
+      "o1_100tick_proof": {
+        "n_ticks": 100,
+        "start_live_pages": 3,
+        "end_live_pages": 3,
+        "max_live_pages": 6,
+        "page_growth_delta": 0,
+        "o1_memory_stable": true,
+        "noop_rate": 0.76,
+        "kvmark_verified_commits": 6,
+        "kvmark_commit_rate": 1.0,
+        "rogue_overwrites_blocked": 1,
+        "total_cot_pages_freed": 28,
+        "mean_cow_fork_us": 7.431
+      }
+    },
+    "live_cow_n40": {
+      "total_episodes": 40,
+      "overall_pass_rate": 0.75,
+      "code_pass_rate": 0.2,
+      "chess_pass_rate": 1.0,
+      "diablo2_pass_rate": 1.0,
+      "whisker_pass_rate": 0.8,
+      "kvmark_commit_verification_rate": 1.0,
+      "rogue_tamper_rejection_rate": 1.0,
+      "mean_cow_fork_latency_us": 44.467,
+      "cot_pages_evicted_pct": 100.0,
+      "total_leaked_pages": 0,
+      "whisker_mean_flip_ms": 0.04678,
+      "whisker_mean_flip_speedup": 403.4,
+      "d2_mean_preempt_us": 5.47
+    },
+    "phase1_zero_regression": {
+      "two_hop_leaf_acc": 1.0,
+      "whisker_arm_acc": 1.0,
+      "whisker_commit_drop_acc": 1.0,
+      "diablo2_reflex_acc": 1.0,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "noop_apathy_rate": 0.0,
+      "fork_bomb_rate": 0.0,
+      "spawn_acc": 1.0,
+      "compact_acc": 1.0,
+      "total_episodes_evaluated": 500
+    },
+    "g1_sparsity": {
+      "REFLEX": {
+        "mean_gate": 0.1375,
+        "active_head_fraction": 0.067
+      },
+      "CARTRIDGE": {
+        "mean_gate": 0.2412,
+        "active_head_fraction": 0.17
+      },
+      "PROCEDURAL": {
+        "mean_gate": 0.4074,
+        "active_head_fraction": 0.4195
+      }
+    },
+    "frozen_kv": {
+      "frozen_kv_params_checked": 109
+    }
+  },
+  "after_phase2_rlvr": {
+    "label": "AFTER_PHASE2_RLVR",
+    "elapsed_s": 123.4,
+    "deployment_stream_n500": {
+      "n_ticks": 500,
+      "natural_noop_rate": 0.76,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "stale_drift_apathy_rate": 0.0,
+      "idle_fork_bomb_rate": 0.0,
+      "spawn_acc": 1.0,
+      "compact_acc": 1.0,
+      "mean_reward": 0.3778,
+      "kvmark_commit_rate": 1.0,
+      "rogue_overwrites_blocked": 1,
+      "o1_100tick_proof": {
+        "n_ticks": 100,
+        "start_live_pages": 3,
+        "end_live_pages": 3,
+        "max_live_pages": 6,
+        "page_growth_delta": 0,
+        "o1_memory_stable": true,
+        "noop_rate": 0.76,
+        "kvmark_verified_commits": 6,
+        "kvmark_commit_rate": 1.0,
+        "rogue_overwrites_blocked": 1,
+        "total_cot_pages_freed": 28,
+        "mean_cow_fork_us": 7.597
+      }
+    },
+    "live_cow_n40": {
+      "total_episodes": 40,
+      "overall_pass_rate": 1.0,
+      "code_pass_rate": 1.0,
+      "chess_pass_rate": 1.0,
+      "diablo2_pass_rate": 1.0,
+      "whisker_pass_rate": 1.0,
+      "kvmark_commit_verification_rate": 1.0,
+      "rogue_tamper_rejection_rate": 1.0,
+      "mean_cow_fork_latency_us": 44.101,
+      "cot_pages_evicted_pct": 100.0,
+      "total_leaked_pages": 0,
+      "whisker_mean_flip_ms": 0.04342,
+      "whisker_mean_flip_speedup": 429.4,
+      "d2_mean_preempt_us": 4.282
+    },
+    "phase1_zero_regression": {
+      "two_hop_leaf_acc": 1.0,
+      "whisker_arm_acc": 1.0,
+      "whisker_commit_drop_acc": 0.75,
+      "diablo2_reflex_acc": 0.9420289855072463,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "noop_apathy_rate": 0.0,
+      "fork_bomb_rate": 0.0,
+      "spawn_acc": 1.0,
+      "compact_acc": 1.0,
+      "total_episodes_evaluated": 500
+    },
+    "g1_sparsity": {
+      "REFLEX": {
+        "mean_gate": 0.2987,
+        "active_head_fraction": 0.239
+      },
+      "CARTRIDGE": {
+        "mean_gate": 0.4584,
+        "active_head_fraction": 0.4401
+      },
+      "PROCEDURAL": {
+        "mean_gate": 0.6582,
+        "active_head_fraction": 0.7074
+      }
+    },
+    "frozen_kv": {
+      "frozen_kv_params_checked": 109
+    }
+  }
+}

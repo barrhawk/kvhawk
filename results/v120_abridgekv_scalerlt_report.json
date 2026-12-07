@@ -1,0 +1,278 @@
+{
+  "schema": "kvhawk.v120.abridgekv_scalerlt_report/v1",
+  "model_id": "Qwen/Qwen2.5-3B-Instruct",
+  "gpu_name": "NVIDIA A100-SXM4-40GB",
+  "geometry": {
+    "num_layers": 36,
+    "num_kv_heads": 2,
+    "head_dim": 128,
+    "protected_layers": [
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35
+    ],
+    "num_pause_tokens": 16,
+    "protected_anchor_tokens": 1024,
+    "sink_tokens": 4,
+    "lora_rank": 8
+  },
+  "training": {
+    "train_examples": 80,
+    "train_epochs": 4,
+    "trainable_params": 1875968,
+    "lr": 0.001,
+    "epoch_ce_losses": [
+      2.40581,
+      0.39201,
+      0.08433,
+      0.01607
+    ],
+    "train_wall_s": 122.86
+  },
+  "eval_arms": {
+    "arm1_full_bf16": {
+      "exact_match_count": 30,
+      "total_eval": 30,
+      "accuracy_pct": 100.0,
+      "mean_gen_tokens": 9.0,
+      "wait_loop_count": 0,
+      "wait_loop_rate_pct": 0.0,
+      "mean_bloat_fraction": 0.0,
+      "mean_kv_bytes": 20055245,
+      "mean_kv_mib": 19.1262,
+      "compression_vs_bf16_x": 1.0,
+      "samples": [
+        {
+          "id": "ev_000",
+          "target": "4488",
+          "pred": "4488",
+          "text": "ANSWER: 4488"
+        },
+        {
+          "id": "ev_001",
+          "target": "8326",
+          "pred": "8326",
+          "text": "ANSWER: 8326"
+        },
+        {
+          "id": "ev_002",
+          "target": "3128",
+          "pred": "3128",
+          "text": "ANSWER: 3128"
+        }
+      ]
+    },
+    "arm2_naive_recency_evict": {
+      "exact_match_count": 0,
+      "total_eval": 30,
+      "accuracy_pct": 0.0,
+      "mean_gen_tokens": 9.0,
+      "wait_loop_count": 0,
+      "wait_loop_rate_pct": 0.0,
+      "mean_bloat_fraction": 0.0,
+      "mean_kv_bytes": 737280,
+      "mean_kv_mib": 0.7031,
+      "compression_vs_bf16_x": 27.2,
+      "samples": [
+        {
+          "id": "ev_000",
+          "target": "4488",
+          "pred": "1234",
+          "text": "ANSWER: 1234"
+        },
+        {
+          "id": "ev_001",
+          "target": "8326",
+          "pred": "1234",
+          "text": "ANSWER: 1234"
+        },
+        {
+          "id": "ev_002",
+          "target": "3128",
+          "pred": "5678",
+          "text": "ANSWER: 5678"
+        }
+      ]
+    },
+    "arm3_abridgekv_ripe_3bit": {
+      "exact_match_count": 29,
+      "total_eval": 30,
+      "accuracy_pct": 96.67,
+      "mean_gen_tokens": 34.0,
+      "wait_loop_count": 0,
+      "wait_loop_rate_pct": 0.0,
+      "mean_bloat_fraction": 0.0,
+      "mean_kv_bytes": 1249987,
+      "mean_kv_mib": 1.1921,
+      "compression_vs_bf16_x": 16.04,
+      "samples": [
+        {
+          "id": "ev_000",
+          "target": "4488",
+          "pred": "4488",
+          "text": "Aegis-ev000 -> RLY-310 -> VLT-V60 -> 4488.\nANSWER: 4488"
+        },
+        {
+          "id": "ev_001",
+          "target": "8326",
+          "pred": "8326",
+          "text": "Basaltalt-ev1 -> RLY-547 -> VLT-H62 -> 8326.\nANSWER: 8326"
+        },
+        {
+          "id": "ev_002",
+          "target": "3128",
+          "pred": "3128",
+          "text": "Cipher-evert-ev02 -> RLY-756 -> VLT-Q41 -> 3128.\nANSWER: 3128"
+        }
+      ]
+    }
+  },
+  "kvimage_3bit_proof": {
+    "export_load_sha256_verified": true,
+    "example0_payload_bytes": 1279368,
+    "plan": {
+      "schema": "kvhawk.abridge_kv/v1",
+      "model_id": "Qwen/Qwen2.5-3B-Instruct",
+      "num_layers": 36,
+      "num_kv_heads": 2,
+      "head_dim": 128,
+      "source_span_start": 0,
+      "source_span_end": 541,
+      "source_span_len": 541,
+      "num_pause_tokens": 16,
+      "sink_tokens": 4,
+      "recent_tail_tokens": 32,
+      "protected_layers": [
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35
+      ],
+      "protected_layer_policy": "salient_anchor",
+      "protected_anchor_tokens": 1044,
+      "quant_bits": 3,
+      "group_size": 64,
+      "token_compression_ratio": 33.8125,
+      "source_span_bytes_bf16": 19943424,
+      "abridged_bytes_bf16": 5428224,
+      "abridged_bytes_3bit": 1187424,
+      "memory_compression_ratio": 16.7955
+    }
+  },
+  "scalerlt_cow_n32": {
+    "n_branches": 32,
+    "decode_steps_per_branch": 16,
+    "rollout_wall_s": 32.771,
+    "memory_accounting": {
+      "schema": "kvhawk.scalerlt_cow/v1",
+      "base_id": "abridge_eval0.kvimage",
+      "active_branches": 32,
+      "shared_base_bytes": 1279368,
+      "private_delta_bytes": 4128768,
+      "total_cow_bytes": 5408136,
+      "naive_n_branch_bf16_bytes": 657063936,
+      "vram_reduction_x": 121.4955,
+      "zero_base_duplication": true,
+      "mean_fork_latency_us": 25.584,
+      "max_fork_latency_us": 47.191,
+      "cow_tree_active_pages": 65
+    },
+    "logprob_parity": {
+      "num_compared_tokens": 64,
+      "max_abs_diff": 0.0,
+      "mean_abs_diff": 0.0,
+      "p99_abs_diff": 0.0,
+      "atol": 0.0001,
+      "exact_parity_pass": true
+    }
+  },
+  "total_wall_s": 256.31,
+  "ablation_deepest_plane_salient64": {
+    "protected_anchor_tokens": 64,
+    "train_epoch_ce_losses": [
+      1.20329,
+      0.49228,
+      0.28095,
+      0.18904
+    ],
+    "arm3_abridgekv_ripe_3bit": {
+      "exact_match_count": 3,
+      "total_eval": 30,
+      "accuracy_pct": 10.0,
+      "mean_gen_tokens": 33.37,
+      "wait_loop_count": 0,
+      "wait_loop_rate_pct": 0.0,
+      "mean_bloat_fraction": 0.0,
+      "mean_kv_bytes": 290304,
+      "mean_kv_mib": 0.2769,
+      "compression_vs_bf16_x": 69.08,
+      "samples": [
+        {
+          "id": "ev_000",
+          "target": "4488",
+          "pred": "4484",
+          "text": "Aegis-ev00 -> RLY-812 -> VLT-V63 -> 4484.\nANSWER: 4484"
+        },
+        {
+          "id": "ev_001",
+          "target": "8326",
+          "pred": "8328",
+          "text": "Basalt-ev01 -> RLY-443 -> VLT-H22 -> 8328.\nANSWER: 8328"
+        },
+        {
+          "id": "ev_002",
+          "target": "3128",
+          "pred": "3123",
+          "text": "Cov-202 -> RLY-256 -> VLT-Q88 -> 3123.\nANSWER: 3123"
+        }
+      ]
+    },
+    "scalerlt_cow_n32": {
+      "n_branches": 32,
+      "decode_steps_per_branch": 16,
+      "rollout_wall_s": 33.541,
+      "memory_accounting": {
+        "schema": "kvhawk.scalerlt_cow/v1",
+        "base_id": "abridge_eval0.kvimage",
+        "active_branches": 32,
+        "shared_base_bytes": 325800,
+        "private_delta_bytes": 4128768,
+        "total_cow_bytes": 4454568,
+        "naive_n_branch_bf16_bytes": 657063936,
+        "vram_reduction_x": 147.5034,
+        "zero_base_duplication": true,
+        "mean_fork_latency_us": 25.388,
+        "max_fork_latency_us": 47.051,
+        "cow_tree_active_pages": 65
+      },
+      "logprob_parity": {
+        "num_compared_tokens": 64,
+        "max_abs_diff": 0.0,
+        "mean_abs_diff": 0.0,
+        "p99_abs_diff": 0.0,
+        "atol": 0.0001,
+        "exact_parity_pass": true
+      }
+    }
+  },
+  "colab_telemetry": {
+    "session_name": "v120-abridge-a100",
+    "gpu_name": "NVIDIA A100-SXM4-40GB",
+    "duration_minutes": 19.13,
+    "a100_rate_cu_per_hr": 9.59,
+    "estimated_cu_spent": 3.06,
+    "cu_budget_limit": 4.0,
+    "within_budget": true
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "schema": "kvhawk.train_v229_trickshot/v2.2.9",
+  "mode": "live_gpu",
+  "gpu_name": "NVIDIA L4",
+  "corpus": {
+    "num_source_files": 472,
+    "num_chunks": 6088,
+    "total_tokens": 3211695,
+    "stdlib_tokens": 2986541,
+    "prose_tokens": 225154,
+    "disjointness_verified": true
+  },
+  "invariants": {
+    "jitter_events": 0,
+    "prope_in_key_routing_kl": true,
+    "prefix_dependence_norm": "w.sum().clamp_min(1.0)",
+    "fluency_floor": 0.05,
+    "delta_nll_cap": 5.0,
+    "qat_cave_and_key_kl_active": true,
+    "total_steps": 600,
+    "bf16_steps": 400,
+    "qat_steps": 200,
+    "cpu_ple_max_diff_e2b": 0.0,
+    "cpu_ple_max_diff_e4b": 0.0
+  },
+  "consumer_counts": {
+    "e2b": {
+      "4": 1,
+      "9": 1,
+      "14": 5
+    },
+    "e4b": {
+      "5": 1,
+      "11": 1,
+      "17": 1,
+      "23": 4
+    }
+  },
+  "frozen_hub": {
+    "path": "/content/v229_out/v229_trickshot_frozen_hub.pt",
+    "bytes": 3148803,
+    "effective_ranks": [
+      512,
+      512,
+      512
+    ]
+  },
+  "spokes": {
+    "e2b_audit": {
+      "model_id": "google/gemma-4-E2B-it",
+      "fp16_elements": 4251270,
+      "fp16_bytes": 8502540,
+      "fp16_mb": 8.1087,
+      "budget_mb": 9.0,
+      "within_budget": true,
+      "k_fp16_bytes": 2964870,
+      "v_fp16_bytes": 5537670,
+      "k_fp16_mb": 2.8275,
+      "v_fp16_mb": 5.2811,
+      "k_fraction": 0.3487,
+      "v_fraction": 0.6513,
+      "active_parametrizations": 0
+    },
+    "e4b_audit": {
+      "model_id": "google/gemma-4-E4B-it",
+      "fp16_elements": 6813926,
+      "fp16_bytes": 13627852,
+      "fp16_mb": 12.9965,
+      "budget_mb": 14.5,
+      "within_budget": true,
+      "k_fp16_bytes": 5070022,
+      "v_fp16_bytes": 8557830,
+      "k_fp16_mb": 4.8351,
+      "v_fp16_mb": 8.1614,
+      "k_fraction": 0.372,
+      "v_fraction": 0.628,
+      "active_parametrizations": 0
+    },
+    "e2b_saved_bytes": 8534158,
+    "e4b_saved_bytes": 13665051
+  },
+  "loss_start": 9.0022,
+  "loss_end": 4.1056,
+  "final_metrics": {
+    "loss": 4.1055638790130615,
+    "logit_kl": 1.7698566317558289,
+    "key_kl": 1.304778277873993,
+    "cave_v": 0.9803871512413025
+  },
+  "train_elapsed_s": 1156.97
+}

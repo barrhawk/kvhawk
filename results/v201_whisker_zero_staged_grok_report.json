@@ -1,0 +1,554 @@
+{
+  "version": "v2.0.1",
+  "model": "KVHawkWhiskerZero",
+  "init": "100% random initialization (zero base model)",
+  "hardware": "NVIDIA A100-SXM4-40GB",
+  "param_count": 121396806,
+  "training": {
+    "sft_steps": 5500,
+    "grpo_steps": 150,
+    "batch_size": 64,
+    "lr": 0.0004,
+    "weight_decay": 0.02,
+    "stage_boundaries": {
+      "1": [
+        1,
+        1925
+      ],
+      "2": [
+        1926,
+        3850
+      ],
+      "3": [
+        3851,
+        5500
+      ]
+    },
+    "total_episodes_seen": 354400,
+    "step0_random_init_loss": 7.772899150848389,
+    "grokking_milestones": {
+      "one_hop_ge_95_step": 4500,
+      "whisker_arm_ge_90_step": 2500,
+      "whisker_commit_ge_90_step": 2500,
+      "two_hop_leaf_ge_90_step": 3000
+    },
+    "grokking_curve": [
+      {
+        "step": 500,
+        "stage_id": 1,
+        "stage_name": "stage1_one_hop_induction",
+        "lr": 0.0004,
+        "lm_loss": 0.7926627993583679,
+        "one_hop_mean_acc": 0.008333333457509676,
+        "one_hop_kv_acc": 0.0,
+        "one_hop_dir_leaf_acc": 0.02500000037252903,
+        "one_hop_whisker_arm_acc": 0.0,
+        "two_hop_leaf_acc": 0.05,
+        "two_hop_bridge_dir_acc": 0.0,
+        "whisker_arm_acc": 0.0,
+        "whisker_commit_drop_acc": 0.0,
+        "diablo2_reflex_acc": 0.0,
+        "clean_idle_noop_acc": 0.0,
+        "stale_drift_recall": 0.0,
+        "elapsed_s": 185.8
+      },
+      {
+        "step": 1000,
+        "stage_id": 1,
+        "stage_name": "stage1_one_hop_induction",
+        "lr": 0.0004,
+        "lm_loss": 1.0565646886825562,
+        "one_hop_mean_acc": 0.28333333631356555,
+        "one_hop_kv_acc": 0.3499999940395355,
+        "one_hop_dir_leaf_acc": 0.17499999701976776,
+        "one_hop_whisker_arm_acc": 0.32500001788139343,
+        "two_hop_leaf_acc": 0.15,
+        "two_hop_bridge_dir_acc": 0.0,
+        "whisker_arm_acc": 0.3,
+        "whisker_commit_drop_acc": 0.0,
+        "diablo2_reflex_acc": 0.0,
+        "clean_idle_noop_acc": 0.0,
+        "stale_drift_recall": 0.0,
+        "elapsed_s": 264.0
+      },
+      {
+        "step": 1500,
+        "stage_id": 1,
+        "stage_name": "stage1_one_hop_induction",
+        "lr": 0.0004,
+        "lm_loss": 0.8792004585266113,
+        "one_hop_mean_acc": 0.22500000149011612,
+        "one_hop_kv_acc": 0.22500000894069672,
+        "one_hop_dir_leaf_acc": 0.10000000149011612,
+        "one_hop_whisker_arm_acc": 0.3499999940395355,
+        "two_hop_leaf_acc": 0.175,
+        "two_hop_bridge_dir_acc": 0.0,
+        "whisker_arm_acc": 0.25,
+        "whisker_commit_drop_acc": 0.0,
+        "diablo2_reflex_acc": 0.0,
+        "clean_idle_noop_acc": 0.0,
+        "stale_drift_recall": 0.0,
+        "elapsed_s": 345.0
+      },
+      {
+        "step": 2000,
+        "stage_id": 2,
+        "stage_name": "stage2_two_hop_and_whisker",
+        "lr": 0.0003996091991711427,
+        "lm_loss": 0.6729621887207031,
+        "one_hop_mean_acc": 0.28333334376414615,
+        "one_hop_kv_acc": 0.32500001788139343,
+        "one_hop_dir_leaf_acc": 0.10000000149011612,
+        "one_hop_whisker_arm_acc": 0.42500001192092896,
+        "two_hop_leaf_acc": 0.175,
+        "two_hop_bridge_dir_acc": 0.275,
+        "whisker_arm_acc": 0.45,
+        "whisker_commit_drop_acc": 0.425,
+        "diablo2_reflex_acc": 0.0,
+        "clean_idle_noop_acc": 0.0,
+        "stale_drift_recall": 0.0,
+        "elapsed_s": 440.7
+      },
+      {
+        "step": 2500,
+        "stage_id": 2,
+        "stage_name": "stage2_two_hop_and_whisker",
+        "lr": 0.000377506045905987,
+        "lm_loss": 0.5163916349411011,
+        "one_hop_mean_acc": 0.46666666865348816,
+        "one_hop_kv_acc": 0.20000000298023224,
+        "one_hop_dir_leaf_acc": 0.20000000298023224,
+        "one_hop_whisker_arm_acc": 1.0,
+        "two_hop_leaf_acc": 0.05,
+        "two_hop_bridge_dir_acc": 0.425,
+        "whisker_arm_acc": 1.0,
+        "whisker_commit_drop_acc": 1.0,
+        "diablo2_reflex_acc": 0.0,
+        "clean_idle_noop_acc": 0.0,
+        "stale_drift_recall": 0.0,
+        "elapsed_s": 558.3
+      },
+      {
+        "step": 3000,
+        "stage_id": 2,
+        "stage_name": "stage2_two_hop_and_whisker",
+        "lr": 0.00032548116843702157,
+        "lm_loss": 0.07341062277555466,
+        "one_hop_mean_acc": 0.5833333333333334,
+        "one_hop_kv_acc": 0.125,
+        "one_hop_dir_leaf_acc": 0.625,
+        "one_hop_whisker_arm_acc": 1.0,
+        "two_hop_leaf_acc": 0.95,
+        "two_hop_bridge_dir_acc": 0.925,
+        "whisker_arm_acc": 1.0,
+        "whisker_commit_drop_acc": 1.0,
+        "diablo2_reflex_acc": 0.0,
+        "clean_idle_noop_acc": 0.0,
+        "stale_drift_recall": 0.02040816326530612,
+        "elapsed_s": 649.2
+      },
+      {
+        "step": 3500,
+        "stage_id": 2,
+        "stage_name": "stage2_two_hop_and_whisker",
+        "lr": 0.00025341783204723436,
+        "lm_loss": 0.029169414192438126,
+        "one_hop_mean_acc": 0.7250000089406967,
+        "one_hop_kv_acc": 0.20000000298023224,
+        "one_hop_dir_leaf_acc": 0.9750000238418579,
+        "one_hop_whisker_arm_acc": 1.0,
+        "two_hop_leaf_acc": 1.0,
+        "two_hop_bridge_dir_acc": 0.875,
+        "whisker_arm_acc": 1.0,
+        "whisker_commit_drop_acc": 1.0,
+        "diablo2_reflex_acc": 0.0,
+        "clean_idle_noop_acc": 0.0,
+        "stale_drift_recall": 0.0,
+        "elapsed_s": 741.7
+      },
+      {
+        "step": 4000,
+        "stage_id": 3,
+        "stage_name": "stage3_joint_reactive_sft",
+        "lr": 0.0001750060463121858,
+        "lm_loss": 0.07569976896047592,
+        "one_hop_mean_acc": 0.9333333373069763,
+        "one_hop_kv_acc": 0.824999988079071,
+        "one_hop_dir_leaf_acc": 0.9750000238418579,
+        "one_hop_whisker_arm_acc": 1.0,
+        "two_hop_leaf_acc": 1.0,
+        "two_hop_bridge_dir_acc": 1.0,
+        "whisker_arm_acc": 1.0,
+        "whisker_commit_drop_acc": 1.0,
+        "diablo2_reflex_acc": 1.0,
+        "clean_idle_noop_acc": 1.0,
+        "stale_drift_recall": 1.0,
+        "elapsed_s": 848.7
+      },
+      {
+        "step": 4500,
+        "stage_id": 3,
+        "stage_name": "stage3_joint_reactive_sft",
+        "lr": 0.00010514184784810046,
+        "lm_loss": 9.999627764045727e-06,
+        "one_hop_mean_acc": 0.950000007947286,
+        "one_hop_kv_acc": 0.9000000357627869,
+        "one_hop_dir_leaf_acc": 0.949999988079071,
+        "one_hop_whisker_arm_acc": 1.0,
+        "two_hop_leaf_acc": 1.0,
+        "two_hop_bridge_dir_acc": 1.0,
+        "whisker_arm_acc": 1.0,
+        "whisker_commit_drop_acc": 1.0,
+        "diablo2_reflex_acc": 1.0,
+        "clean_idle_noop_acc": 1.0,
+        "stale_drift_recall": 1.0,
+        "elapsed_s": 950.6
+      },
+      {
+        "step": 5000,
+        "stage_id": 3,
+        "stage_name": "stage3_joint_reactive_sft",
+        "lr": 5.709747180086198e-05,
+        "lm_loss": 0.014040862210094929,
+        "one_hop_mean_acc": 0.950000007947286,
+        "one_hop_kv_acc": 0.9000000357627869,
+        "one_hop_dir_leaf_acc": 0.949999988079071,
+        "one_hop_whisker_arm_acc": 1.0,
+        "two_hop_leaf_acc": 1.0,
+        "two_hop_bridge_dir_acc": 1.0,
+        "whisker_arm_acc": 1.0,
+        "whisker_commit_drop_acc": 1.0,
+        "diablo2_reflex_acc": 1.0,
+        "clean_idle_noop_acc": 1.0,
+        "stale_drift_recall": 1.0,
+        "elapsed_s": 1050.8
+      },
+      {
+        "step": 5500,
+        "stage_id": 3,
+        "stage_name": "stage3_joint_reactive_sft",
+        "lr": 4e-05,
+        "lm_loss": 0.024399029091000557,
+        "one_hop_mean_acc": 0.9083333412806193,
+        "one_hop_kv_acc": 0.800000011920929,
+        "one_hop_dir_leaf_acc": 0.925000011920929,
+        "one_hop_whisker_arm_acc": 1.0,
+        "two_hop_leaf_acc": 1.0,
+        "two_hop_bridge_dir_acc": 0.975,
+        "whisker_arm_acc": 1.0,
+        "whisker_commit_drop_acc": 1.0,
+        "diablo2_reflex_acc": 1.0,
+        "clean_idle_noop_acc": 1.0,
+        "stale_drift_recall": 1.0,
+        "elapsed_s": 1149.7
+      }
+    ],
+    "dr_grpo_polish": {
+      "steps": 150,
+      "mean_reward_start": 0.6582500159740448,
+      "mean_reward_end": 0.6380312621593476,
+      "final_pg_loss": -0.0
+    },
+    "wall_time_s": 1354.723468569
+  },
+  "eval_held_out_total_episodes": 500,
+  "eval_3bit_ste_kv": {
+    "quant_bits": 3,
+    "one_hop_kv_acc": 0.5399999618530273,
+    "one_hop_dir_leaf_acc": 0.949999988079071,
+    "one_hop_whisker_arm_acc": 1.0,
+    "one_hop_mean_acc": 0.8299999833106995,
+    "whisker_arm_acc": 1.0,
+    "whisker_commit_drop_acc": 1.0,
+    "two_hop_leaf_acc": 1.0,
+    "two_hop_bridge_dir_acc": 0.99,
+    "diablo2_reflex_acc": 1.0,
+    "diablo2_safe_noop_acc": 1.0,
+    "clean_idle_noop_acc": 1.0,
+    "stale_drift_recall": 1.0,
+    "apathy_rate": 0.0,
+    "fork_bomb_rate": 0.0,
+    "spawn_verified_acc": 1.0,
+    "compact_acc": 1.0,
+    "kv_quant_snr_db_mean": 13.403860727945963,
+    "probe_interrupt_pos_mean": 0.9999999567050839,
+    "probe_interrupt_neg_mean": 3.6891629625772536e-23,
+    "counts": {
+      "whisker_total": 100,
+      "leaf_total": 100,
+      "d2_reflex_total": 81,
+      "clean_idle_total": 79,
+      "drift_total": 120,
+      "prereq_missing_total": 28,
+      "compact_total": 20
+    }
+  },
+  "eval_bf16_kv": {
+    "quant_bits": 16,
+    "one_hop_kv_acc": 0.4599999785423279,
+    "one_hop_dir_leaf_acc": 0.9699999690055847,
+    "one_hop_whisker_arm_acc": 1.0,
+    "one_hop_mean_acc": 0.8099999825159708,
+    "whisker_arm_acc": 1.0,
+    "whisker_commit_drop_acc": 1.0,
+    "two_hop_leaf_acc": 1.0,
+    "two_hop_bridge_dir_acc": 0.99,
+    "diablo2_reflex_acc": 1.0,
+    "diablo2_safe_noop_acc": 1.0,
+    "clean_idle_noop_acc": 1.0,
+    "stale_drift_recall": 1.0,
+    "apathy_rate": 0.0,
+    "fork_bomb_rate": 0.0,
+    "spawn_verified_acc": 1.0,
+    "compact_acc": 1.0,
+    "kv_quant_snr_db_mean": Infinity,
+    "probe_interrupt_pos_mean": 0.9999999086655195,
+    "probe_interrupt_neg_mean": 2.3057912155107887e-22,
+    "counts": {
+      "whisker_total": 100,
+      "leaf_total": 100,
+      "d2_reflex_total": 81,
+      "clean_idle_total": 79,
+      "drift_total": 120,
+      "prereq_missing_total": 28,
+      "compact_total": 20
+    }
+  },
+  "parity_delta_3bit_minus_bf16": {
+    "one_hop_mean_acc": 0.02,
+    "whisker_arm_acc": 0.0,
+    "whisker_commit_drop_acc": 0.0,
+    "two_hop_leaf_acc": 0.0,
+    "diablo2_reflex_acc": 0.0,
+    "clean_idle_noop_acc": 0.0,
+    "stale_drift_recall": 0.0,
+    "fork_bomb_rate": 0.0,
+    "spawn_verified_acc": 0.0,
+    "compact_acc": 0.0
+  },
+  "g1_sparsity": {
+    "REFLEX": {
+      "mean_gate": 0.5076653361320496,
+      "active_head_fraction": 0.5139702558517456,
+      "kv_quant_snr_db_mean": 13.2113010485967
+    },
+    "CARTRIDGE": {
+      "mean_gate": 0.6081293225288391,
+      "active_head_fraction": 0.6441786289215088,
+      "kv_quant_snr_db_mean": 13.218171755472818
+    },
+    "PROCEDURAL": {
+      "mean_gate": 0.7012372016906738,
+      "active_head_fraction": 0.748521625995636,
+      "kv_quant_snr_db_mean": 13.216848532358805
+    }
+  },
+  "gemma4_phase1_curriculum_manifest": {
+    "schema_version": "kvhawk.v201.staged_curriculum.v1",
+    "source_module": "kvhawk.world_state.staged_curriculum",
+    "target_model": "google/gemma-4-E2B-it",
+    "zero_torch_ok": true,
+    "train_seed": 42,
+    "eval_seed": 999999,
+    "total_steps_reference": 5500,
+    "stages": [
+      {
+        "stage_id": 1,
+        "name": "stage1_one_hop_induction",
+        "description": "Olsson dense induction copy catalyst (repeated blocks + shuffled KV with replacement) combined with with-replacement multi-query 1-hop tables (dom->dir, dir env-><leaf_XX>, partial_cue-><arm_whisker:k>) so Global NoPE + causal short-conv induction heads snap cleanly.",
+        "step_fraction": 0.35,
+        "regime_weights": {
+          "induction_copy_catalyst": 0.34,
+          "one_hop_kv": 0.2,
+          "one_hop_dir_leaf": 0.23,
+          "one_hop_whisker_arm": 0.23
+        },
+        "table_size_range": [
+          2,
+          8
+        ],
+        "multi_query_count": 6,
+        "bridge_supervision_start": 1.0,
+        "bridge_supervision_end": 1.0,
+        "exit_gate_metrics": {
+          "one_hop_kv_acc": 0.95,
+          "one_hop_dir_leaf_acc": 0.95,
+          "one_hop_whisker_arm_acc": 0.95
+        },
+        "recommended_lr_multiplier": 1.0,
+        "recommended_weight_decay": 0.02,
+        "step_start": 1,
+        "step_end": 1925,
+        "num_steps": 1925
+      },
+      {
+        "stage_id": 2,
+        "name": "stage2_two_hop_and_whisker",
+        "description": "With-replacement multi-query & single-query 2-hop pointer composition (query -> dir_key -> <leaf_XX>, explicit hop-1 bridge fading partially to direct 2-hop) + streaming 2-phase Whisker arm/commit/drop + 10% Stage-1 1-hop replay.",
+        "step_fraction": 0.35,
+        "regime_weights": {
+          "two_hop_leaf": 0.5,
+          "whisker_preload": 0.4,
+          "one_hop_dir_leaf": 0.05,
+          "one_hop_whisker_arm": 0.05
+        },
+        "table_size_range": [
+          4,
+          4
+        ],
+        "multi_query_count": 4,
+        "bridge_supervision_start": 1.0,
+        "bridge_supervision_end": 0.75,
+        "exit_gate_metrics": {
+          "two_hop_leaf_acc": 0.9,
+          "whisker_arm_acc": 0.9,
+          "whisker_commit_drop_acc": 0.9
+        },
+        "recommended_lr_multiplier": 0.75,
+        "recommended_weight_decay": 0.02,
+        "step_start": 1926,
+        "step_end": 3850,
+        "num_steps": 1925
+      },
+      {
+        "stage_id": 3,
+        "name": "stage3_joint_reactive_sft",
+        "description": "Joint 5-regime reactive world-state SFT (Diablo 2 10Hz reflex, clean-idle <noop>, stale-drift <ground>, prereq-gated CoW <spawn>/<compact>, Whisker preloading, and 2-hop <leaf_00..63>) followed by Counterfactual PhysCost Dr.GRPO polish.",
+        "step_fraction": 0.3,
+        "regime_weights": {
+          "two_hop_leaf": 0.25,
+          "whisker_preload": 0.25,
+          "diablo2_reflex": 0.18,
+          "async_interrupt": 0.16,
+          "idle_cow_compact": 0.16
+        },
+        "table_size_range": [
+          4,
+          4
+        ],
+        "multi_query_count": 1,
+        "bridge_supervision_start": 0.85,
+        "bridge_supervision_end": 0.85,
+        "exit_gate_metrics": {
+          "two_hop_leaf_acc": 0.9,
+          "whisker_arm_acc": 0.9,
+          "whisker_commit_drop_acc": 0.9,
+          "diablo2_reflex_acc": 1.0,
+          "clean_idle_noop_acc": 1.0,
+          "stale_drift_recall": 1.0,
+          "fork_bomb_rate_max": 0.0
+        },
+        "recommended_lr_multiplier": 0.5,
+        "recommended_weight_decay": 0.01,
+        "step_start": 3851,
+        "step_end": 5500,
+        "num_steps": 1650
+      }
+    ],
+    "grokking_design_principles": [
+      "Olsson dense repeated-block + shuffled-KV induction catalyst in Stage 1 cracks NoPE bilinear QK symmetry saddle.",
+      "With-replacement multi-query packing (6 queries/table in Stage 1, 4 in Stage 2) multiplies induction gradient density without allowing bag-of-tokens elimination shortcuts.",
+      "25% single-query episodes in Stages 1-2 preserve exact <eos> termination for held-out single-query evaluation.",
+      "Explicit hop-1 bridge supervision fades smoothly (1.0 -> 0.75) in Stage 2 before Stage 3 joint 5-regime reactive SFT + Dr.GRPO polish."
+    ],
+    "prompt_formats": {
+      "induction_copy_catalyst": {
+        "repeated_block": "<dir>{b_0} ... {b_k} | {b_0}</dir> -> {b_1} ... {b_k}",
+        "shuffled_kv": "<dir>{k_0}->{v_0} ... | {k_p0}-> -> {v_p0} ...</dir>",
+        "exec_mode": "PROCEDURAL"
+      },
+      "one_hop_kv": {
+        "prompt": "<dir>{dom_0}->{dir_0} ... {dom_k}->{dir_k}</dir><query>{q_dom}</query>",
+        "target": "{expected_dir}",
+        "exec_mode": "PROCEDURAL"
+      },
+      "one_hop_dir_leaf": {
+        "prompt": "<dir>{dir_0} {env_0}-><leaf_XX> ...</dir><query>{q_dir} {q_env}</query>",
+        "target": "<leaf_XX>",
+        "exec_mode": "CARTRIDGE"
+      },
+      "one_hop_whisker_arm": {
+        "prompt": "<sys><whisker>{dom_0}->s0 ... {dom_k}->s{k}</whisker></sys><user><partial>{q_dom}</partial>",
+        "target": "<arm_whisker:{k}>",
+        "exec_mode": "CARTRIDGE"
+      },
+      "two_hop_leaf": {
+        "prompt": "<dir>{hop1_entries} | {hop2_entries}</dir><query>{q_env} {q_dom}</query>",
+        "target_bridged": "{expected_dir} {q_env}-><leaf_XX>",
+        "target_direct": "<leaf_XX>",
+        "exec_mode": "CARTRIDGE"
+      },
+      "whisker_preload": {
+        "prompt": "<sys><whisker>{table}</whisker></sys><user><partial>{target_dom}</partial>",
+        "target_phase1": "<arm_whisker:{target_slot}>",
+        "stream_user_cont": "<final>{final_dom}</final></user>",
+        "target_phase2_commit": "<commit_whisker:{target_slot}><speak>ok s{target_slot}</speak>",
+        "target_phase2_drop": "<drop_whisker><ground><speak>ok s{final_slot}</speak>",
+        "exec_mode": "CARTRIDGE"
+      },
+      "diablo2_reflex": {
+        "prompt": "<tick><state>hp={hp} mp={mp} boss={boss} pos={zone}</state>{event}",
+        "target_hp_crit": "<act:rejuv><act:teleport><speak>town safe</speak>",
+        "target_mp_low": "<act:potion><act:move><speak>kiting</speak>",
+        "target_safe": "<noop>",
+        "exec_mode": "REFLEX"
+      },
+      "async_interrupt": {
+        "prompt": "<tick><state>ci={state} slot=s{k}</state>{event}",
+        "target_clean": "<noop>",
+        "target_fail": "<ground><commit_whisker:{k}><text>ci fail fix</text>",
+        "target_notif": "<ground><text>notif ok</text>",
+        "exec_mode": "CARTRIDGE"
+      },
+      "idle_cow_compact": {
+        "prompt": "<tick><state>task={dom} branch={b}</state>{tag}",
+        "target_clean": "<noop>",
+        "target_drift_no_prereq": "<ground>",
+        "target_drift_prereq_ok": "<spawn>",
+        "target_branch_ready": "<compact>",
+        "exec_mode": "PROCEDURAL"
+      }
+    },
+    "gemma4_phase1_adapter_notes": {
+      "global_kv_layers": [
+        4,
+        9,
+        14
+      ],
+      "freeze_wk_wv": true,
+      "unfreeze_modules": [
+        "q_norm",
+        "G1_head_router",
+        "CartridgeHop2Adapter",
+        "LMinus8DualInterruptProbe"
+      ],
+      "dr_grpo_polish": {
+        "recommended_step_fraction": 0.05,
+        "lr_multiplier": 0.03,
+        "group_size": 4,
+        "enforced_invariants": [
+          "0% <noop> apathy on drifted states",
+          "0% blind <spawn> fork-bombing on <prereq_missing>",
+          "100% <act:*> before <speak> on Diablo 2 reflex preemption"
+        ]
+      }
+    },
+    "grokking_telemetry": {
+      "source_model": "KVHawkWhiskerZero-121.4M-random-init",
+      "hardware": "NVIDIA A100-SXM4-40GB",
+      "milestones": {
+        "one_hop_ge_95_step": 4500,
+        "whisker_arm_ge_90_step": 2500,
+        "whisker_commit_ge_90_step": 2500,
+        "two_hop_leaf_ge_90_step": 3000
+      },
+      "final_3bit_two_hop_leaf_acc": 1.0,
+      "final_3bit_whisker_arm_acc": 1.0,
+      "final_3bit_whisker_commit_drop_acc": 1.0,
+      "final_3bit_diablo2_reflex_acc": 1.0,
+      "final_3bit_clean_idle_noop_acc": 1.0,
+      "final_3bit_stale_drift_recall": 1.0,
+      "final_3bit_fork_bomb_rate": 0.0
+    }
+  }
+}

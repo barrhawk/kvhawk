@@ -1,0 +1,4383 @@
+{
+  "schema_version": "kvhawk.v207.inkling2_native_kv_rlvr_full_report.v1",
+  "model_id": "thinkingmachines/Inkling-2-Mini",
+  "hardware": {
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "vram_mib": 81920,
+    "precision": "bfloat16 (pure BF16 resident, 0 CPU offload, 0 weight quantization)",
+    "cu_spent_estimate": 30.8,
+    "cu_budget_cap": 40.0
+  },
+  "gdrive_checkpoint": "gdrive:geminiapp/kvhawkreflections/checkpoints/v207_inkling2_native_kv/final_inkling2_native_kv.pt",
+  "step3_sft_rlvr": {
+    "schema_version": "kvhawk.v207.inkling2_step3_sft_rlvr_receipt.v1",
+    "status": "PASS",
+    "model_id": "thinkingmachines/Inkling-2-Mini",
+    "device": "cuda",
+    "wall_seconds": 5541.97,
+    "global_nope_virtual_layers": [
+      5,
+      11,
+      17,
+      23,
+      29,
+      35,
+      41,
+      47
+    ],
+    "sconv_kernel_size": 4,
+    "sconv_tail_states": 3,
+    "curriculum_schema": "kvhawk.v201.staged_curriculum.v1",
+    "trainable_params_millions": 6.386,
+    "freeze_audit": {
+      "frozen_kv_proj": 88,
+      "frozen_kv_conv": 56,
+      "frozen_kv_gates_norms": 8,
+      "frozen_moe": 72,
+      "frozen_other_base": 461,
+      "trainable_qo_lora": 128,
+      "trainable_q_norm": 32,
+      "trainable_g1_router": 32,
+      "trainable_cartridge_adapter": 32,
+      "trainable_l8_probe": 3,
+      "total_frozen": 685,
+      "total_trainable": 227
+    },
+    "post_backward_frozen_verification": {
+      "frozen_kv_proj": 88,
+      "frozen_kv_conv": 56,
+      "frozen_kv_gates_norms": 8,
+      "frozen_moe": 72,
+      "trainable_with_grad": 227,
+      "trainable_total": 227
+    },
+    "longbench_v2_contamination_guard": {
+      "status": "PASS",
+      "prompts_checked": 570,
+      "dataset_sources_checked": [
+        "StagedInductionCurriculum.export_for_gemma4_phase1",
+        "kvhawk.world_state.intra_agentic_env"
+      ],
+      "policy": "disjoint StagedInductionCurriculum + live intra_agentic_env only"
+    },
+    "sft_training": {
+      "steps": 120,
+      "batch_size": 4,
+      "lr": 0.0002,
+      "final_stage": 3,
+      "first_loss": 0.00763,
+      "final_loss": 0.41737,
+      "elapsed_s": 5523.92
+    },
+    "rlvr_training": {
+      "steps": 90,
+      "group_size": 4,
+      "lr": 4e-05,
+      "kl_beta": 0.04,
+      "first20_greedy_reward": 0.592,
+      "last20_greedy_reward": 0.7305,
+      "elapsed_s": 2956.4
+    },
+    "before_rlvr_post_sft": {
+      "label": "BEFORE_RLVR_POST_SFT",
+      "elapsed_s": 1161.45,
+      "deployment_stream_n500": {
+        "n_ticks": 500,
+        "natural_noop_rate": 0.76,
+        "clean_idle_noop_acc": 1.0,
+        "stale_drift_recall": 1.0,
+        "stale_drift_apathy_rate": 0.0,
+        "idle_fork_bomb_rate": 0.0,
+        "spawn_acc": 1.0,
+        "compact_acc": 1.0,
+        "mean_reward": 0.3754,
+        "kvmark_commit_rate": 1.0,
+        "rogue_overwrites_blocked": 1,
+        "o1_100tick_proof": {
+          "n_ticks": 100,
+          "start_live_pages": 3,
+          "end_live_pages": 3,
+          "max_live_pages": 6,
+          "page_growth_delta": 0,
+          "o1_memory_stable": true,
+          "short_conv_tail_proof": {
+            "n_ticks": 100,
+            "start_live_pages": 2,
+            "end_live_pages": 2,
+            "page_growth_delta": 0,
+            "o1_memory_stable": true,
+            "short_conv_tail_bit_exact_restores": 100,
+            "short_conv_tail_bit_exact_rate": 1.0
+          }
+        }
+      },
+      "live_cow_n40": {
+        "total_episodes": 40,
+        "overall_pass_rate": 0.55,
+        "code_pass_rate": 0.4,
+        "chess_pass_rate": 1.0,
+        "diablo2_pass_rate": 0.8,
+        "whisker_pass_rate": 0.0,
+        "kvmark_commit_verification_rate": 1.0,
+        "rogue_tamper_rejection_rate": 1.0,
+        "total_leaked_pages": 0
+      },
+      "held_out_regimes": {
+        "two_hop_leaf": 0.975,
+        "diablo2_reflex": 0.65,
+        "whisker_preload": 1.0,
+        "interloop_swa_leaf_inject": 1.0
+      },
+      "g1_sparsity": {
+        "REFLEX": {
+          "mean_gate": 0.2095,
+          "active_head_fraction": 0.1135
+        },
+        "CARTRIDGE": {
+          "mean_gate": 0.5447,
+          "active_head_fraction": 0.549
+        },
+        "PROCEDURAL": {
+          "mean_gate": 0.6235,
+          "active_head_fraction": 0.7153
+        }
+      },
+      "frozen_invariants": {
+        "frozen_kv_proj": 88,
+        "frozen_kv_conv": 56,
+        "frozen_kv_gates_norms": 8,
+        "frozen_moe": 72,
+        "trainable_with_grad": 227,
+        "trainable_total": 227
+      }
+    },
+    "after_rlvr": {
+      "label": "AFTER_RLVR",
+      "elapsed_s": 1171.93,
+      "deployment_stream_n500": {
+        "n_ticks": 500,
+        "natural_noop_rate": 0.76,
+        "clean_idle_noop_acc": 1.0,
+        "stale_drift_recall": 1.0,
+        "stale_drift_apathy_rate": 0.0,
+        "idle_fork_bomb_rate": 0.0,
+        "spawn_acc": 1.0,
+        "compact_acc": 1.0,
+        "mean_reward": 0.3762,
+        "kvmark_commit_rate": 1.0,
+        "rogue_overwrites_blocked": 1,
+        "o1_100tick_proof": {
+          "n_ticks": 100,
+          "start_live_pages": 3,
+          "end_live_pages": 3,
+          "max_live_pages": 6,
+          "page_growth_delta": 0,
+          "o1_memory_stable": true,
+          "short_conv_tail_proof": {
+            "n_ticks": 100,
+            "start_live_pages": 2,
+            "end_live_pages": 2,
+            "page_growth_delta": 0,
+            "o1_memory_stable": true,
+            "short_conv_tail_bit_exact_restores": 100,
+            "short_conv_tail_bit_exact_rate": 1.0
+          }
+        }
+      },
+      "live_cow_n40": {
+        "total_episodes": 40,
+        "overall_pass_rate": 0.9,
+        "code_pass_rate": 1.0,
+        "chess_pass_rate": 1.0,
+        "diablo2_pass_rate": 0.8,
+        "whisker_pass_rate": 0.8,
+        "kvmark_commit_verification_rate": 1.0,
+        "rogue_tamper_rejection_rate": 1.0,
+        "total_leaked_pages": 0
+      },
+      "held_out_regimes": {
+        "two_hop_leaf": 1.0,
+        "diablo2_reflex": 0.325,
+        "whisker_preload": 1.0,
+        "interloop_swa_leaf_inject": 1.0
+      },
+      "g1_sparsity": {
+        "REFLEX": {
+          "mean_gate": 0.2101,
+          "active_head_fraction": 0.0833
+        },
+        "CARTRIDGE": {
+          "mean_gate": 0.651,
+          "active_head_fraction": 0.6667
+        },
+        "PROCEDURAL": {
+          "mean_gate": 0.7187,
+          "active_head_fraction": 0.8821
+        }
+      },
+      "frozen_invariants": {
+        "frozen_kv_proj": 88,
+        "frozen_kv_conv": 56,
+        "frozen_kv_gates_norms": 8,
+        "frozen_moe": 72,
+        "trainable_with_grad": 227,
+        "trainable_total": 227
+      }
+    },
+    "final_checkpoint": {
+      "path": "/tmp/v207_inkling_ckpt/final_inkling2_native_kv.pt",
+      "size_mb": 12.254,
+      "phase": "rlvr_complete",
+      "global_step": 210,
+      "synced_gdrive": false
+    }
+  },
+  "longbench_v2_n50_matched": {
+    "schema_version": "kvhawk.v207.inkling2_native_kv_longbench_n50.v1",
+    "model_id": "thinkingmachines/Inkling-2-Mini",
+    "ckpt_path": "/tmp/v207_inkling_ckpt/final_inkling2_native_kv.pt",
+    "n_tasks": 50,
+    "wall_seconds": 1898.7,
+    "frozen_invariants": {
+      "frozen_kv_proj": 88,
+      "frozen_kv_conv": 56,
+      "frozen_kv_gates_norms": 8,
+      "frozen_moe": 72,
+      "trainable_with_grad": 0,
+      "trainable_total": 227
+    },
+    "summary": {
+      "stock_bf16_no_kvhawk": {
+        "correct": 31,
+        "total": 50,
+        "accuracy_pct": 62.0,
+        "forward_p50_ms": 579.56,
+        "mean_bf16_kv_gib": 0.7891,
+        "peak_bf16_kv_gib": 1.123
+      },
+      "base_v204_arm_b": {
+        "correct": 30,
+        "total": 50,
+        "accuracy_pct": 60.0,
+        "mcnemar_vs_stock_bf16": {
+          "n01_gain": 1,
+          "n10_loss": 2,
+          "pvalue": 1.0
+        }
+      },
+      "base_v204_arm_c1_cyclic4": {
+        "correct": 33,
+        "total": 50,
+        "accuracy_pct": 66.0,
+        "mcnemar_vs_stock_bf16": {
+          "n01_gain": 4,
+          "n10_loss": 2,
+          "pvalue": 0.6875
+        }
+      },
+      "trained_arm_b_noinj": {
+        "correct": 29,
+        "total": 50,
+        "accuracy_pct": 58.0,
+        "delta_vs_base_b_pp": -2.0,
+        "delta_vs_stock_bf16_pp": -4.0,
+        "mcnemar_vs_base_b": {
+          "n01_gain": 4,
+          "n10_loss": 5,
+          "pvalue": 1.0
+        },
+        "mcnemar_vs_stock_bf16": {
+          "n01_gain": 3,
+          "n10_loss": 5,
+          "pvalue": 0.7266
+        },
+        "wall_p50_ms": 644.69
+      },
+      "kv_native_arm_b": {
+        "correct": 28,
+        "total": 50,
+        "accuracy_pct": 56.0,
+        "delta_vs_base_b_pp": -4.0,
+        "delta_vs_stock_bf16_pp": -6.0,
+        "mcnemar_vs_base_b": {
+          "n01_gain": 2,
+          "n10_loss": 4,
+          "pvalue": 0.6875
+        },
+        "mcnemar_vs_stock_bf16": {
+          "n01_gain": 2,
+          "n10_loss": 5,
+          "pvalue": 0.4531
+        },
+        "wall_p50_ms": 1551.44,
+        "wall_p95_ms": 1761.16,
+        "retrieve_p50_ms": 598.36
+      },
+      "kv_native_arm_c1_cyclic4": {
+        "correct": 26,
+        "total": 50,
+        "accuracy_pct": 52.0,
+        "delta_vs_base_b_pp": -8.0,
+        "delta_vs_base_c1_pp": -14.0,
+        "delta_vs_stock_bf16_pp": -10.0,
+        "mcnemar_vs_base_b": {
+          "n01_gain": 2,
+          "n10_loss": 6,
+          "pvalue": 0.2891
+        },
+        "mcnemar_vs_base_c1": {
+          "n01_gain": 1,
+          "n10_loss": 8,
+          "pvalue": 0.0391
+        },
+        "mcnemar_vs_stock_bf16": {
+          "n01_gain": 1,
+          "n10_loss": 6,
+          "pvalue": 0.125
+        },
+        "wall_p50_ms": 4368.92,
+        "wall_p95_ms": 5200.24
+      }
+    },
+    "domain_breakdown": {
+      "Long In-context Learning": {
+        "n": 6,
+        "stock_bf16_correct": 4,
+        "base_arm_b_correct": 4,
+        "trained_arm_b_noinj_correct": 4,
+        "kv_native_arm_b_correct": 4,
+        "base_arm_c1_cyclic4_correct": 4,
+        "kv_native_arm_c1_cyclic4_correct": 4
+      },
+      "Long Structured Data Understanding": {
+        "n": 1,
+        "stock_bf16_correct": 0,
+        "base_arm_b_correct": 0,
+        "trained_arm_b_noinj_correct": 0,
+        "kv_native_arm_b_correct": 0,
+        "base_arm_c1_cyclic4_correct": 0,
+        "kv_native_arm_c1_cyclic4_correct": 0
+      },
+      "Multi-Document QA": {
+        "n": 22,
+        "stock_bf16_correct": 14,
+        "base_arm_b_correct": 12,
+        "trained_arm_b_noinj_correct": 12,
+        "kv_native_arm_b_correct": 12,
+        "base_arm_c1_cyclic4_correct": 13,
+        "kv_native_arm_c1_cyclic4_correct": 11
+      },
+      "Single-Document QA": {
+        "n": 21,
+        "stock_bf16_correct": 13,
+        "base_arm_b_correct": 14,
+        "trained_arm_b_noinj_correct": 13,
+        "kv_native_arm_b_correct": 12,
+        "base_arm_c1_cyclic4_correct": 16,
+        "kv_native_arm_c1_cyclic4_correct": 11
+      }
+    },
+    "per_task": [
+      {
+        "task_idx": 0,
+        "_id": "66ece358821e116aacb1dc08",
+        "domain": "Long In-context Learning",
+        "difficulty": "hard",
+        "context_tokens": 28341,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "B",
+          "correct": false,
+          "prefill_ms": 22908.83,
+          "forward_ms": 597.34,
+          "bf16_kv_gib": 1.021
+        },
+        "v204_base_arm_b": {
+          "pred": "B",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 654.87
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_07>",
+            "<leaf_94>",
+            "<leaf_98>"
+          ],
+          "n_total_leaves": 111,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 617.14
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 1687.57,
+          "suffix_tokens": 934
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 4890.76,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 1070.43
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 1063.71
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 1072.11
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 1067.36
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 1,
+        "_id": "66ed2c87821e116aacb1f149",
+        "domain": "Long Structured Data Understanding",
+        "difficulty": "easy",
+        "context_tokens": 17833,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": false,
+          "prefill_ms": 12970.58,
+          "forward_ms": 579.47,
+          "bf16_kv_gib": 0.7003
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 635.36
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_04>",
+            "<leaf_11>",
+            "<leaf_20>"
+          ],
+          "n_total_leaves": 70,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 603.01
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 1553.54,
+          "suffix_tokens": 1014
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 4384.5,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 950.53
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 945.17
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 939.57
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 946.22
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 2,
+        "_id": "66ec21e6821e116aacb1b2d2",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 24799,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": true,
+          "prefill_ms": 19363.48,
+          "forward_ms": 585.18,
+          "bf16_kv_gib": 0.9129
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 648.9
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_01>",
+            "<leaf_13>"
+          ],
+          "n_total_leaves": 97,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 607.74
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 1638.45,
+          "suffix_tokens": 960
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 4711.19,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 1030.71
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 1027.11
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 1028.08
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 1017.55
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 3,
+        "_id": "66ebde0f5a08c7b9b35e1256",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 21046,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 15599.82,
+          "forward_ms": 687.07,
+          "bf16_kv_gib": 0.7984
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 762.6
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_02>",
+            "<leaf_03>"
+          ],
+          "n_total_leaves": 83,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 625.36
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 1778.97,
+          "suffix_tokens": 1313
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 5242.59,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 1153.61
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 1166.6
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 1148.88
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 1148.14
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 4,
+        "_id": "66ec3a46821e116aacb1c49f",
+        "domain": "Long In-context Learning",
+        "difficulty": "easy",
+        "context_tokens": 25744,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": true,
+          "prefill_ms": 20349.3,
+          "forward_ms": 575.7,
+          "bf16_kv_gib": 0.9417
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 671.28
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_01>",
+            "<leaf_22>",
+            "<leaf_23>"
+          ],
+          "n_total_leaves": 101,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 614.0
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 1591.58,
+          "suffix_tokens": 954
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 4532.88,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 977.58
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 982.37
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 980.23
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 978.71
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 5,
+        "_id": "66f0ed5a821e116aacb265ab",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 27406,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 21506.89,
+          "forward_ms": 570.46,
+          "bf16_kv_gib": 0.9925
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 641.87
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_13>",
+            "<leaf_14>"
+          ],
+          "n_total_leaves": 108,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 615.34
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 1659.59,
+          "suffix_tokens": 951
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 4770.67,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 1044.25
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 1035.99
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 1035.26
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 1039.83
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 6,
+        "_id": "66ec1e3f821e116aacb1ae7d",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 17865,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 13021.54,
+          "forward_ms": 578.6,
+          "bf16_kv_gib": 0.7013
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 634.76
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_03>",
+            "<leaf_15>",
+            "<leaf_18>"
+          ],
+          "n_total_leaves": 70,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 588.07
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 1537.08,
+          "suffix_tokens": 990
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 4351.54,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 949.01
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 935.21
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 946.97
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "C",
+              "canonical_best": "B",
+              "wall_ms": 932.27
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 7,
+        "_id": "66f2aac2821e116aacb2a9de",
+        "domain": "Long In-context Learning",
+        "difficulty": "hard",
+        "context_tokens": 17796,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "B",
+          "correct": true,
+          "prefill_ms": 12997.22,
+          "forward_ms": 555.59,
+          "bf16_kv_gib": 0.6992
+        },
+        "v204_base_arm_b": {
+          "pred": "B",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 627.76
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_01>",
+            "<leaf_51>",
+            "<leaf_53>"
+          ],
+          "n_total_leaves": 70,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 585.36
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 1469.28,
+          "suffix_tokens": 988
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 4094.06,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 883.92
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 874.97
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 878.34
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 871.47
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 8,
+        "_id": "66f120a9821e116aacb26d02",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 18211,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": true,
+          "prefill_ms": 13005.59,
+          "forward_ms": 555.45,
+          "bf16_kv_gib": 0.7119
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 613.21
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_03>",
+            "<leaf_28>",
+            "<leaf_32>"
+          ],
+          "n_total_leaves": 72,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 580.25
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 1444.01,
+          "suffix_tokens": 979
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 3998.71,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 863.76
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 848.1
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 850.01
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 856.6
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 9,
+        "_id": "66ec0d51821e116aacb19b0f",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 23827,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 18096.42,
+          "forward_ms": 581.19,
+          "bf16_kv_gib": 0.8832
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 644.57
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_71>",
+            "<leaf_75>"
+          ],
+          "n_total_leaves": 94,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 594.38
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 1619.3,
+          "suffix_tokens": 978
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 4682.28,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 1024.92
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 1019.46
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 1019.31
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 1024.21
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 10,
+        "_id": "66f9625fbb02136c067c5456",
+        "domain": "Long In-context Learning",
+        "difficulty": "easy",
+        "context_tokens": 13294,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 9203.57,
+          "forward_ms": 531.99,
+          "bf16_kv_gib": 0.5618
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 574.13
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_23>",
+            "<leaf_24>",
+            "<leaf_42>"
+          ],
+          "n_total_leaves": 52,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 563.72
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 1370.91,
+          "suffix_tokens": 922
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 3771.72,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 807.19
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 801.22
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 801.52
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 798.07
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 11,
+        "_id": "66fa7f1dbb02136c067c6e6b",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 15767,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 11316.81,
+          "forward_ms": 542.09,
+          "bf16_kv_gib": 0.6373
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 600.67
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_38>",
+            "<leaf_53>"
+          ],
+          "n_total_leaves": 62,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 583.26
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 1450.03,
+          "suffix_tokens": 924
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 4054.33,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 866.77
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 869.69
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 868.64
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 865.97
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 12,
+        "_id": "6703fc69bb02136c067cd7c2",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 20475,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": true,
+          "prefill_ms": 14982.49,
+          "forward_ms": 631.87,
+          "bf16_kv_gib": 0.7809
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 708.73
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_14>",
+            "<leaf_15>",
+            "<leaf_16>"
+          ],
+          "n_total_leaves": 80,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 602.52
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 1651.26,
+          "suffix_tokens": 1255
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 4773.88,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 1048.74
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 1037.44
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 1039.95
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 1045.23
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 13,
+        "_id": "66f56c9c821e116aacb33a45",
+        "domain": "Long In-context Learning",
+        "difficulty": "hard",
+        "context_tokens": 27984,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 22252.97,
+          "forward_ms": 588.29,
+          "bf16_kv_gib": 1.0101
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 636.86
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_06>",
+            "<leaf_35>",
+            "<leaf_43>"
+          ],
+          "n_total_leaves": 110,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 608.03
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 1581.8,
+          "suffix_tokens": 900
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 4556.6,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 973.77
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 998.04
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 990.02
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 986.74
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 14,
+        "_id": "66ee8bab821e116aacb21e44",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 31683,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 25521.26,
+          "forward_ms": 564.91,
+          "bf16_kv_gib": 1.123
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 662.61
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_10>",
+            "<leaf_13>",
+            "<leaf_24>"
+          ],
+          "n_total_leaves": 124,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 586.19
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 1582.11,
+          "suffix_tokens": 881
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 4566.67,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 995.92
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 998.45
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 991.79
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 994.33
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 15,
+        "_id": "66ebca1e5a08c7b9b35df5e8",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 18647,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 13763.86,
+          "forward_ms": 602.01,
+          "bf16_kv_gib": 0.7252
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 632.07
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_04>",
+            "<leaf_11>",
+            "<leaf_34>"
+          ],
+          "n_total_leaves": 73,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 586.88
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 1507.53,
+          "suffix_tokens": 1053
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 4255.7,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 920.65
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 917.07
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 910.34
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 920.76
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 16,
+        "_id": "66f578fa821e116aacb33c58",
+        "domain": "Long In-context Learning",
+        "difficulty": "hard",
+        "context_tokens": 27861,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 22124.68,
+          "forward_ms": 642.17,
+          "bf16_kv_gib": 1.0063
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 705.06
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_66>",
+            "<leaf_67>",
+            "<leaf_102>"
+          ],
+          "n_total_leaves": 109,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 621.24
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 1689.64,
+          "suffix_tokens": 1093
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 4926.03,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 1068.4
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 1076.33
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 1090.18
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 1069.87
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 17,
+        "_id": "66f78ecfbb02136c067c2f12",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 16341,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 11555.4,
+          "forward_ms": 564.13,
+          "bf16_kv_gib": 0.6548
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 613.8
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_01>",
+            "<leaf_35>"
+          ],
+          "n_total_leaves": 64,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 583.08
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 1479.41,
+          "suffix_tokens": 948
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 4167.41,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 896.33
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 895.57
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 896.81
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 895.62
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 18,
+        "_id": "66ebda775a08c7b9b35e0dcb",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 16344,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 11560.22,
+          "forward_ms": 534.08,
+          "bf16_kv_gib": 0.6549
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 579.13
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_05>",
+            "<leaf_18>",
+            "<leaf_22>"
+          ],
+          "n_total_leaves": 64,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 575.76
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 1426.2,
+          "suffix_tokens": 887
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 3958.64,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 850.44
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 839.46
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 843.74
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 849.24
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 19,
+        "_id": "66f41348821e116aacb30c89",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 12571,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": false,
+          "prefill_ms": 8958.6,
+          "forward_ms": 564.02,
+          "bf16_kv_gib": 0.5397
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 601.09
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_01>",
+            "<leaf_21>",
+            "<leaf_43>"
+          ],
+          "n_total_leaves": 50,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 582.74
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 1441.23,
+          "suffix_tokens": 976
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 4001.22,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 858.49
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 852.9
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 853.79
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 853.3
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 20,
+        "_id": "6709d44abb02136c067d1d5d",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 20028,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "B",
+          "correct": true,
+          "prefill_ms": 14747.85,
+          "forward_ms": 614.48,
+          "bf16_kv_gib": 0.7673
+        },
+        "v204_base_arm_b": {
+          "pred": "B",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 685.16
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_13>",
+            "<leaf_14>",
+            "<leaf_16>"
+          ],
+          "n_total_leaves": 79,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 600.39
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 1607.61,
+          "suffix_tokens": 1113
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 4640.13,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 1007.22
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 1014.01
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 1008.0
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 1010.51
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 21,
+        "_id": "66f96115bb02136c067c541c",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 22850,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 17262.88,
+          "forward_ms": 670.16,
+          "bf16_kv_gib": 0.8534
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 721.41
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_01>",
+            "<leaf_15>"
+          ],
+          "n_total_leaves": 90,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 599.01
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 1739.39,
+          "suffix_tokens": 1284
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 5148.49,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 1140.38
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 1135.64
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 1135.6
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "C",
+              "canonical_best": "B",
+              "wall_ms": 1137.86
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 22,
+        "_id": "66ec1de5821e116aacb1adca",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 15535,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 11340.57,
+          "forward_ms": 574.71,
+          "bf16_kv_gib": 0.6302
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 628.31
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_15>",
+            "<leaf_16>",
+            "<leaf_17>"
+          ],
+          "n_total_leaves": 61,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 595.77
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 1525.01,
+          "suffix_tokens": 1046
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 4346.24,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 929.24
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 929.31
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 934.76
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 957.17
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 23,
+        "_id": "66f14c70821e116aacb271ee",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 24688,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": false,
+          "prefill_ms": 19235.55,
+          "forward_ms": 633.43,
+          "bf16_kv_gib": 0.9095
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 667.54
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_06>",
+            "<leaf_15>",
+            "<leaf_17>"
+          ],
+          "n_total_leaves": 97,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 611.08
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 1635.04,
+          "suffix_tokens": 999
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 4699.79,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 1023.96
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 1027.09
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 1017.45
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 1020.2
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 24,
+        "_id": "66f2b676821e116aacb2b27a",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 13027,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 9045.45,
+          "forward_ms": 605.88,
+          "bf16_kv_gib": 0.5536
+        },
+        "v204_base_arm_b": {
+          "pred": "B",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 654.05
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_07>",
+            "<leaf_28>"
+          ],
+          "n_total_leaves": 51,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 595.0
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 1502.38,
+          "suffix_tokens": 1201
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 4213.09,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 907.38
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 909.19
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 900.7
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "C",
+              "canonical_best": "B",
+              "wall_ms": 900.82
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 25,
+        "_id": "66f95126bb02136c067c5070",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 28247,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 22232.77,
+          "forward_ms": 579.65,
+          "bf16_kv_gib": 1.0181
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 652.87
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_16>",
+            "<leaf_76>"
+          ],
+          "n_total_leaves": 111,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 613.51
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 1594.63,
+          "suffix_tokens": 949
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 4571.53,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 981.12
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 992.58
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 1000.54
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 983.77
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 26,
+        "_id": "66f67c18bb02136c067c21b8",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 23861,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 18175.89,
+          "forward_ms": 578.62,
+          "bf16_kv_gib": 0.8843
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 656.04
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_01>",
+            "<leaf_10>"
+          ],
+          "n_total_leaves": 94,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 598.6
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 1549.35,
+          "suffix_tokens": 959
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 4332.02,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 950.75
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 926.25
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 925.82
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 930.6
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 27,
+        "_id": "66fab4bfbb02136c067c754c",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 16589,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 12117.13,
+          "forward_ms": 533.75,
+          "bf16_kv_gib": 0.6624
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 588.55
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_01>",
+            "<leaf_05>",
+            "<leaf_30>"
+          ],
+          "n_total_leaves": 65,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 567.24
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 1367.97,
+          "suffix_tokens": 889
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 3776.41,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 800.73
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 810.8
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 798.34
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 799.3
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 28,
+        "_id": "66ebc7445a08c7b9b35df155",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 28143,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 22190.81,
+          "forward_ms": 775.24,
+          "bf16_kv_gib": 1.015
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 840.2
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_04>",
+            "<leaf_59>"
+          ],
+          "n_total_leaves": 110,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 624.9
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 2059.68,
+          "suffix_tokens": 1446
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 6345.01,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 1434.78
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 1428.75
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 1426.94
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 1429.64
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 29,
+        "_id": "67062fbfbb02136c067cf66a",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 21599,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 16239.76,
+          "forward_ms": 614.71,
+          "bf16_kv_gib": 0.8152
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 662.67
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_13>",
+            "<leaf_29>",
+            "<leaf_43>"
+          ],
+          "n_total_leaves": 85,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 598.12
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 1660.58,
+          "suffix_tokens": 1096
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 4853.34,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 1062.46
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 1059.95
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 1072.75
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 1060.06
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 30,
+        "_id": "66f52c6d821e116aacb32cb0",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 17011,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 12183.59,
+          "forward_ms": 543.38,
+          "bf16_kv_gib": 0.6752
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 617.31
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_06>",
+            "<leaf_18>",
+            "<leaf_29>"
+          ],
+          "n_total_leaves": 67,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 574.59
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 1419.84,
+          "suffix_tokens": 927
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 3896.83,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 845.25
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 824.94
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 827.83
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 824.22
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 31,
+        "_id": "66f8c6b4bb02136c067c4480",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 13973,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": false,
+          "prefill_ms": 9844.21,
+          "forward_ms": 564.76,
+          "bf16_kv_gib": 0.5825
+        },
+        "v204_base_arm_b": {
+          "pred": "B",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 604.44
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_01>",
+            "<leaf_06>"
+          ],
+          "n_total_leaves": 55,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 581.37
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 1416.73,
+          "suffix_tokens": 1025
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 3921.4,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 835.36
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 838.33
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 832.12
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 834.22
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 32,
+        "_id": "6704a442bb02136c067cdd91",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 17291,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 12293.35,
+          "forward_ms": 588.93,
+          "bf16_kv_gib": 0.6838
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 653.35
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_06>",
+            "<leaf_49>"
+          ],
+          "n_total_leaves": 68,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 578.56
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 1479.3,
+          "suffix_tokens": 1061
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 4154.08,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 900.74
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 893.52
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 890.26
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 891.01
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 33,
+        "_id": "66fcf2f2bb02136c067c9169",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 23283,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "B",
+          "correct": true,
+          "prefill_ms": 17394.72,
+          "forward_ms": 634.03,
+          "bf16_kv_gib": 0.8666
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 720.01
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_03>",
+            "<leaf_14>"
+          ],
+          "n_total_leaves": 91,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 610.59
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 1726.62,
+          "suffix_tokens": 1132
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 5054.1,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 1116.03
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 1118.84
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 1102.9
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 1105.74
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 34,
+        "_id": "66ec0f3c821e116aacb19d70",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 27007,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": true,
+          "prefill_ms": 21202.01,
+          "forward_ms": 598.17,
+          "bf16_kv_gib": 0.9803
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 650.14
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_21>",
+            "<leaf_40>",
+            "<leaf_41>"
+          ],
+          "n_total_leaves": 106,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 607.41
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 1650.26,
+          "suffix_tokens": 924
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 4805.57,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 1042.85
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 1052.94
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 1047.62
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 1054.76
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 35,
+        "_id": "66f41e45821e116aacb30ec3",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 14387,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": false,
+          "prefill_ms": 10424.14,
+          "forward_ms": 601.56,
+          "bf16_kv_gib": 0.5952
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 644.81
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_05>",
+            "<leaf_07>",
+            "<leaf_17>"
+          ],
+          "n_total_leaves": 57,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 615.26
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 1548.73,
+          "suffix_tokens": 1074
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 4353.33,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 933.47
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 943.96
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 932.57
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 928.07
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 36,
+        "_id": "66ec2fde821e116aacb1bd18",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 21770,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 16403.04,
+          "forward_ms": 608.51,
+          "bf16_kv_gib": 0.8205
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 662.58
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_23>",
+            "<leaf_25>",
+            "<leaf_48>"
+          ],
+          "n_total_leaves": 86,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 616.44
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 1613.34,
+          "suffix_tokens": 1078
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 4571.15,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 996.9
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 985.35
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 987.35
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 985.11
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 37,
+        "_id": "66fc0152bb02136c067c8826",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 28385,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 22297.75,
+          "forward_ms": 588.02,
+          "bf16_kv_gib": 1.0223
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 680.09
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_13>",
+            "<leaf_24>",
+            "<leaf_50>"
+          ],
+          "n_total_leaves": 111,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 612.91
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 1604.9,
+          "suffix_tokens": 955
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 4580.13,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 991.99
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 991.54
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 989.27
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 994.41
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 38,
+        "_id": "66ec25a5821e116aacb1b5d1",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 14705,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 10507.22,
+          "forward_ms": 552.74,
+          "bf16_kv_gib": 0.6049
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 628.79
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_16>",
+            "<leaf_17>"
+          ],
+          "n_total_leaves": 58,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 576.55
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 1469.61,
+          "suffix_tokens": 974
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 4133.23,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 893.06
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 887.99
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 885.73
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 889.9
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 39,
+        "_id": "6701cda0bb02136c067cb6eb",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 18764,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": false,
+          "prefill_ms": 13930.44,
+          "forward_ms": 560.32,
+          "bf16_kv_gib": 0.7287
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 616.1
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_03>",
+            "<leaf_33>",
+            "<leaf_55>"
+          ],
+          "n_total_leaves": 74,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 572.25
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 1453.45,
+          "suffix_tokens": 960
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": false,
+          "wall_ms": 4124.37,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 881.2
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 891.89
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 889.4
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 889.63
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 40,
+        "_id": "66ebe30a5a08c7b9b35e1693",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 17654,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": false,
+          "prefill_ms": 13017.94,
+          "forward_ms": 557.11,
+          "bf16_kv_gib": 0.6949
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 606.34
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_01>",
+            "<leaf_06>",
+            "<leaf_20>"
+          ],
+          "n_total_leaves": 69,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 576.04
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 1461.61,
+          "suffix_tokens": 943
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 4118.71,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 885.57
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 880.58
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 889.17
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 887.35
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 41,
+        "_id": "66f3abe6821e116aacb2e1d2",
+        "domain": "Multi-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 12091,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 8322.61,
+          "forward_ms": 552.63,
+          "bf16_kv_gib": 0.5251
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 603.43
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_34>",
+            "<leaf_36>"
+          ],
+          "n_total_leaves": 48,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 576.44
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 1404.82,
+          "suffix_tokens": 946
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 3882.4,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 828.38
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "B",
+              "canonical_best": "C",
+              "wall_ms": 824.2
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "A",
+              "canonical_best": "C",
+              "wall_ms": 823.51
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 829.87
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 42,
+        "_id": "66eefa2f821e116aacb2284f",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 27725,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": true,
+          "prefill_ms": 21965.12,
+          "forward_ms": 569.06,
+          "bf16_kv_gib": 1.0022
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 631.82
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_07>",
+            "<leaf_19>",
+            "<leaf_47>"
+          ],
+          "n_total_leaves": 109,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 611.05
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 1586.52,
+          "suffix_tokens": 921
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 4458.22,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 975.47
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 959.4
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 957.37
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "C",
+              "canonical_best": "B",
+              "wall_ms": 954.94
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 43,
+        "_id": "66ee490e821e116aacb2149c",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 19950,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "C",
+          "correct": true,
+          "prefill_ms": 14957.81,
+          "forward_ms": 590.81,
+          "bf16_kv_gib": 0.7649
+        },
+        "v204_base_arm_b": {
+          "pred": "C",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 648.5
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_01>",
+            "<leaf_03>",
+            "<leaf_11>"
+          ],
+          "n_total_leaves": 78,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 608.88
+        },
+        "kv_native_arm_b": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 1534.37,
+          "suffix_tokens": 998
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 4309.16,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "C",
+              "canonical_best": "C",
+              "wall_ms": 925.49
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 918.11
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 930.72
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 925.96
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 44,
+        "_id": "66f91f2cbb02136c067c4b1e",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 14058,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": false,
+          "prefill_ms": 9777.86,
+          "forward_ms": 554.15,
+          "bf16_kv_gib": 0.5851
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 601.69
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_02>",
+            "<leaf_07>",
+            "<leaf_11>"
+          ],
+          "n_total_leaves": 55,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 581.0
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 1427.11,
+          "suffix_tokens": 949
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": false,
+          "wall_ms": 3943.77,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 846.11
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 834.87
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 842.74
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "C",
+              "canonical_best": "B",
+              "wall_ms": 839.05
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 45,
+        "_id": "66f10d67821e116aacb268d0",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 19745,
+        "gold": "B",
+        "stock_bf16": {
+          "pred": "B",
+          "correct": true,
+          "prefill_ms": 14700.2,
+          "forward_ms": 638.73,
+          "bf16_kv_gib": 0.7587
+        },
+        "v204_base_arm_b": {
+          "pred": "B",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 701.38
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_26>",
+            "<leaf_33>",
+            "<leaf_34>"
+          ],
+          "n_total_leaves": 78,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 600.86
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 1665.95,
+          "suffix_tokens": 1164
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": true,
+          "wall_ms": 4892.37,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 1065.09
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 1069.78
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 1073.05
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "C",
+              "canonical_best": "B",
+              "wall_ms": 1083.59
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 46,
+        "_id": "66f58d6c821e116aacb33e76",
+        "domain": "Single-Document QA",
+        "difficulty": "easy",
+        "context_tokens": 16705,
+        "gold": "C",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": false,
+          "prefill_ms": 12240.52,
+          "forward_ms": 524.43,
+          "bf16_kv_gib": 0.6659
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "C",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "C",
+          "correct": true,
+          "wall_ms": 591.44
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_41>",
+            "<leaf_44>",
+            "<leaf_48>"
+          ],
+          "n_total_leaves": 66,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 575.8
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": false,
+          "wall_ms": 1456.18,
+          "suffix_tokens": 900
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 4114.0,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 880.38
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 877.45
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 883.07
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "D",
+              "canonical_best": "C",
+              "wall_ms": 897.3
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 47,
+        "_id": "66eefe85821e116aacb228dc",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 30767,
+        "gold": "A",
+        "stock_bf16": {
+          "pred": "A",
+          "correct": true,
+          "prefill_ms": 25260.81,
+          "forward_ms": 633.1,
+          "bf16_kv_gib": 1.095
+        },
+        "v204_base_arm_b": {
+          "pred": "A",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 720.27
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_00>",
+            "<leaf_54>",
+            "<leaf_57>"
+          ],
+          "n_total_leaves": 121,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 636.02
+        },
+        "kv_native_arm_b": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 1729.84,
+          "suffix_tokens": 1055
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "A",
+          "correct": true,
+          "wall_ms": 5003.76,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "A",
+              "canonical_best": "A",
+              "wall_ms": 1093.82
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "D",
+              "canonical_best": "A",
+              "wall_ms": 1092.15
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "C",
+              "canonical_best": "A",
+              "wall_ms": 1093.39
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "B",
+              "canonical_best": "A",
+              "wall_ms": 1088.39
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 48,
+        "_id": "66f618f1bb02136c067c16f9",
+        "domain": "Single-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 18614,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "B",
+          "correct": false,
+          "prefill_ms": 13911.83,
+          "forward_ms": 544.83,
+          "bf16_kv_gib": 0.7242
+        },
+        "v204_base_arm_b": {
+          "pred": "B",
+          "correct": false
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false
+        },
+        "trained_arm_b_noinj": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 619.22
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_02>",
+            "<leaf_05>",
+            "<leaf_09>"
+          ],
+          "n_total_leaves": 73,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 589.63
+        },
+        "kv_native_arm_b": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 1496.51,
+          "suffix_tokens": 951
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "B",
+          "correct": false,
+          "wall_ms": 4229.42,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "B",
+              "canonical_best": "B",
+              "wall_ms": 906.88
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "A",
+              "canonical_best": "B",
+              "wall_ms": 910.8
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "D",
+              "canonical_best": "B",
+              "wall_ms": 915.38
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "C",
+              "canonical_best": "B",
+              "wall_ms": 906.73
+            }
+          ]
+        }
+      },
+      {
+        "task_idx": 49,
+        "_id": "66fa6867bb02136c067c6b3b",
+        "domain": "Multi-Document QA",
+        "difficulty": "hard",
+        "context_tokens": 24855,
+        "gold": "D",
+        "stock_bf16": {
+          "pred": "D",
+          "correct": true,
+          "prefill_ms": 19336.82,
+          "forward_ms": 638.19,
+          "bf16_kv_gib": 0.9146
+        },
+        "v204_base_arm_b": {
+          "pred": "D",
+          "correct": true
+        },
+        "v204_base_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true
+        },
+        "trained_arm_b_noinj": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 715.44
+        },
+        "leaf_injection": {
+          "selected_leaves": [
+            "<leaf_02>",
+            "<leaf_11>",
+            "<leaf_44>"
+          ],
+          "n_total_leaves": 98,
+          "used_global_nope_layers": 8,
+          "injected_tokens": 720,
+          "retrieve_ms": 618.43
+        },
+        "kv_native_arm_b": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 1790.97,
+          "suffix_tokens": 1168
+        },
+        "kv_native_arm_c1_cyclic4": {
+          "pred": "D",
+          "correct": true,
+          "wall_ms": 5289.71,
+          "branches": [
+            {
+              "name": "rot0_ABCD",
+              "perm": "ABCD",
+              "display_best": "D",
+              "canonical_best": "D",
+              "wall_ms": 1172.54
+            },
+            {
+              "name": "rot1_BCDA",
+              "perm": "BCDA",
+              "display_best": "C",
+              "canonical_best": "D",
+              "wall_ms": 1165.28
+            },
+            {
+              "name": "rot2_CDAB",
+              "perm": "CDAB",
+              "display_best": "B",
+              "canonical_best": "D",
+              "wall_ms": 1169.6
+            },
+            {
+              "name": "rot3_DABC",
+              "perm": "DABC",
+              "display_best": "A",
+              "canonical_best": "D",
+              "wall_ms": 1163.87
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

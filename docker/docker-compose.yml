@@ -1,0 +1,47 @@
+services:
+  kvhawk-gateway:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.cuda
+    image: kvhawk:v1.2.0-cuda
+    container_name: kvhawk-up-gateway
+    restart: unless-stopped
+    ports:
+      - "${KVHAWK_PORT:-8742}:8742"
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - KVHAWK_TIER=${KVHAWK_TIER:-auto}
+      - KVHAWK_UPSTREAM_URL=${KVHAWK_UPSTREAM_URL:-}
+      - KVHAWK_UPSTREAM_MODEL=${KVHAWK_UPSTREAM_MODEL:-}
+    volumes:
+      - "${KVHAWK_REPO_PATH:-..}:/repo:rw"
+      - kvhawk_cache:/cache/kvhawk
+      - hf_cache:/cache/huggingface
+    command:
+      - "up"
+      - "/repo"
+      - "--gpu"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8742"
+      - "--local-first"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8742/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  kvhawk_cache:
+  hf_cache:

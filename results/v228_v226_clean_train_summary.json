@@ -1,0 +1,52 @@
+{
+  "schema": "kvhawk.train_v226_clean_taskblind/v2.2.8",
+  "mode": "live_gpu",
+  "corpus": {
+    "num_source_files": 472,
+    "num_chunks": 6088,
+    "total_tokens": 3211695,
+    "stdlib_tokens": 2986541,
+    "prose_tokens": 225154,
+    "disjointness_verified": true
+  },
+  "loss_config": {
+    "answer_kl_weight": 1.0,
+    "qat_final_fraction": 0.35,
+    "total_steps": 400,
+    "bf16_steps": 260,
+    "qat_steps": 140,
+    "span_jitter_events": 137494
+  },
+  "frozen_hub": {
+    "path": "/tmp/v228_v226_clean_out/v228_v226_clean_frozen_hub.pt",
+    "bytes": 3148620,
+    "effective_ranks": [
+      512,
+      512,
+      512
+    ]
+  },
+  "spokes": {
+    "e2b_audit": {
+      "model_id": "google/gemma-4-E2B-it",
+      "fp16_elements": 4469466,
+      "fp16_bytes": 8938932,
+      "fp16_mb": 8.525,
+      "budget_mb": 15.0,
+      "within_budget": true
+    },
+    "e4b_audit": {
+      "model_id": "google/gemma-4-E4B-it",
+      "fp16_elements": 7475382,
+      "fp16_bytes": 14950764,
+      "fp16_mb": 14.258,
+      "budget_mb": 15.0,
+      "within_budget": true
+    },
+    "e2b_saved_bytes": 8999909,
+    "e4b_saved_bytes": 15018561
+  },
+  "loss_start": 3.0426,
+  "loss_end": 1.8398,
+  "train_elapsed_s": 650.85
+}

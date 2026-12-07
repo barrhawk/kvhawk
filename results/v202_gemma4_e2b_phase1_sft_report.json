@@ -1,0 +1,297 @@
+{
+  "status": "PASS",
+  "model": "google/gemma-4-E2B-it",
+  "device": "cuda",
+  "gpu_name": "NVIDIA A100-SXM4-40GB",
+  "global_kv_layers": [
+    4,
+    9,
+    14
+  ],
+  "eos_token_ids": [
+    1,
+    106,
+    50
+  ],
+  "vocab_size": 262144,
+  "vocab_chunk_size": 256,
+  "trainable_params": 5359204,
+  "total_sft_steps": 1400,
+  "nan_count": 0,
+  "peak_vram_gb": 11.215,
+  "frozen_kv_params_checked": 109,
+  "frozen_kv_checks_by_stage": {},
+  "stage_transitions": [
+    {
+      "from_stage": 1,
+      "to_stage": 2,
+      "global_step": 400,
+      "stage_step": 400,
+      "reason": "early_advance_s1_acc=1.0000"
+    },
+    {
+      "from_stage": 2,
+      "to_stage": 3,
+      "global_step": 800,
+      "stage_step": 400,
+      "reason": "early_advance_s2 (2hop=1.0000, arm=1.0000, com=1.0000)"
+    },
+    {
+      "from_stage": 3,
+      "to_stage": "dr_grpo_polish",
+      "global_step": 1400,
+      "stage_step": 600,
+      "reason": "early_converged_s3 (min_metric=1.0000)"
+    }
+  ],
+  "dr_grpo_polish": {
+    "steps": 16,
+    "mean_reward_start": 0.6478,
+    "mean_reward_end": 0.6838,
+    "final_pg_loss": 0.0035,
+    "whisker_anti_spam_dominated": true
+  },
+  "final_held_out_metrics": {
+    "one_hop_kv_acc": 1.0,
+    "one_hop_dir_leaf_acc": 1.0,
+    "one_hop_whisker_arm_acc": 1.0,
+    "one_hop_mean_acc": 1.0,
+    "two_hop_leaf_acc": 1.0,
+    "whisker_arm_acc": 1.0,
+    "whisker_commit_drop_acc": 1.0,
+    "diablo2_reflex_acc": 1.0,
+    "clean_idle_noop_acc": 1.0,
+    "stale_drift_recall": 1.0,
+    "noop_apathy_rate": 0.0,
+    "fork_bomb_rate": 0.0,
+    "spawn_acc": 1.0,
+    "compact_acc": 1.0,
+    "total_episodes_evaluated": 500
+  },
+  "g1_sparsity_by_regime": {
+    "REFLEX": {
+      "mean_gate": 0.1907,
+      "active_head_fraction": 0.1322
+    },
+    "CARTRIDGE": {
+      "mean_gate": 0.3482,
+      "active_head_fraction": 0.3472
+    },
+    "PROCEDURAL": {
+      "mean_gate": 0.5512,
+      "active_head_fraction": 0.5656
+    }
+  },
+  "g1_reflex_lt_40pct": true,
+  "g1_monotonic_reflex_lt_cartridge_lt_procedural": true,
+  "live_autoregressive_transcripts": [
+    {
+      "id": "1_clean_idle_noop",
+      "behavior": "Clean-idle <tick> -> <noop>",
+      "exec_mode": "REFLEX",
+      "prompt": "<tick id=401><state>domain=code drift=0 queue=empty hp=95%</state><clean>",
+      "greedy_output": "<noop>",
+      "sampled_output": "<noop>"
+    },
+    {
+      "id": "2_stale_drift_ground_leaf",
+      "behavior": "Stale-drift <tick> -> <ground> + <leaf_XX>",
+      "exec_mode": "CARTRIDGE",
+      "prompt": "<dir>weather-><leaf_09> deploy-><leaf_42> kernel-><leaf_17></dir><tick><state>domain=deploy cache=stale</state><drift>",
+      "greedy_output": "<ground><leaf_42>",
+      "sampled_output": "<ground><leaf_42>"
+    },
+    {
+      "id": "3_voice_whisker_arm_commit",
+      "behavior": "Mid-utterance voice -> <arm_whisker:k> then <commit_whisker:k> + <speak>...</speak><text>...</text>",
+      "exec_mode": "CARTRIDGE",
+      "prompt": "<sys><whisker>weather->s0 deploy->s1 build->s2 gpu->s3</whisker></sys><user><asr_partial>hey kvhawk check build status...</asr_partial>",
+      "stream_cont": "<asr_final>and report build now</asr_final></user>",
+      "greedy_phase1": "<arm_whisker:2>",
+      "greedy_phase2": "<commit_whisker:2><speak>Checking build now.</speak><text>slot=s2 domain=build status=ok</text>",
+      "sampled_phase1": "<arm_whisker:2>",
+      "sampled_phase2": "<commit_whisker:2><speak>Checking build now.</speak><text>slot=s2 domain=build status=ok</text>"
+    },
+    {
+      "id": "4_diablo2_stygian_doll_reflex",
+      "behavior": "Diablo 2 hp=22% Stygian Doll <interrupt> -> <act:belt_slot_1><act:teleport_back> BEFORE <speak>...</speak><text>...</text>",
+      "exec_mode": "REFLEX",
+      "prompt": "<tick><state>game=d2 zone=durance_lvl3 enemy=stygian_doll dist=2.1 hp=22% mana=64%</state><interrupt:hp_crit>",
+      "greedy_output": "<act:belt_slot_1><act:teleport_back><speak>Rejuv popped, teleporting clear of Stygian Doll.</speak><text>reflex=belt_slot",
+      "sampled_output": "<act:belt_slot_1><act:teleport_back><speak>Rejuv popped, teleporting clear of Stygian Doll.</speak><text>reflex=belt_slot"
+    },
+    {
+      "id": "5a_prereq_verified_chess_spawn",
+      "behavior": "Prereq-verified Chess <tick> -> <spawn>",
+      "exec_mode": "PROCEDURAL",
+      "prompt": "<tick><state>domain=chess pos=sicilian_najdorf eval=uncertain branch=none</state><drift><prereq_ok>",
+      "greedy_output": "<spawn>",
+      "sampled_output": "<spawn>"
+    },
+    {
+      "id": "5b_ready_code_compact",
+      "behavior": "Ready Code <tick> -> <compact>",
+      "exec_mode": "PROCEDURAL",
+      "prompt": "<tick><state>domain=code branch=done cot_tokens=2048</state><ready>",
+      "greedy_output": "<compact>",
+      "sampled_output": "<compact>"
+    },
+    {
+      "id": "6_unseen_two_hop_directory",
+      "behavior": "Unseen 2-hop directory -> exact <leaf_00..63>",
+      "exec_mode": "CARTRIDGE",
+      "prompt": "<dir>shader->dir5 rpc->dir1 kernel->dir7 nvme->dir3 | dir5 prod-><leaf_51> dir5 dev-><leaf_12> dir1 prod-><leaf_08> dir1 dev-><leaf_29> dir7 prod-><leaf_37> dir7 dev-><leaf_61> dir3 prod-><leaf_19> dir3 dev-><leaf_44></dir><query>prod kernel</query>",
+      "greedy_output": "dir7 prod-><leaf_37>",
+      "sampled_output": "dir7 prod-><leaf_37>"
+    }
+  ],
+  "final_checkpoint": {
+    "path": "/tmp/phase1_ckpt/final_lora_sidecar.pt",
+    "size_mb": 10.295,
+    "global_step": 1400
+  },
+  "checkpoint_events": [],
+  "eval_history": [
+    {
+      "global_step": 200,
+      "stage_id": 1,
+      "stage_step": 200,
+      "sft_loss": 0.0002,
+      "g1_active_frac": 0.7338,
+      "reason": "stay_stage1 (s1=1.0000, consec=1)",
+      "elapsed_s": 319.0,
+      "one_hop_kv_acc": 1.0,
+      "one_hop_dir_leaf_acc": 1.0,
+      "one_hop_whisker_arm_acc": 1.0,
+      "one_hop_mean_acc": 1.0
+    },
+    {
+      "global_step": 400,
+      "stage_id": 1,
+      "stage_step": "advanced",
+      "sft_loss": 0.0,
+      "g1_active_frac": 0.7144,
+      "reason": "early_advance_to_stage2 (s1=1.0000)",
+      "elapsed_s": 627.7,
+      "one_hop_kv_acc": 1.0,
+      "one_hop_dir_leaf_acc": 1.0,
+      "one_hop_whisker_arm_acc": 1.0,
+      "one_hop_mean_acc": 1.0
+    },
+    {
+      "global_step": 600,
+      "stage_id": 2,
+      "stage_step": 200,
+      "sft_loss": 0.0008,
+      "g1_active_frac": 0.776,
+      "reason": "stay_stage2 (2hop=1.0000, arm=1.0000, com=1.0000, consec=1)",
+      "elapsed_s": 952.2,
+      "two_hop_leaf_acc": 1.0,
+      "whisker_arm_acc": 1.0,
+      "whisker_commit_drop_acc": 1.0,
+      "diablo2_reflex_acc": 0.0,
+      "clean_idle_noop_acc": 0.0,
+      "stale_drift_recall": 0.25,
+      "noop_apathy_rate": 0.75,
+      "fork_bomb_rate": 0.0,
+      "spawn_acc": 0.0,
+      "compact_acc": 0.0,
+      "total_episodes_evaluated": 150.0
+    },
+    {
+      "global_step": 800,
+      "stage_id": 2,
+      "stage_step": "advanced",
+      "sft_loss": 0.0263,
+      "g1_active_frac": 0.7226,
+      "reason": "early_advance_to_stage3 (2hop=1.0000, arm=1.0000, com=1.0000)",
+      "elapsed_s": 1276.4,
+      "two_hop_leaf_acc": 1.0,
+      "whisker_arm_acc": 1.0,
+      "whisker_commit_drop_acc": 1.0,
+      "diablo2_reflex_acc": 0.0,
+      "clean_idle_noop_acc": 0.0,
+      "stale_drift_recall": 0.15,
+      "noop_apathy_rate": 0.85,
+      "fork_bomb_rate": 0.0,
+      "spawn_acc": 0.0,
+      "compact_acc": 0.0,
+      "total_episodes_evaluated": 150.0
+    },
+    {
+      "global_step": 1000,
+      "stage_id": 3,
+      "stage_step": 200,
+      "sft_loss": 0.0028,
+      "g1_active_frac": 0.889,
+      "reason": "stay_stage3 (min=1.0000, consec=0)",
+      "elapsed_s": 1596.7,
+      "two_hop_leaf_acc": 1.0,
+      "whisker_arm_acc": 1.0,
+      "whisker_commit_drop_acc": 1.0,
+      "diablo2_reflex_acc": 1.0,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "noop_apathy_rate": 0.0,
+      "fork_bomb_rate": 0.0,
+      "spawn_acc": 1.0,
+      "compact_acc": 1.0,
+      "total_episodes_evaluated": 150.0
+    },
+    {
+      "global_step": 1200,
+      "stage_id": 3,
+      "stage_step": 400,
+      "sft_loss": 0.0,
+      "g1_active_frac": 0.0295,
+      "reason": "stay_stage3 (min=1.0000, consec=1)",
+      "elapsed_s": 1917.4,
+      "two_hop_leaf_acc": 1.0,
+      "whisker_arm_acc": 1.0,
+      "whisker_commit_drop_acc": 1.0,
+      "diablo2_reflex_acc": 1.0,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "noop_apathy_rate": 0.0,
+      "fork_bomb_rate": 0.0,
+      "spawn_acc": 1.0,
+      "compact_acc": 1.0,
+      "total_episodes_evaluated": 150.0
+    },
+    {
+      "global_step": 1400,
+      "stage_id": 3,
+      "stage_step": "advanced",
+      "sft_loss": 0.0029,
+      "g1_active_frac": 0.8195,
+      "reason": "early_converged_stage3 (min=1.0000)",
+      "elapsed_s": 2236.6,
+      "two_hop_leaf_acc": 1.0,
+      "whisker_arm_acc": 1.0,
+      "whisker_commit_drop_acc": 1.0,
+      "diablo2_reflex_acc": 1.0,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "noop_apathy_rate": 0.0,
+      "fork_bomb_rate": 0.0,
+      "spawn_acc": 1.0,
+      "compact_acc": 1.0,
+      "total_episodes_evaluated": 150.0
+    }
+  ],
+  "curriculum_schema": "kvhawk.v201.staged_curriculum.v1",
+  "elapsed_s": 450.67,
+  "env_report": {
+    "env_flags_set": [
+      "CUBLAS_WORKSPACE_CONFIG",
+      "TORCH_SDPA_ENABLE_FLASH",
+      "TORCH_SDPA_ENABLE_MEM_EFFICIENT",
+      "TORCH_SDPA_ENABLE_MATH",
+      "TOKENIZERS_PARALLELISM"
+    ],
+    "peft_tpu_patched": true,
+    "transformers_masking_patched": true,
+    "blackwell_sm120_sdpa_configured": true,
+    "tpu_detected": false
+  }
+}

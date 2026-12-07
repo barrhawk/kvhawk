@@ -40,14 +40,29 @@ jobs:
           TRITON_INTERPRET=1 pytest -v \
             --ignore=tests/test_frontier_phase2_selector_cpu.py \
             --ignore=tests/test_fused_rope_paging_cpu.py \
+            --ignore=tests/test_hop_probe_cpu.py \
             --ignore=tests/test_stage25_dynamic_kv_repo_cpu.py \
             --ignore=tests/test_stage25_flat_nvme_cpu.py \
             --ignore=tests/test_stage25_linux_kernel_cpu.py \
             --ignore=tests/test_stage2_nope_router_cpu.py \
+            --ignore=tests/test_triton_mount_cpu.py \
             --ignore=tests/test_triton_turboquant_cpu.py \
             --ignore=tests/test_turboquant_paging_cpu.py \
             --ignore=tests/test_twoptr_kvlayer_swap_cpu.py \
-            --ignore=tests/test_v02_code_router_cpu.py
+            --ignore=tests/test_v02_code_router_cpu.py \
+            --ignore=tests/test_v061_l4_kernel_polish_cpu.py \
+            --ignore=tests/test_v080_fused_dual_kv_cpu.py \
+            --ignore=tests/test_v082_uint32_pareto_cpu.py \
+            --ignore=tests/test_v200_whisker_zero_cpu.py \
+            --ignore=tests/test_v200_world_state_torch_cpu.py \
+            --ignore=tests/test_v202_gemma4_phase1_sft_cpu.py \
+            --ignore=tests/test_v206_inkling_primitives_cpu.py \
+            --ignore=tests/test_v208_inkling_dualmask_cpu.py \
+            --ignore=tests/test_v225_utf8_span_lattice_cpu.py \
+            --ignore=tests/test_v228_strict_kvlight_cpu.py \
+            --ignore=tests/test_v229_platos_cave_trickshot_cpu.py \
+            --ignore=tests/test_v231_inverted_trickshot_cpu.py \
+            --ignore=tests/test_v243_pls_hub_cpu.py
 
       - name: Run full TRITON_INTERPRET suite (Linux py3.12)
         if: runner.os == 'Linux' && matrix.python-version == '3.12'
@@ -75,7 +90,13 @@ jobs:
             tests/test_w4a16_26b_cpu.py \
             tests/test_kvh025_fca_cpu.py \
             tests/test_v071_hypic_cpu.py \
-            tests/test_v071_ridge_fcd_security_cpu.py
+            tests/test_v071_ridge_fcd_security_cpu.py \
+            tests/test_triton_mount_cpu.py \
+            tests/test_v220_kvlight_cpu.py \
+            tests/test_v225_utf8_span_lattice_cpu.py \
+            tests/test_v229_platos_cave_trickshot_cpu.py \
+            tests/test_v231_inverted_trickshot_cpu.py \
+            tests/test_v243_pls_hub_cpu.py
 
   frozen-integrity:
     name: Frozen Artifact SHA-256 Integrity
@@ -84,10 +105,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify frozen Stage-1/Stage-2.5 and v0.2 checksums
+      - name: Verify frozen Stage-1/Stage-2.5, v0.2, and Plato's Light eval-rev5 checksums
         run: |
           sha256sum -c results/SHA256SUMS.txt
           sha256sum -c results/SHA256SUMS_v02.txt
+          sha256sum -c benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256
 
   packaging-hygiene:
     name: Packaging, Zero-GPU Import & Hygiene
@@ -136,7 +158,10 @@ jobs:
                   sys.argv = orig_argv
               leaked = [m for m in FORBIDDEN if m in sys.modules]
               assert not leaked, f"GPU dependency leaked during {mod_name} --help: {leaked}"
-          print("CLI --help zero-GPU import check PASSED")
+          __import__("kvhawk.light")
+          leaked_light = [m for m in FORBIDDEN if m in sys.modules]
+          assert not leaked_light, f"GPU dependency leaked during import kvhawk.light: {leaked_light}"
+          print("CLI --help + kvhawk.light zero-GPU import check PASSED")
           PY
 
       - name: Scan repository for hardcoded credentials and local-home path leaks

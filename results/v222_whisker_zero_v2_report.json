@@ -1,0 +1,542 @@
+{
+  "benchmark": "kvhawk_v222_whisker_zero_v2_kvlight_coanchored",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "peak_vram_gib": 12.858,
+  "elapsed_total_s": 955.54,
+  "param_count": 121067782,
+  "e2b_model_meta": {
+    "model_id": "google/gemma-4-E2B-it",
+    "dtype": "torch.bfloat16",
+    "num_hidden_layers": 35,
+    "num_kv_shared_layers": 20,
+    "first_kv_shared_layer_idx": 15,
+    "physical_global_layers": [
+      4,
+      9,
+      14
+    ],
+    "physical_swa_layers": [
+      0,
+      1,
+      2,
+      3,
+      5,
+      6,
+      7,
+      8,
+      10,
+      11,
+      12,
+      13
+    ],
+    "parent_by_layer_type": {
+      "sliding_attention": 13,
+      "full_attention": 14
+    },
+    "sliding_window": 512,
+    "load_time_s": 50.84,
+    "vram_allocated_gib": 9.508
+  },
+  "e2b_spoke_info": {
+    "source": "/tmp/v221_kvkey_mlp_spokes_fp16.pt",
+    "loaded_pretrained_v221": true,
+    "budget": {
+      "model_id": "google/gemma-4-E2B-it",
+      "fp16_elements": 3962892,
+      "fp16_bytes": 7925784,
+      "fp16_mb": 7.559,
+      "budget_mb": 15.0,
+      "within_budget": true
+    }
+  },
+  "config": {
+    "num_layers": 16,
+    "num_heads": 12,
+    "num_kv_heads": 4,
+    "head_dim": 128,
+    "d_model": 768,
+    "d_ff": 1824,
+    "quant_bits": 3,
+    "identity_spoke": "W = I",
+    "sft_steps": 1100,
+    "grpo_steps": 60,
+    "batch_size": 48,
+    "tether_batch_size": 16,
+    "tether_kl_weight": 0.15,
+    "tether_cos_weight": 0.05,
+    "lr": 0.0004,
+    "n_harvest_train": 2400,
+    "n_gate": 200
+  },
+  "training": {
+    "step0_random_init_loss": 8.05189037322998,
+    "grokking_curve": [
+      {
+        "step": 550,
+        "stage_id": 2,
+        "lr": 0.00034,
+        "lm_loss": 0.2971,
+        "kl_splice": 0.325,
+        "ce_spliced": 0.295,
+        "cos_align": 0.38,
+        "native_1hop": 0.3833,
+        "native_2hop": 0.1,
+        "native_compact": 0.0,
+        "gate_1hop": 0.5,
+        "gate_2hop": 0.0,
+        "gate_compact": 0.0,
+        "elapsed_s": 362.1
+      },
+      {
+        "step": 1100,
+        "stage_id": 3,
+        "lr": 4e-05,
+        "lm_loss": 0.2316,
+        "kl_splice": 0.787,
+        "ce_spliced": 0.0581,
+        "cos_align": 0.3648,
+        "native_1hop": 0.35,
+        "native_2hop": 0.25,
+        "native_compact": 1.0,
+        "gate_1hop": 0.5,
+        "gate_2hop": 0.0,
+        "gate_compact": 1.0,
+        "elapsed_s": 621.8
+      }
+    ],
+    "dr_grpo_polish": {
+      "steps": 60,
+      "mean_reward_start": 0.6584687650203704,
+      "mean_reward_end": 0.6394999980926513,
+      "final_pg_loss": -0.0
+    }
+  },
+  "verification_gate_n200": {
+    "kvlight_3bit": {
+      "n_total": 200,
+      "kvlight_mode": "3bit_kvlight_v1",
+      "overall_acc": 0.48,
+      "one_hop_acc": 0.5,
+      "two_hop_acc": 0.014285714285714285,
+      "compact_acc": 1.0,
+      "cow_all_acc": 1.0,
+      "counts": {
+        "one_hop": "35/70",
+        "two_hop": "1/70",
+        "compact_only": "30/30",
+        "cow_all": "60/60"
+      },
+      "zero_rope_flip_latency_us": {
+        "mean": 0.472,
+        "p50": 0.421,
+        "p95": 0.598
+      },
+      "mount_plus_flip_latency_us": {
+        "mean": 4402.52
+      },
+      "mean_kvlight_bytes": 80610.4,
+      "sample_predictions": [
+        {
+          "item_id": "gate_n200_0000",
+          "regime": "one_hop_kv",
+          "expected": "dir1",
+          "prediction": "dir1",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0001",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir0",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0002",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "dir6",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0003",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "dir6",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0004",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir0",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0005",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "dir6",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0006",
+          "regime": "one_hop_kv",
+          "expected": "dir2",
+          "prediction": "dir2",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0007",
+          "regime": "one_hop_kv",
+          "expected": "dir7",
+          "prediction": "dir7",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0008",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir4",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0009",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir4",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0010",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir4",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0011",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir0",
+          "hit": true
+        }
+      ]
+    },
+    "kvlight_bf16": {
+      "n_total": 200,
+      "kvlight_mode": "bf16_kvlight_v1",
+      "overall_acc": 0.48,
+      "one_hop_acc": 0.5,
+      "two_hop_acc": 0.014285714285714285,
+      "compact_acc": 1.0,
+      "cow_all_acc": 1.0,
+      "counts": {
+        "one_hop": "35/70",
+        "two_hop": "1/70",
+        "compact_only": "30/30",
+        "cow_all": "60/60"
+      },
+      "zero_rope_flip_latency_us": {
+        "mean": 0.468,
+        "p50": 0.398,
+        "p95": 0.557
+      },
+      "mount_plus_flip_latency_us": {
+        "mean": 1829.86
+      },
+      "mean_kvlight_bytes": 368486.4,
+      "sample_predictions": [
+        {
+          "item_id": "gate_n200_0000",
+          "regime": "one_hop_kv",
+          "expected": "dir1",
+          "prediction": "dir1",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0001",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir0",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0002",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "dir6",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0003",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "dir6",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0004",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir0",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0005",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "dir6",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0006",
+          "regime": "one_hop_kv",
+          "expected": "dir2",
+          "prediction": "dir2",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0007",
+          "regime": "one_hop_kv",
+          "expected": "dir7",
+          "prediction": "dir7",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0008",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir4",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0009",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir4",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0010",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir4",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0011",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir0",
+          "hit": true
+        }
+      ]
+    },
+    "no_kv_control": {
+      "n_total": 60,
+      "kvlight_mode": "no_kv_control",
+      "overall_acc": 0.11666666666666667,
+      "one_hop_acc": 0.05,
+      "two_hop_acc": 0.0,
+      "compact_acc": 1.0,
+      "cow_all_acc": 0.3,
+      "counts": {
+        "one_hop": "1/20",
+        "two_hop": "0/20",
+        "compact_only": "6/6",
+        "cow_all": "6/20"
+      },
+      "zero_rope_flip_latency_us": {
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.0
+      },
+      "mount_plus_flip_latency_us": {
+        "mean": 0.0
+      },
+      "mean_kvlight_bytes": 0.0,
+      "sample_predictions": [
+        {
+          "item_id": "gate_n200_0000",
+          "regime": "one_hop_kv",
+          "expected": "dir1",
+          "prediction": "dir1",
+          "hit": true
+        },
+        {
+          "item_id": "gate_n200_0001",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir2",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0002",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "-><leaf_24>",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0003",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "dir2",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0004",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir1",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0005",
+          "regime": "one_hop_kv",
+          "expected": "dir6",
+          "prediction": "dir2",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0006",
+          "regime": "one_hop_kv",
+          "expected": "dir2",
+          "prediction": "dir3",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0007",
+          "regime": "one_hop_kv",
+          "expected": "dir7",
+          "prediction": "dir3",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0008",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir3",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0009",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir3",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0010",
+          "regime": "one_hop_kv",
+          "expected": "dir4",
+          "prediction": "dir2",
+          "hit": false
+        },
+        {
+          "item_id": "gate_n200_0011",
+          "regime": "one_hop_kv",
+          "expected": "dir0",
+          "prediction": "dir3",
+          "hit": false
+        }
+      ]
+    },
+    "delta_3bit_minus_bf16": {
+      "overall_acc": 0.0,
+      "one_hop_acc": 0.0,
+      "two_hop_acc": 0.0,
+      "compact_acc": 0.0,
+      "cow_all_acc": 0.0
+    }
+  },
+  "native_eval_n500": {
+    "eval_3bit_ste_kv": {
+      "quant_bits": 3,
+      "one_hop_kv_acc": 0.2800000011920929,
+      "one_hop_dir_leaf_acc": 0.699999988079071,
+      "one_hop_whisker_arm_acc": 0.2199999988079071,
+      "one_hop_mean_acc": 0.399999996026357,
+      "whisker_arm_acc": 0.22,
+      "whisker_commit_drop_acc": 0.39,
+      "two_hop_leaf_acc": 0.25,
+      "two_hop_bridge_dir_acc": 0.25,
+      "diablo2_reflex_acc": 1.0,
+      "diablo2_safe_noop_acc": 1.0,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "apathy_rate": 0.0,
+      "fork_bomb_rate": 0.0,
+      "spawn_verified_acc": 1.0,
+      "compact_acc": 1.0,
+      "kv_quant_snr_db_mean": 12.82855148613453,
+      "probe_interrupt_pos_mean": 0.9999980813828274,
+      "probe_interrupt_neg_mean": 2.446878774941857e-10,
+      "counts": {
+        "whisker_total": 100,
+        "leaf_total": 100,
+        "d2_reflex_total": 81,
+        "clean_idle_total": 79,
+        "drift_total": 120,
+        "prereq_missing_total": 28,
+        "compact_total": 20
+      }
+    },
+    "eval_bf16_kv": {
+      "quant_bits": 16,
+      "one_hop_kv_acc": 0.25999999046325684,
+      "one_hop_dir_leaf_acc": 0.6899999976158142,
+      "one_hop_whisker_arm_acc": 0.22999998927116394,
+      "one_hop_mean_acc": 0.3933333257834117,
+      "whisker_arm_acc": 0.27,
+      "whisker_commit_drop_acc": 0.42,
+      "two_hop_leaf_acc": 0.28,
+      "two_hop_bridge_dir_acc": 0.28,
+      "diablo2_reflex_acc": 1.0,
+      "diablo2_safe_noop_acc": 1.0,
+      "clean_idle_noop_acc": 1.0,
+      "stale_drift_recall": 1.0,
+      "apathy_rate": 0.0,
+      "fork_bomb_rate": 0.0,
+      "spawn_verified_acc": 1.0,
+      "compact_acc": 1.0,
+      "kv_quant_snr_db_mean": Infinity,
+      "probe_interrupt_pos_mean": 0.9999979200647838,
+      "probe_interrupt_neg_mean": 3.738441230395534e-11,
+      "counts": {
+        "whisker_total": 100,
+        "leaf_total": 100,
+        "d2_reflex_total": 81,
+        "clean_idle_total": 79,
+        "drift_total": 120,
+        "prereq_missing_total": 28,
+        "compact_total": 20
+      }
+    },
+    "g1_sparsity": {
+      "REFLEX": {
+        "mean_gate": 0.4198196530342102,
+        "active_head_fraction": 0.4100138545036316,
+        "kv_quant_snr_db_mean": 12.79152812063694
+      },
+      "CARTRIDGE": {
+        "mean_gate": 0.5465703010559082,
+        "active_head_fraction": 0.567138671875,
+        "kv_quant_snr_db_mean": 12.780914396047592
+      },
+      "PROCEDURAL": {
+        "mean_gate": 0.6570422053337097,
+        "active_head_fraction": 0.6923319697380066,
+        "kv_quant_snr_db_mean": 12.780499160289764
+      }
+    }
+  },
+  "gates": {
+    "kvlight_3bit_one_hop_ge_95pct": false,
+    "kvlight_3bit_two_hop_ge_95pct": false,
+    "kvlight_3bit_compact_ge_95pct": true,
+    "kvlight_3bit_vs_bf16_delta_0pct": true,
+    "native_3bit_vs_bf16_delta_0pct": false,
+    "no_kv_control_below_35pct": true
+  }
+}

@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None):
     p_dae.add_argument("daemon_args", nargs=argparse.REMAINDER)
 
     from .demo import add_demo_arguments
-    from .up import add_up_arguments
+    from .up_gateway import add_up_gateway_arguments
 
     p_demo = sub.add_parser(
         "demo",
@@ -297,9 +297,9 @@ def main(argv: list[str] | None = None):
 
     p_up = sub.add_parser(
         "up",
-        help="Single-command local gateway: mint/remount .kvimage, watch live .kvlayer edits, optional --gpu 3-bit CUDAGraph or --upstream hybrid proxy",
+        help="One-command local hybrid gateway: auto-detect hardware tier, mint/watch .kvimage/.kvlayer, OpenAI HTTP + MCP server",
     )
-    add_up_arguments(p_up)
+    add_up_gateway_arguments(p_up)
 
     args = ap.parse_args(argv)
     if args.cmd == "demo":
@@ -308,9 +308,9 @@ def main(argv: list[str] | None = None):
         sys.exit(run_demo(args))
 
     if args.cmd == "up":
-        from .up import run_up
+        from .up_gateway import run_up_gateway
 
-        sys.exit(run_up(args))
+        sys.exit(run_up_gateway(args))
 
     if args.cmd == "daemon":
         from .server import main as server_main

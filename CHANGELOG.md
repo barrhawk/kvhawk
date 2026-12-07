@@ -4,6 +4,72 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## `v2.4.0` — Plato's Light: Cross-Model & Cross-Family 3-Bit KV-Cache Swapping (`.kvlight`), Span-Aligned PLS Hub, Fused Triton 3-Bit Mount & Locked `eval-rev5` — 2026-12-06
+
+### Added
+- **Cross-Family, Cross-Tokenizer 3-Bit KV-Cache Transfer (`src/kvhawk/light/pls_hub.py`, `benchmarks/v243/train_eval_v243b_pls_e4b_qwen3.py`, `results/v243b/v243b_pls_train_summary.json`):**
+  - Replaced private-subspace-smuggling stacked SVD with a **Span-Aligned Cross-Covariance PLS Hub** (`6` canonical bands = `3,072d`), `Q/W_O`-weighted attention readout loss, attention-weighted V concentration, and contrastive wrong-cartridge KL margin.
+  - **`Google Gemma-4-E4B` (SentencePiece, 4 global layers) → 3-bit `.kvlight` → `Alibaba Qwen3-8B` (151K BPE, 36 GQA layers)** under locked **`v2.2.8-eval-rev5`** (`ZeroPrefixLeakageGuard` active; receiver never sees prefix text): **`64.0%` (`16/25`)** Track A Semantic Counterfactuals (`1,760–1,807` Qwen3 BPE tokens / `1,916–1,958` Gemma-4 tokens, target fact buried `6,511–6,628` chars before query), **`56.0%` (`14/25`)** counterfactual swaps (`10/25` verbatim paired double-flips), **`20.0%` (`4/20`)** Track B unseen-repo CodeQA, **`OracleCont KL = 1.778`** (`-3.05 nats` vs `wrong_cartridge = 4.826`), and **`0.0%` (`0/25`)** Track A across all 4 negative controls (`no_context`, `seam_only`, `wrong_cartridge`, `random_or_shuffled_spoke`).
+- **Same-Family Cross-Size 3-Bit KV Swap (`Gemma-4-E2B ↔ E4B`, `results/v234/V234_EVAL_REV5_STRICT_REPORT.md`):**
+  - Locked `v2.2.8-eval-rev5` (`G4` Blackwell 96GB): **`E2B → 3-bit → E4B`** hits **`52.0%`** Track A SemCF (`40.0%` cf-swap, `7/25` paired double-flips e.g. `8443 → 5432` at `1,942` tokens), **`60.0%`** long `>=500`-tok MultiTurn (`35.0%` cf-swap, `7/20` double-flips), and **`15.0%`** CodeQA + unmemorizable counterfactual hex nonces (`kvh_a7d3`, `kvh_26a4`, `kvh_49e2` verbatim `1,135–3,882` chars before end of prefix) vs **`0.0%`** across all 4 negative controls (`OracleCont KL = 1.082` vs `3.481` `wrong_cartridge`, `9.669` `seam_only`).
+  - Reverse **`E4B → 3-bit → E2B`**: **`36.0%`** Track A SemCF (`28.0%` cf-swap, `4/25` paired double-flips e.g. `ca-central-1 → eu-west-2`), **`25.0%`** MultiTurn, `5.0%` CodeQA (`kvh_7442` cf-swap) vs **`0.0%`** across all 4 controls.
+- **Fused Triton 3-Bit `.kvlight` Mount (`src/kvhawk/light/triton_mount.py`, `benchmarks/v228/bench_triton_mount_modal.py`, `results/v235/triton_mount_a100_real_prefill_bench.json`):**
+  - 100% real-denominator `NVIDIA A100-40GB` benchmark (`google/gemma-4-E2B-it` BF16 SDPA, `torch.cuda.synchronize()`): **`32K`** mount in **`116.81 ms` total (`30.41×`) / `92.36 ms` GPU (`38.46×`)** vs **`3,552.12 ms`** real native prefill, with **`0.536 ms`** Triton unpack (`2,406×` faster than Python, `0.46%` of TTFT, FP32 parity `< 1.5e-6`) and real `58.94 ms` `48`-token seam.
+- **SHA-256 Locked Evaluator `v2.2.8-eval-rev5` (`benchmarks/v228/eval_kvlight_strict.py`, `benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256`):**
+  - Hardened with `N=20` unique `>=500`-tok MultiTurn + counterfactual swaps, `N=25` Track A Cross-Tokenizer Semantic Counterfactuals, structured `Answer: <exact_token>` role-swap-proof grading, and teacher-forced `OracleCont KL / NLL` on `native_oracle`'s own greedy continuation.
+- **Repository & CI Hygiene Fixes:**
+  - Exported `triton_mount` cleanly from `kvhawk.light` while preserving strict `ZERO_TORCH_OK` import purity.
+  - Eliminated all hardcoded local-home paths across benchmark runners and docs, made zero-torch purity assertions order-independent across `tests/test_triton_mount_cpu.py`, `tests/test_v120_kvhawk_up_cpu.py`, and `tests/test_v220_kvlight_cpu.py`, and updated `.github/workflows/ci.yml` to verify `EVAL_KVLIGHT_STRICT.sha256`, `kvhawk.light` zero-GPU import, and the full Plato's Light test suite.
+
+### Honest Caveats
+- **Reverse Cross-Family Asymmetry (`Qwen3-8B → E4B`):** Phase-0 PLS angle is `35.91°` (vs `24.26°` forward), yielding `0.0%` EM (`OracleCont KL = 5.077` BF16 / `4.984` 3-bit; reverse receive-path debug active).
+- **Qwen3-8B MultiTurn Single-Token Grading:** On `E4B → Qwen3-8B`, Qwen3-8B echoed the field name before the value even in `native_oracle` (e.g. `Answer: write_back 256` instead of `Answer: 256`), yielding `1/20` (`5.0%`) under strict single-token grading; all 1,820 rows are preserved raw in `results/v243b/v243b_pls_strict_examples.jsonl`.
+- **Cross-Tokenizer Spelling vs. Meaning (`Track B` vs. `Track A`):** On `E4B → 3-bit → Qwen3-8B`, Track A meaning counterfactuals hit `64%` (`56%` cf-swap) and real repo identifiers hit `20%`, while random cross-tokenizer hex nonces (`kvh_XXXX`) hit `0%` — indicating semantic content transfers across tokenizers while arbitrary subword spelling remains tokenizer-bound under pointwise spokes.
+- **3-Band vs. 6-Band Mount Latency:** The `116.81 ms` (`30.41×`) A100 receipt measures the 3-band same-family wire format; 6-band cross-family doubles wire bytes (`~+35–50 ms` H2D/parse/spoke, still `~20×+` at `32K`).
+
+---
+
+## `v1.2.0` — Ultra-Kernels (`KVH-027` + `#2`), 5th-Archetype Looped MoE (`Inkling-2`), In-Softmax MMU, Sub-3-Bit, `AbridgeKV`, Teleport 2.0, `SpecStream`, Cotigo Edge 3/3, Deep Security & Whitepaper v2 — 2026-12-03
+
+### Added
+- **Ultra-Kernels & Offline Zero-ALU Folding (`src/kvhawk/triton_hopper_warp_kv.py`, `src/kvhawk/triton_nope_3bit_flashdecode.py`, `src/kvhawk/vfold_wush_offline.py`, `results/V120_HOPPER_WARP_KV_REPORT.md`, `results/V120_NOPE_FLASHDECODE_REPORT.md`):**
+  - **`KVH-027` Fused Register-Fed Tensor-Core 3b/4b Decode (L4):** Beats CUTLASS BF16 SDPA by **`3.71×`** (3-bit, `277.37 µs`, **`63.01%`** peak HBM) and **`3.55×`** (4-bit, `289.72 µs`, **`79.62%`** peak HBM) at `S=65K, D=128`, and **`8.22×`** on Gemma-4 `D=512` (`cos = 0.999998–0.999999`).
+  - **`#2` Fused 3-Bit Global NoPE Flash-Decoding (A100-40GB):** Beats BF16 SDPA across all `S >= 32K` (`1.17×–1.19×` Ergo `B=1`, `1.13×–1.16×` `B=8`, **`12.96×–16.77×`** Gemma-4 `D=512`) and legacy LUT 3-bit by `2.75×–3.03×`.
+  - **Offline `WUSH-KV` (`KVH-283`):** Zero-runtime-ALU weight folding (`BF16 KL = 0.0014`) cuts K outlier ratio `17.01× → 5.51×`, V kurtosis `4.28 → 2.95`, lifts 3-bit K/V SNR `+0.91/+1.50 dB`, and cuts KL `-12.4%`.
+- **5th Archetype — Native Looped Transformer MoE (`thinkingmachines/Inkling-2-Mini`, `results/V110_INKLING2_LOOPED_KV_REPORT.md`):**
+  - Verified all `48` virtual KV layers (`3` recurrent passes, NoPE): **`5.05×`** compression, **`12.09×`** `B=16` `.kvskill` CoW (`14.79×` broadcast, `15/15` recall, `0/15` leaks), and **`4/4` (`100%`)** integer inter-loop `.kvimage` page-in (`1.35–2.95 ms`, `37.5%` virtual prefill skipped).
+- **In-Softmax Centroid MMU (`src/kvhawk/insoftmax_mmu.py`, `results/V120_INSOFTMAX_MMU_REPORT.md`):**
+  - Combines `GatingKVEvict` (`KVH-272`) + `VestigeKV` (`KVH-281`) + `ShelfKV` (`KVH-246`, **`0.132–0.134 ms`** GPU slab park, `0` CoT evicted) + `CompAbstain` (`KVH-279`): **`87.5%`** R@1 (`0%` false page-in, `3.70×` TTFT) on `gemma-4-E4B-it` (`L5` 75% NoPE) and **`100.0%`** R@1 (`81.25%` EM, `5.15×` TTFT) on `Qwen2.5-Coder-7B` (`L0` Pre-RoPE).
+- **Play 1 `PhysCostContext` + `KV-Repurpose` + `BurstsOutlast` (`results/V120_PHYSCOST_BURSTS_REPORT.md`):**
+  - `18/18` (`100%`) coding QA + 4 live mutations (`0` stale leaks), **`0`** evictions (vs `6` BF16 thrash & `16.81×` tail degradation), **`7.61×` p50 / `8.19×` p95** burst TTFT, and **`$0.000319/correct-task`** (**`97.57%`** savings vs full context, `95.60%` vs Stock BF16).
+- **Play 2 `AbridgeKV` + `RIPE-Negative` + `ScaleRLT` (`src/kvhawk/abridge_kv.py`, `results/V120_ABRIDGEKV_SCALERLT_REPORT.md`):**
+  - `P=16` pause slots + deepest-25% plane preservation (`RIPE-Negative`) scores **`29/30` (`96.67%`)** on unseen 3-hop tasks at **`16.04×`** compression (`0%` if RIPE violated); `ScaleRLT` `N=32` deferred CoW hits **`121.50×`** VRAM cut, `25.58 µs` fork, and **`0.0`** max log-prob diff.
+- **Play 3 Cotigo Edge Blueprint 3/3 (`src/kvhawk/cache_reforge.py`, `src/kvhawk/systemx_kvdisk.py`, `results/V120_CACHEREFORGE_REPORT.md`, `results/V120_SYSTEMX_KVDISK_REPORT.md`):**
+  - `CacheReforge` (`KVH-261`): **`2.28×–5.06×`** real SFT speedup (`100%` EM parity), `+32.0%` KL cut at `rel=0.06`, two-gate fallback at `rel >= 0.12`.
+  - `StaticNPU-TreeKV` (`KVH-256`): **`6.87–8.32 ms`** 36-layer 3-bit repair (`596K–984K tok/s`) with **`0 B`** CUDA allocation delta (`0` dynamic reallocations).
+  - `SystemX-KVDisk` (`KVH-259`): `K=9` `CoWKVTree.fork()` (`149.47 µs`, `0` base bytes copied) 1-step routing in **`28.27 ms`** (**`18.84×`** vs JSON), **`46.83 MiB`** KV (**`45.97×`** cut vs BF16), `90.6%` overall accuracy, **`100%` (`8/8`)** OOD recall, `65.62%` cloud token savings.
+- **Play 4 Sub-3-Bit (`src/kvhawk/sub3bit_trq.py`, `results/V120_SUB3BIT_TRQ_REPORT.md`):**
+  - `TRQ-2Bit` (`KVH-236`) + `GaugeRoPE` (`KVH-266`) rescues naive 2-bit (`0/16`) to `15/16` (`7.53×`), while **Hybrid 3b K / 2b V** hits **`16/16` (`100%`, `KL=0.074`)** at **`6.10×`** (`9,408 B/tok`). Cuts MLA wire footprint **`2.08×`** (`324 → 156 B/L/tok`, `7.11×` `k_pe` cut).
+- **Play 5 Deep Security (`src/kvhawk/kvmark_isonomy.py`, `results/V120_KVMARK_ISONOMY_REPORT.md`):**
+  - `KVMark` (`KVH-253`): zero-sidecar 64-bit in-tensor watermark with `16/16` QA parity (`cos = 0.99995`), **`500/500` (`100%` TPR)** tamper/splice detection, **`0/500` (`0%` FPR)**, `0.1177 ms` p50 per-block verify.
+  - `Isonomy` (`KVH-239`): collapses timing-attack ROC-AUC **`1.0000 → 0.5589`** (KS `p: 1.55e-45 → 0.1930`, `I(Hit;Time): 1.000 → 0.0270 bits`) at **`+6.06%`** `B=16` throughput overhead.
+- **Cross-Model Teleportation 2.0 & Overlapped DMA (`src/kvhawk/cachebridge_rarecache.py`, `src/kvhawk/specstream_dma.py`, `results/V120_CACHEBRIDGE_RARECACHE_REPORT.md`, `results/V120_SPECSTREAM_DMA_REPORT.md`):**
+  - `CacheBridge` (`KVH-292`) + `RaReCache` (`KVH-291`) across `13.74×` gap (`Qwen3-0.6B → 8B`): **`7.95×`** mapper VRAM cut (`19.02 MB`, `1.095 s` fit), **`0% → 87.5%`** overall / **`100.0%` @ 8K** (`KL=0.0014`) at `20.01%` recompute and **`2.28×–2.56×`** TTFT speedup.
+  - `SpecStream` (`KVH-249`): zero-malloc 4-slot pinned DMA ring (`12.19 GB/s`, `5.49×` wire speedup) hiding **`98.8%`** of 16K PCIe H2D behind online-LSE verification (`gamma=6`).
+- **Whitepaper v2 & State of the Union (`paper/kvhawk_whitepaper.md`, `paper/kvhawk_whitepaper.tex`, `paper/kvhawk_whitepaper.pdf`, `docs/KVHAWK_STATE_OF_THE_UNION_v120.md`):**
+  - Compiled 20-page Whitepaper v2 (`0` LaTeX errors, `7/7` parity tests passing) and synced `39` empirically integrated papers to `Integrated` (`40` total) in `KVHawk_AI_Whitepaper_Tracker_v120_updated.xlsx`.
+
+### Honest Caveats
+- **`KVH-027` Hopper/Blackwell TMA (`cc_major >= 9`):** Live-verified on L4 (`SM89`); H100/G4 TMA profiling pending Colab capacity.
+- **Offline `VFold` (`KVH-276`):** Zero-shot 6-pair stacking degrades QA (`3/4 → 1/4`, `KL=1.103`); gate to `1–2` pairs (`cos >= 0.95`) or post-fold LoRA recovery.
+- **Gemma-4 `KVSharingDict` Spliced EM (`25.0%` vs `87.5%` R@1):** Raw completion-framed splices into Gemma-4's 18-layer `KVSharingDict` degrade readout EM without seam refresh.
+- **Sub-3-Bit Pure 2-Bit & Eager Butterfly:** Pure 2-bit misses `1/16` (`KL=0.295`) vs `16/16` Hybrid 3bK/2bV; eager PyTorch Givens (`658.1 ms`) awaits Triton fusion.
+- **`SpecStream` Eager Python Drafting:** Eager `0.5B` draft loop (`25.9 ms/tok`) reduces steady-state `tok/s` by `-6.4%` (`8K`) to `-11.8%` (`16K`) until CUDAGraph-captured (`~4 ms/tok`).
+- **`CacheBridge` 0%-Recompute Wall & `RaReCache` 20% Clips:** Pure linear projection across `13.74×` hits `0.0%` EM; both 4K misses were `20%`-budget partial-span clips (`14/14` whenever coverage `>= 90%`).
+- **`PhysCostContext` Short-Horizon Energy, `AbridgeKV` Synthetic Dossiers & `Isonomy` Solo-Probe TTFT:** 18-task mint amortization leaves energy `+6.3%` above Arm 2 (`flips <= Arm 2` at `>= 10` turns/workspace); `AbridgeKV` trained on synthetic 3-hop dossiers; `Isonomy` adds `+86.23%` solo-probe TTFT before amortizing to `+6.06%` at `B=16`.
+
+---
+
 ## `v1.1.0` — 8× Blackwell 1.1T Ergo (`N=50` + Live `N=32` 128K CoW), Cross-Family `B=16` Cartridges, Live Mid-Sentence DTR, Play 3 Multimodal `.kvimage` & Live `vLLM 0.34.0` Paged Offload — 2026-12-02
 
 ### Added

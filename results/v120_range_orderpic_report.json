@@ -1,0 +1,183 @@
+{
+  "schema": "kvhawk.v120_range_orderpic_eval/v1",
+  "timestamp_utc": "2026-12-03T03:10:38Z",
+  "gpu_name": "NVIDIA L4",
+  "gpu_vram_gib": 22.03,
+  "torch_version": "2.14.1+cu130",
+  "wall_seconds": 150.78,
+  "proof_a_kvh296_range_surge": {
+    "total_mib": 1536,
+    "stripe_mib": 16,
+    "bank_slots": 4,
+    "by_object_count": {
+      "192": {
+        "logical_objects": 192,
+        "surge_factor": 1,
+        "object_bytes": 8388608,
+        "total_bytes": 1610612736,
+        "naive_median_total_ms": 948.58,
+        "naive_median_io_ms": 347.65,
+        "naive_median_h2d_ms": 600.3,
+        "naive_gbps": 1.698,
+        "range_median_total_ms": 389.83,
+        "range_median_io_ms": 374.91,
+        "range_median_dma_ms": 13.61,
+        "range_gbps": 4.132,
+        "range_physical_ops": 96,
+        "coalescing_ratio": 2.0,
+        "speedup_vs_naive": 2.43,
+        "bank_allocations_total": 4,
+        "bank_slot_reuses": 380
+      },
+      "1536": {
+        "logical_objects": 1536,
+        "surge_factor": 8,
+        "object_bytes": 1048576,
+        "total_bytes": 1610612736,
+        "naive_median_total_ms": 977.69,
+        "naive_median_io_ms": 293.11,
+        "naive_median_h2d_ms": 682.06,
+        "naive_gbps": 1.647,
+        "range_median_total_ms": 392.1,
+        "range_median_io_ms": 375.47,
+        "range_median_dma_ms": 12.8,
+        "range_gbps": 4.108,
+        "range_physical_ops": 96,
+        "coalescing_ratio": 16.0,
+        "speedup_vs_naive": 2.49,
+        "bank_allocations_total": 4,
+        "bank_slot_reuses": 764
+      },
+      "6144": {
+        "logical_objects": 6144,
+        "surge_factor": 32,
+        "object_bytes": 262144,
+        "total_bytes": 1610612736,
+        "naive_median_total_ms": 1195.67,
+        "naive_median_io_ms": 395.28,
+        "naive_median_h2d_ms": 794.95,
+        "naive_gbps": 1.347,
+        "range_median_total_ms": 396.33,
+        "range_median_io_ms": 372.59,
+        "range_median_dma_ms": 12.44,
+        "range_gbps": 4.064,
+        "range_physical_ops": 96,
+        "coalescing_ratio": 64.0,
+        "speedup_vs_naive": 3.02,
+        "bank_allocations_total": 4,
+        "bank_slot_reuses": 1148
+      }
+    },
+    "naive_surge_inflation_6144_vs_192": 1.26,
+    "range_surge_inflation_6144_vs_192": 1.017,
+    "speedup_at_6144_objects": 3.02
+  },
+  "proof_b_kvh297_request_order_pic": {
+    "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "repo_files": 8,
+    "repo_prefix_tokens": 1130,
+    "num_queries": 12,
+    "num_permutations": 4,
+    "total_evals_per_arm": 48,
+    "arm1_scattered_inplace": {
+      "arm_name": "scattered_topk_inplace_repair",
+      "order_drift_pct": 16.6667,
+      "drifted_queries": 2,
+      "drifted_query_ids": [
+        "q04",
+        "q09"
+      ],
+      "mean_accuracy_pct": 97.92,
+      "per_permutation_accuracy_pct": [
+        100.0,
+        100.0,
+        100.0,
+        91.67
+      ],
+      "base_kvimage_mutated": true
+    },
+    "arm2_kvhawk_immutable_contiguous": {
+      "arm_name": "kvhawk_immutable_kvimage_contiguous_kvlayer",
+      "order_drift_pct": 0.0,
+      "drifted_queries": 0,
+      "drifted_query_ids": [],
+      "mean_accuracy_pct": 100.0,
+      "per_permutation_accuracy_pct": [
+        100.0,
+        100.0,
+        100.0,
+        100.0
+      ],
+      "base_kvimage_mutated": false,
+      "plan_digest_invariant": true,
+      "immutable_base_digest": "fdba44db796438dff647169a73c39b8d"
+    }
+  },
+  "proof_a_pre_preadv_baseline": {
+    "total_mib": 1536,
+    "stripe_mib": 16,
+    "bank_slots": 4,
+    "by_object_count": {
+      "192": {
+        "logical_objects": 192,
+        "surge_factor": 1,
+        "object_bytes": 8388608,
+        "total_bytes": 1610612736,
+        "naive_median_total_ms": 914.05,
+        "naive_median_io_ms": 336.35,
+        "naive_median_h2d_ms": 577.14,
+        "naive_gbps": 1.762,
+        "range_median_total_ms": 697.7,
+        "range_median_io_ms": 672.28,
+        "range_median_dma_ms": 23.97,
+        "range_gbps": 2.308,
+        "range_physical_ops": 96,
+        "coalescing_ratio": 2.0,
+        "speedup_vs_naive": 1.31,
+        "bank_allocations_total": 4,
+        "bank_slot_reuses": 380
+      },
+      "1536": {
+        "logical_objects": 1536,
+        "surge_factor": 8,
+        "object_bytes": 1048576,
+        "total_bytes": 1610612736,
+        "naive_median_total_ms": 1026.2,
+        "naive_median_io_ms": 309.08,
+        "naive_median_h2d_ms": 714.53,
+        "naive_gbps": 1.569,
+        "range_median_total_ms": 713.19,
+        "range_median_io_ms": 685.56,
+        "range_median_dma_ms": 22.82,
+        "range_gbps": 2.258,
+        "range_physical_ops": 96,
+        "coalescing_ratio": 16.0,
+        "speedup_vs_naive": 1.44,
+        "bank_allocations_total": 4,
+        "bank_slot_reuses": 764
+      },
+      "6144": {
+        "logical_objects": 6144,
+        "surge_factor": 32,
+        "object_bytes": 262144,
+        "total_bytes": 1610612736,
+        "naive_median_total_ms": 1206.67,
+        "naive_median_io_ms": 402.0,
+        "naive_median_h2d_ms": 799.22,
+        "naive_gbps": 1.335,
+        "range_median_total_ms": 713.06,
+        "range_median_io_ms": 678.83,
+        "range_median_dma_ms": 21.45,
+        "range_gbps": 2.259,
+        "range_physical_ops": 96,
+        "coalescing_ratio": 64.0,
+        "speedup_vs_naive": 1.69,
+        "bank_allocations_total": 4,
+        "bank_slot_reuses": 1148
+      }
+    },
+    "naive_surge_inflation_6144_vs_192": 1.32,
+    "range_surge_inflation_6144_vs_192": 1.022,
+    "speedup_at_6144_objects": 1.69
+  }
+}

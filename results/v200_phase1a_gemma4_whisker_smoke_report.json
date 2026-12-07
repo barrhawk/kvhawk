@@ -1,0 +1,192 @@
+{
+  "status": "PASS",
+  "model": "google/gemma-4-E2B-it",
+  "device": "cuda",
+  "gpu_name": "NVIDIA L4",
+  "global_kv_layers": [
+    4,
+    9,
+    14
+  ],
+  "vocab_size": 262144,
+  "vocab_chunk_size": 256,
+  "steps": 20,
+  "batch_size": 4,
+  "seq_len": 128,
+  "peak_vram_gb": 12.464,
+  "nan_count": 0,
+  "wk_wv_frozen_verified": true,
+  "q_norm_g1_adapter_probe_nonzero_grad_verified": true,
+  "grad_report_step0": {
+    "frozen_kv_params_checked": 109,
+    "adapter_grad_norms": {
+      "4": 0.005989,
+      "9": 0.008622,
+      "14": 0.007168
+    },
+    "probe_grad_l1": 15.838783
+  },
+  "grad_report_final": {
+    "frozen_kv_params_checked": 109,
+    "adapter_grad_norms": {
+      "4": 0.054485,
+      "9": 0.05161,
+      "14": 0.076066
+    },
+    "probe_grad_l1": 0.527134
+  },
+  "policy_metrics": {
+    "noop_apathy_rate": 0.0,
+    "blind_fork_bomb_rate": 0.0,
+    "mean_reward": 0.5445106029510498,
+    "whisker_anti_spam_dominated": true,
+    "whisker_targeted_hit_reward": 0.84,
+    "whisker_spam_k5_reward": -1.25
+  },
+  "first_loss": 10.6003,
+  "last_loss": 6.9624,
+  "loss_delta": -3.6379,
+  "step_losses": [
+    10.6003,
+    10.4311,
+    10.2124,
+    9.9244,
+    9.6482,
+    9.5867,
+    9.5733,
+    9.3686,
+    9.075,
+    8.8605,
+    8.7216,
+    8.5648,
+    8.3482,
+    8.0963,
+    7.8878,
+    7.711,
+    7.5215,
+    7.3214,
+    7.1293,
+    6.9624
+  ],
+  "step_sft_losses": [
+    10.5945,
+    10.4311,
+    10.2149,
+    9.9279,
+    9.6522,
+    9.5908,
+    9.5775,
+    9.3728,
+    9.0792,
+    8.8647,
+    8.7259,
+    8.5691,
+    8.3526,
+    8.1007,
+    7.8923,
+    7.7155,
+    7.5261,
+    7.3259,
+    7.1339,
+    6.967
+  ],
+  "step_grpo_losses": [
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477,
+    -0.0477
+  ],
+  "whisker_ttfa_benchmark": {
+    "trials_per_scenario": 5,
+    "total_leaked_pages": 0,
+    "scenarios": [
+      {
+        "scenario": "mid_utterance_voice",
+        "prompt_tokens": 903,
+        "cold_prefill_decode_ttfa_ms": 143.184,
+        "whisker_pointer_flip_ttfa_ms": 0.0493,
+        "whisker_flip_plus_1tok_decode_ms": 101.974,
+        "speedup_x": 2903.9,
+        "opening_tokens": [
+          "<speak>",
+          "Running ",
+          "Phase 1A ",
+          "smoke ",
+          "now.</speak>"
+        ],
+        "siblings_evicted": 2,
+        "leaked_pages_commit": 0,
+        "leaked_pages_miss": 0
+      },
+      {
+        "scenario": "notification_interrupt",
+        "prompt_tokens": 910,
+        "cold_prefill_decode_ttfa_ms": 142.317,
+        "whisker_pointer_flip_ttfa_ms": 0.0457,
+        "whisker_flip_plus_1tok_decode_ms": 77.029,
+        "speedup_x": 3116.8,
+        "opening_tokens": [
+          "<act:ack_notif>",
+          "<speak>",
+          "CI ",
+          "green, ",
+          "pushing.</speak>"
+        ],
+        "siblings_evicted": 2,
+        "leaked_pages_commit": 0,
+        "leaked_pages_miss": 0
+      },
+      {
+        "scenario": "d2_hp_drop_stygian_doll",
+        "prompt_tokens": 916,
+        "cold_prefill_decode_ttfa_ms": 143.339,
+        "whisker_pointer_flip_ttfa_ms": 0.0427,
+        "whisker_flip_plus_1tok_decode_ms": 81.654,
+        "speedup_x": 3358.8,
+        "opening_tokens": [
+          "<act:drink_rejuv>",
+          "<act:teleport(412,288)>",
+          "<speak>",
+          "Doll pop!</speak>"
+        ],
+        "siblings_evicted": 2,
+        "leaked_pages_commit": 0,
+        "leaked_pages_miss": 0
+      }
+    ]
+  },
+  "elapsed_s": 110.63,
+  "env_report": {
+    "env_flags_set": [
+      "CUBLAS_WORKSPACE_CONFIG",
+      "TORCH_SDPA_ENABLE_FLASH",
+      "TORCH_SDPA_ENABLE_MEM_EFFICIENT",
+      "TORCH_SDPA_ENABLE_MATH",
+      "TOKENIZERS_PARALLELISM"
+    ],
+    "peft_tpu_patched": true,
+    "transformers_masking_patched": true,
+    "blackwell_sm120_sdpa_configured": true,
+    "tpu_detected": false
+  },
+  "dataset": {
+    "output_path": "/tmp/kvhawk_v200_phase0_50k.jsonl",
+    "reused": true
+  }
+}

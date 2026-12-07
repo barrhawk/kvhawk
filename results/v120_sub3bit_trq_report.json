@@ -1,0 +1,818 @@
+{
+  "schema": "kvhawk.v120_sub3bit_trq_eval/v1",
+  "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "geometry": {
+    "num_layers": 28,
+    "num_kv_heads": 4,
+    "head_dim": 128
+  },
+  "context_lengths": [
+    14217,
+    14166,
+    14139,
+    14088
+  ],
+  "mean_context_tokens": 14152,
+  "total_tasks": 16,
+  "wall_seconds": 110.8,
+  "cpu_pack_unpack_benchmark": {
+    "seq_len": 14217,
+    "single_layer_k_pack_ms": 505.28,
+    "single_layer_k_unpack_ms": 375.59,
+    "estimated_full_28L_kv_cpu_pack_ms": 28295.78,
+    "estimated_full_28L_kv_cpu_unpack_ms": 21033.26,
+    "packed_bytes_per_vec": 34.0,
+    "metadata_bytes_per_layer_k": 368
+  },
+  "kronecker_kpe_and_mla_budget": {
+    "real_64d_key_rank1_int8": {
+      "bytes_per_tok": 22,
+      "snr_db": 5.020712044843395,
+      "mean_cosine": 0.8216172426508843,
+      "rel_l2": 0.5610019847799061
+    },
+    "real_64d_key_rank2_int8": {
+      "bytes_per_tok": 44,
+      "snr_db": 9.742631618395455,
+      "mean_cosine": 0.9428859597296455,
+      "rel_l2": 0.32573799516905494
+    },
+    "mla_estimate_trq2bit": {
+      "kv_lora_rank": 512,
+      "qk_rope_head_dim": 64,
+      "baseline_bytes_per_layer_tok": 324,
+      "baseline_k_pe_bytes": 128,
+      "trq2_c_kv_bytes": 136,
+      "trq2_k_pe_bytes": 18,
+      "trq2_total_bytes_per_layer_tok": 154,
+      "trq2_aligned_bytes_per_layer_tok": 156,
+      "k_pe_mode": "trq2bit",
+      "reduction_vs_3bit_mla": 2.0769,
+      "k_pe_tax_reduction": 7.1111
+    },
+    "mla_estimate_kronecker_r1_int8": {
+      "kv_lora_rank": 512,
+      "qk_rope_head_dim": 64,
+      "baseline_bytes_per_layer_tok": 324,
+      "baseline_k_pe_bytes": 128,
+      "trq2_c_kv_bytes": 136,
+      "trq2_k_pe_bytes": 22,
+      "trq2_total_bytes_per_layer_tok": 158,
+      "trq2_aligned_bytes_per_layer_tok": 160,
+      "k_pe_mode": "kronecker_r1_int8",
+      "reduction_vs_3bit_mla": 2.025,
+      "k_pe_tax_reduction": 5.8182
+    },
+    "mla_estimate_kronecker_r2_int8": {
+      "kv_lora_rank": 512,
+      "qk_rope_head_dim": 64,
+      "baseline_bytes_per_layer_tok": 324,
+      "baseline_k_pe_bytes": 128,
+      "trq2_c_kv_bytes": 136,
+      "trq2_k_pe_bytes": 44,
+      "trq2_total_bytes_per_layer_tok": 180,
+      "trq2_aligned_bytes_per_layer_tok": 180,
+      "k_pe_mode": "kronecker_r2_int8",
+      "reduction_vs_3bit_mla": 1.8,
+      "k_pe_tax_reduction": 2.9091
+    }
+  },
+  "arms": {
+    "bf16_lossless": {
+      "label": "Arm 1: Lossless BF16 KV",
+      "bytes_per_tok": 57344,
+      "compression_vs_bf16": 1.0,
+      "compression_vs_3bit": 0.1953,
+      "correct": 16,
+      "total": 16,
+      "accuracy_pct": 100.0,
+      "mean_kl": 0.0,
+      "median_kl": 0.0,
+      "max_kl": 0.0,
+      "mean_k_cosine": 1.0,
+      "mean_v_cosine": 1.0,
+      "mean_k_snr_db": 125.98,
+      "mean_v_snr_db": 117.97,
+      "mean_gpu_quant_dequant_ms": 0.01,
+      "tasks": [
+        {
+          "task_id": "atlas_scheduler_q0",
+          "depth": "10%",
+          "expected": "QRM-7492-DELTA",
+          "predicted": "QRM-7492-DELTA",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "atlas_scheduler_q1",
+          "depth": "35%",
+          "expected": "DRAIN-8841-NORTH",
+          "predicted": "DRAIN-8841-NORTH",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "atlas_scheduler_q2",
+          "depth": "65%",
+          "expected": "SNAP-5519-OMEGA",
+          "predicted": "SNAP-5519-OMEGA",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "atlas_scheduler_q3",
+          "depth": "92%",
+          "expected": "KEY-9034-SIGMA",
+          "predicted": "KEY-9034-SIGMA",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "vortex_storage_q0",
+          "depth": "12%",
+          "expected": "NVME-6128-ALPHA",
+          "predicted": "NVME-6128-ALPHA",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "vortex_storage_q1",
+          "depth": "37%",
+          "expected": "CMP-3907-GAMMA",
+          "predicted": "CMP-3907-GAMMA",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "vortex_storage_q2",
+          "depth": "67%",
+          "expected": "WAL-2745-KAPPA",
+          "predicted": "WAL-2745-KAPPA",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "vortex_storage_q3",
+          "depth": "90%",
+          "expected": "RS-8163-ZETA",
+          "predicted": "\"RS-8163-ZETA\"",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "helios_router_q0",
+          "depth": "8%",
+          "expected": "CBK-4821-THETA",
+          "predicted": "CBK-4821-THETA",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "helios_router_q1",
+          "depth": "40%",
+          "expected": "CNR-1956-LAMBDA",
+          "predicted": "\"CNR-1956-LAMBDA\"",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "helios_router_q2",
+          "depth": "62%",
+          "expected": "TLS-7304-EPSILON",
+          "predicted": "TLS-7304-EPSILON",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "helios_router_q3",
+          "depth": "95%",
+          "expected": "OTL-6490-UPSILON",
+          "predicted": "OTL-6490-UPSILON",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "cobalt_compiler_q0",
+          "depth": "14%",
+          "expected": "IRV-5283-BETA",
+          "predicted": "\"IRV-5283-BETA\"",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "cobalt_compiler_q1",
+          "depth": "42%",
+          "expected": "REG-8614-OMICRON",
+          "predicted": "REG-8614-OMICRON",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "cobalt_compiler_q2",
+          "depth": "69%",
+          "expected": "SYM-3179-TAU",
+          "predicted": "\"SYM-3179-TAU\"",
+          "correct": true,
+          "kl": 0.0
+        },
+        {
+          "task_id": "cobalt_compiler_q3",
+          "depth": "88%",
+          "expected": "ABI-9420-CHI",
+          "predicted": "ABI-9420-CHI",
+          "correct": true,
+          "kl": 0.0
+        }
+      ]
+    },
+    "kvhawk_3bit_wht_g128": {
+      "label": "Arm 2: KVHawk v1.0.0 3-bit WHT (g=128)",
+      "bytes_per_tok": 11200,
+      "compression_vs_bf16": 5.12,
+      "compression_vs_3bit": 1.0,
+      "correct": 16,
+      "total": 16,
+      "accuracy_pct": 100.0,
+      "mean_kl": 0.023259,
+      "median_kl": 0.011486,
+      "max_kl": 0.111708,
+      "mean_k_cosine": 0.98732,
+      "mean_v_cosine": 0.98177,
+      "mean_k_snr_db": 16.51,
+      "mean_v_snr_db": 14.68,
+      "mean_gpu_quant_dequant_ms": 295.79,
+      "tasks": [
+        {
+          "task_id": "atlas_scheduler_q0",
+          "depth": "10%",
+          "expected": "QRM-7492-DELTA",
+          "predicted": "QRM-7492-DELTA",
+          "correct": true,
+          "kl": 0.008819
+        },
+        {
+          "task_id": "atlas_scheduler_q1",
+          "depth": "35%",
+          "expected": "DRAIN-8841-NORTH",
+          "predicted": "\"DRAIN-8841-NORTH\"",
+          "correct": true,
+          "kl": 0.022802
+        },
+        {
+          "task_id": "atlas_scheduler_q2",
+          "depth": "65%",
+          "expected": "SNAP-5519-OMEGA",
+          "predicted": "SNAP-5519-OMEGA",
+          "correct": true,
+          "kl": 0.014153
+        },
+        {
+          "task_id": "atlas_scheduler_q3",
+          "depth": "92%",
+          "expected": "KEY-9034-SIGMA",
+          "predicted": "KEY-9034-SIGMA",
+          "correct": true,
+          "kl": 0.06814
+        },
+        {
+          "task_id": "vortex_storage_q0",
+          "depth": "12%",
+          "expected": "NVME-6128-ALPHA",
+          "predicted": "NVME-6128-ALPHA",
+          "correct": true,
+          "kl": 0.0001
+        },
+        {
+          "task_id": "vortex_storage_q1",
+          "depth": "37%",
+          "expected": "CMP-3907-GAMMA",
+          "predicted": "\"CMP-3907-GAMMA\"",
+          "correct": true,
+          "kl": 0.111708
+        },
+        {
+          "task_id": "vortex_storage_q2",
+          "depth": "67%",
+          "expected": "WAL-2745-KAPPA",
+          "predicted": "WAL-2745-KAPPA",
+          "correct": true,
+          "kl": 0.000453
+        },
+        {
+          "task_id": "vortex_storage_q3",
+          "depth": "90%",
+          "expected": "RS-8163-ZETA",
+          "predicted": "\"RS-8163-ZETA\"",
+          "correct": true,
+          "kl": 0.031126
+        },
+        {
+          "task_id": "helios_router_q0",
+          "depth": "8%",
+          "expected": "CBK-4821-THETA",
+          "predicted": "CBK-4821-THETA",
+          "correct": true,
+          "kl": 0.001389
+        },
+        {
+          "task_id": "helios_router_q1",
+          "depth": "40%",
+          "expected": "CNR-1956-LAMBDA",
+          "predicted": "\"CNR-1956-LAMBDA\"",
+          "correct": true,
+          "kl": 0.040444
+        },
+        {
+          "task_id": "helios_router_q2",
+          "depth": "62%",
+          "expected": "TLS-7304-EPSILON",
+          "predicted": "TLS-7304-EPSILON",
+          "correct": true,
+          "kl": 0.000204
+        },
+        {
+          "task_id": "helios_router_q3",
+          "depth": "95%",
+          "expected": "OTL-6490-UPSILON",
+          "predicted": "OTL-6490-UPSILON",
+          "correct": true,
+          "kl": 0.001659
+        },
+        {
+          "task_id": "cobalt_compiler_q0",
+          "depth": "14%",
+          "expected": "IRV-5283-BETA",
+          "predicted": "\"IRV-5283-BETA\"",
+          "correct": true,
+          "kl": 0.007847
+        },
+        {
+          "task_id": "cobalt_compiler_q1",
+          "depth": "42%",
+          "expected": "REG-8614-OMICRON",
+          "predicted": "REG-8614-OMICRON",
+          "correct": true,
+          "kl": 0.032819
+        },
+        {
+          "task_id": "cobalt_compiler_q2",
+          "depth": "69%",
+          "expected": "SYM-3179-TAU",
+          "predicted": "SYM-3179-TAU",
+          "correct": true,
+          "kl": 0.03046
+        },
+        {
+          "task_id": "cobalt_compiler_q3",
+          "depth": "88%",
+          "expected": "ABI-9420-CHI",
+          "predicted": "ABI-9420-CHI",
+          "correct": true,
+          "kl": 2.2e-05
+        }
+      ]
+    },
+    "naive_2bit_control": {
+      "label": "Arm 3: Naive 2-bit Control (no TRQ/center)",
+      "bytes_per_tok": 7616,
+      "compression_vs_bf16": 7.5294,
+      "compression_vs_3bit": 1.4706,
+      "correct": 0,
+      "total": 16,
+      "accuracy_pct": 0.0,
+      "mean_kl": 15.357085,
+      "median_kl": 16.253048,
+      "max_kl": 21.766253,
+      "mean_k_cosine": 0.8514,
+      "mean_v_cosine": 0.91428,
+      "mean_k_snr_db": 5.34,
+      "mean_v_snr_db": 7.76,
+      "mean_gpu_quant_dequant_ms": 26.51,
+      "tasks": [
+        {
+          "task_id": "atlas_scheduler_q0",
+          "depth": "10%",
+          "expected": "QRM-7492-DELTA",
+          "predicted": "",
+          "correct": false,
+          "kl": 15.643055
+        },
+        {
+          "task_id": "atlas_scheduler_q1",
+          "depth": "35%",
+          "expected": "DRAIN-8841-NORTH",
+          "predicted": "",
+          "correct": false,
+          "kl": 20.275583
+        },
+        {
+          "task_id": "atlas_scheduler_q2",
+          "depth": "65%",
+          "expected": "SNAP-5519-OMEGA",
+          "predicted": "",
+          "correct": false,
+          "kl": 17.184036
+        },
+        {
+          "task_id": "atlas_scheduler_q3",
+          "depth": "92%",
+          "expected": "KEY-9034-SIGMA",
+          "predicted": "",
+          "correct": false,
+          "kl": 21.766253
+        },
+        {
+          "task_id": "vortex_storage_q0",
+          "depth": "12%",
+          "expected": "NVME-6128-ALPHA",
+          "predicted": "",
+          "correct": false,
+          "kl": 18.590897
+        },
+        {
+          "task_id": "vortex_storage_q1",
+          "depth": "37%",
+          "expected": "CMP-3907-GAMMA",
+          "predicted": "",
+          "correct": false,
+          "kl": 17.785341
+        },
+        {
+          "task_id": "vortex_storage_q2",
+          "depth": "67%",
+          "expected": "WAL-2745-KAPPA",
+          "predicted": "",
+          "correct": false,
+          "kl": 19.849102
+        },
+        {
+          "task_id": "vortex_storage_q3",
+          "depth": "90%",
+          "expected": "RS-8163-ZETA",
+          "predicted": "",
+          "correct": false,
+          "kl": 17.177723
+        },
+        {
+          "task_id": "helios_router_q0",
+          "depth": "8%",
+          "expected": "CBK-4821-THETA",
+          "predicted": "",
+          "correct": false,
+          "kl": 11.834215
+        },
+        {
+          "task_id": "helios_router_q1",
+          "depth": "40%",
+          "expected": "CNR-1956-LAMBDA",
+          "predicted": ":",
+          "correct": false,
+          "kl": 13.427781
+        },
+        {
+          "task_id": "helios_router_q2",
+          "depth": "62%",
+          "expected": "TLS-7304-EPSILON",
+          "predicted": "",
+          "correct": false,
+          "kl": 16.863041
+        },
+        {
+          "task_id": "helios_router_q3",
+          "depth": "95%",
+          "expected": "OTL-6490-UPSILON",
+          "predicted": "",
+          "correct": false,
+          "kl": 11.513249
+        },
+        {
+          "task_id": "cobalt_compiler_q0",
+          "depth": "14%",
+          "expected": "IRV-5283-BETA",
+          "predicted": "```\nobj['exact_value']\n```",
+          "correct": false,
+          "kl": 8.499575
+        },
+        {
+          "task_id": "cobalt_compiler_q1",
+          "depth": "42%",
+          "expected": "REG-8614-OMICRON",
+          "predicted": "",
+          "correct": false,
+          "kl": 9.433805
+        },
+        {
+          "task_id": "cobalt_compiler_q2",
+          "depth": "69%",
+          "expected": "SYM-3179-TAU",
+          "predicted": "",
+          "correct": false,
+          "kl": 11.886619
+        },
+        {
+          "task_id": "cobalt_compiler_q3",
+          "depth": "88%",
+          "expected": "ABI-9420-CHI",
+          "predicted": ":",
+          "correct": false,
+          "kl": 13.983084
+        }
+      ]
+    },
+    "trq2bit_gaugerope": {
+      "label": "Arm 4: KVHawk TRQ-2Bit + GaugeRoPE (2-bit)",
+      "bytes_per_tok": 7616,
+      "compression_vs_bf16": 7.5294,
+      "compression_vs_3bit": 1.4706,
+      "correct": 15,
+      "total": 16,
+      "accuracy_pct": 93.75,
+      "mean_kl": 0.29489,
+      "median_kl": 0.269187,
+      "max_kl": 1.112599,
+      "mean_k_cosine": 0.95849,
+      "mean_v_cosine": 0.93977,
+      "mean_k_snr_db": 11.26,
+      "mean_v_snr_db": 9.49,
+      "mean_gpu_quant_dequant_ms": 658.07,
+      "tasks": [
+        {
+          "task_id": "atlas_scheduler_q0",
+          "depth": "10%",
+          "expected": "QRM-7492-DELTA",
+          "predicted": "QRM-7492-DELTA",
+          "correct": true,
+          "kl": 0.636368
+        },
+        {
+          "task_id": "atlas_scheduler_q1",
+          "depth": "35%",
+          "expected": "DRAIN-8841-NORTH",
+          "predicted": "DRAIN-8841-NORTH",
+          "correct": true,
+          "kl": 0.345165
+        },
+        {
+          "task_id": "atlas_scheduler_q2",
+          "depth": "65%",
+          "expected": "SNAP-5519-OMEGA",
+          "predicted": "SNAP-5519-OMEGA",
+          "correct": true,
+          "kl": 0.360439
+        },
+        {
+          "task_id": "atlas_scheduler_q3",
+          "depth": "92%",
+          "expected": "KEY-9034-SIGMA",
+          "predicted": "KEY-9034-SIGMA",
+          "correct": true,
+          "kl": 0.017695
+        },
+        {
+          "task_id": "vortex_storage_q0",
+          "depth": "12%",
+          "expected": "NVME-6128-ALPHA",
+          "predicted": "NVME-6128-ALPHA",
+          "correct": true,
+          "kl": 0.141941
+        },
+        {
+          "task_id": "vortex_storage_q1",
+          "depth": "37%",
+          "expected": "CMP-3907-GAMMA",
+          "predicted": "CMP-3907-GAMMA",
+          "correct": true,
+          "kl": 0.366521
+        },
+        {
+          "task_id": "vortex_storage_q2",
+          "depth": "67%",
+          "expected": "WAL-2745-KAPPA",
+          "predicted": "WAL-2745-KAPPA",
+          "correct": true,
+          "kl": 0.235715
+        },
+        {
+          "task_id": "vortex_storage_q3",
+          "depth": "90%",
+          "expected": "RS-8163-ZETA",
+          "predicted": "RS-8163-ZETA",
+          "correct": true,
+          "kl": 1.112599
+        },
+        {
+          "task_id": "helios_router_q0",
+          "depth": "8%",
+          "expected": "CBK-4821-THETA",
+          "predicted": "\"CBK-4821-THETA\"",
+          "correct": true,
+          "kl": 0.652937
+        },
+        {
+          "task_id": "helios_router_q1",
+          "depth": "40%",
+          "expected": "CNR-1956-LAMBDA",
+          "predicted": "\"CNR-1956-LAMBDA\"",
+          "correct": true,
+          "kl": 0.30266
+        },
+        {
+          "task_id": "helios_router_q2",
+          "depth": "62%",
+          "expected": "TLS-7304-EPSILON",
+          "predicted": "TLS-7304-EPSILON",
+          "correct": true,
+          "kl": 0.057512
+        },
+        {
+          "task_id": "helios_router_q3",
+          "depth": "95%",
+          "expected": "OTL-6490-UPSILON",
+          "predicted": "OTL-6490-UPSILON",
+          "correct": true,
+          "kl": 0.006427
+        },
+        {
+          "task_id": "cobalt_compiler_q0",
+          "depth": "14%",
+          "expected": "IRV-5283-BETA",
+          "predicted": "\"IRV-5283-BETA\"",
+          "correct": true,
+          "kl": 0.002304
+        },
+        {
+          "task_id": "cobalt_compiler_q1",
+          "depth": "42%",
+          "expected": "REG-8614-OMICRON",
+          "predicted": "REG-8614-OMICRON",
+          "correct": true,
+          "kl": 0.00935
+        },
+        {
+          "task_id": "cobalt_compiler_q2",
+          "depth": "69%",
+          "expected": "SYM-3179-TAU",
+          "predicted": "SYMBOL_TABLE_MAGIC",
+          "correct": false,
+          "kl": 0.463447
+        },
+        {
+          "task_id": "cobalt_compiler_q3",
+          "depth": "88%",
+          "expected": "ABI-9420-CHI",
+          "predicted": "ABI-9420-CHI",
+          "correct": true,
+          "kl": 0.00716
+        }
+      ]
+    },
+    "hybrid_3bitK_2bitV_trq": {
+      "label": "Arm 4b: Hybrid 3-bit K (WHT+Gauge) / 2-bit V (TRQ)",
+      "bytes_per_tok": 9408,
+      "compression_vs_bf16": 6.0952,
+      "compression_vs_3bit": 1.1905,
+      "correct": 16,
+      "total": 16,
+      "accuracy_pct": 100.0,
+      "mean_kl": 0.074223,
+      "median_kl": 0.052195,
+      "max_kl": 0.328178,
+      "mean_k_cosine": 0.98734,
+      "mean_v_cosine": 0.93977,
+      "mean_k_snr_db": 16.54,
+      "mean_v_snr_db": 9.49,
+      "mean_gpu_quant_dequant_ms": 474.69,
+      "tasks": [
+        {
+          "task_id": "atlas_scheduler_q0",
+          "depth": "10%",
+          "expected": "QRM-7492-DELTA",
+          "predicted": "QRM-7492-DELTA",
+          "correct": true,
+          "kl": 0.068471
+        },
+        {
+          "task_id": "atlas_scheduler_q1",
+          "depth": "35%",
+          "expected": "DRAIN-8841-NORTH",
+          "predicted": "DRAIN-8841-NORTH",
+          "correct": true,
+          "kl": 0.016184
+        },
+        {
+          "task_id": "atlas_scheduler_q2",
+          "depth": "65%",
+          "expected": "SNAP-5519-OMEGA",
+          "predicted": "SNAP-5519-OMEGA",
+          "correct": true,
+          "kl": 0.328178
+        },
+        {
+          "task_id": "atlas_scheduler_q3",
+          "depth": "92%",
+          "expected": "KEY-9034-SIGMA",
+          "predicted": "KEY-9034-SIGMA",
+          "correct": true,
+          "kl": 0.096923
+        },
+        {
+          "task_id": "vortex_storage_q0",
+          "depth": "12%",
+          "expected": "NVME-6128-ALPHA",
+          "predicted": "NVME-6128-ALPHA",
+          "correct": true,
+          "kl": 0.060941
+        },
+        {
+          "task_id": "vortex_storage_q1",
+          "depth": "37%",
+          "expected": "CMP-3907-GAMMA",
+          "predicted": "CMP-3907-GAMMA",
+          "correct": true,
+          "kl": 0.24993
+        },
+        {
+          "task_id": "vortex_storage_q2",
+          "depth": "67%",
+          "expected": "WAL-2745-KAPPA",
+          "predicted": "WAL-2745-KAPPA",
+          "correct": true,
+          "kl": 0.087643
+        },
+        {
+          "task_id": "vortex_storage_q3",
+          "depth": "90%",
+          "expected": "RS-8163-ZETA",
+          "predicted": "RS-8163-ZETA",
+          "correct": true,
+          "kl": 0.059111
+        },
+        {
+          "task_id": "helios_router_q0",
+          "depth": "8%",
+          "expected": "CBK-4821-THETA",
+          "predicted": "CBK-4821-THETA",
+          "correct": true,
+          "kl": 0.029965
+        },
+        {
+          "task_id": "helios_router_q1",
+          "depth": "40%",
+          "expected": "CNR-1956-LAMBDA",
+          "predicted": "\"CNR-1956-LAMBDA\"",
+          "correct": true,
+          "kl": 0.040925
+        },
+        {
+          "task_id": "helios_router_q2",
+          "depth": "62%",
+          "expected": "TLS-7304-EPSILON",
+          "predicted": "TLS-7304-EPSILON",
+          "correct": true,
+          "kl": 0.01104
+        },
+        {
+          "task_id": "helios_router_q3",
+          "depth": "95%",
+          "expected": "OTL-6490-UPSILON",
+          "predicted": "OTL-6490-UPSILON",
+          "correct": true,
+          "kl": 0.01609
+        },
+        {
+          "task_id": "cobalt_compiler_q0",
+          "depth": "14%",
+          "expected": "IRV-5283-BETA",
+          "predicted": "IRV-5283-BETA",
+          "correct": true,
+          "kl": 0.007819
+        },
+        {
+          "task_id": "cobalt_compiler_q1",
+          "depth": "42%",
+          "expected": "REG-8614-OMICRON",
+          "predicted": "REG-8614-OMICRON",
+          "correct": true,
+          "kl": 0.068183
+        },
+        {
+          "task_id": "cobalt_compiler_q2",
+          "depth": "69%",
+          "expected": "SYM-3179-TAU",
+          "predicted": "\"SYM-3179-TAU\"",
+          "correct": true,
+          "kl": 0.045279
+        },
+        {
+          "task_id": "cobalt_compiler_q3",
+          "depth": "88%",
+          "expected": "ABI-9420-CHI",
+          "predicted": "ABI-9420-CHI",
+          "correct": true,
+          "kl": 0.000883
+        }
+      ]
+    }
+  }
+}
