@@ -1,14 +1,40 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "kvhawk"
-version = "2.4.6"
-description = "KVHawk — Plato's Light Bidirectional Cross-Family 3-Bit KV-Cache Swap (.kvlight), Hub-Locked Star Topology, Zero-Dependency Skeptic Auditor, and Portable Copy-on-Write LLM Memory"
+version = "2.4.7"
+description = "KVHawk — Portable 3-Bit KV-Cache Virtual Memory & Cross-Family KV Swapping (.kvlight), Hub-Locked Star Topology, Zero-Dependency Skeptic Auditor, and Copy-on-Write LLM Memory"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "barrhawk" },
+]
+keywords = [
+    "kv-cache",
+    "latent-memory",
+    "llm-inference",
+    "quantization",
+    "copy-on-write",
+    "virtual-memory",
+    "triton",
+    "mcp",
+    "cross-family-kv-transfer",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Distributed Computing",
+]
 dependencies = [
     "numpy>=1.26.0",
     "onnxruntime>=1.18.0",
@@ -18,6 +44,13 @@ dependencies = [
     "tree-sitter>=0.23.0",
     "tree-sitter-language-pack>=0.7.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/barrhawk/kvhawk"
+Repository = "https://github.com/barrhawk/kvhawk"
+Documentation = "https://github.com/barrhawk/kvhawk/blob/main/DEMO.md"
+Changelog = "https://github.com/barrhawk/kvhawk/blob/main/CHANGELOG.md"
+Issues = "https://github.com/barrhawk/kvhawk/issues"
 
 [project.scripts]
 kvhawk = "kvhawk.cli:main"

@@ -4,6 +4,19 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## `v2.4.7` — First Public PyPI Release (`pip install kvhawk`), `transformers >= 5.23` Gemma-4 Rotary Fix & Parallel Cross-Platform CI — 2026-12-07
+
+### Added
+- **Official PyPI Package (`pip install kvhawk`):** Published clean pure-CPU wheel (`Zero-PyTorch`) and minimal source distribution (`MANIFEST.in`) with full PyPI metadata, classifiers, project URLs, and SPDX `Apache-2.0` license metadata.
+- **README & DEMO Quickstart:** Promoted 1-command `pip install kvhawk && kvhawk demo` + live PyPI version badge.
+
+### Fixed
+- **`transformers >= 5.23` Gemma-4 Rotary Compatibility (`src/kvhawk/gemma4_26b_engine.py`, `tests/test_w4a16_26b_cpu.py`):** Handled removal of the deprecated `device=` kwarg on `Gemma4TextRotaryEmbedding.__init__` across both W4A16 loaders and CPU tests.
+- **Windows Minimal-Env & Winsock Portability (`src/kvhawk/native_ingest.py`, `src/kvhawk/onnx_embedder.py`, `tests/test_v074/v075/v076/v084`):** Hardened all remaining `Path.home()` cache lookups and preserved `SYSTEMROOT` for Winsock in `PATH`-stripped subprocess tests.
+- **Parallel CI & macOS Flake Guard (`.github/workflows/ci.yml`, `tests/test_v120_kvmark_isonomy_cpu.py`):** Parallelized tests with `pytest-xdist` (`-n 2` on macOS 3-core VMs, `-n auto` on Linux/Windows), split `TRITON_INTERPRET` into a dedicated parallel job (`256/256` green), and cut CI wall-clock by `>2×`.
+
+---
+
 ## `v2.4.6` — `tree-sitter-language-pack v2` Fix, Secret-Firewall Redact Hardening, Full Cross-Platform Green CI & `CITATION.cff` — 2026-12-07
 
 ### Fixed

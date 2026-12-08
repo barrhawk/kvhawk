@@ -43,7 +43,12 @@ jobs:
       - name: Run Zero-PyTorch CPU test suite
         shell: bash
         run: |
-          TRITON_INTERPRET=1 pytest -n auto --dist loadfile -q \
+          if [ "${RUNNER_OS:-}" = "macOS" ]; then
+            XDIST_WORKERS="2"
+          else
+            XDIST_WORKERS="auto"
+          fi
+          TRITON_INTERPRET=1 pytest -n "$XDIST_WORKERS" --dist loadfile -q \
             --ignore=tests/test_frontier_phase2_selector_cpu.py \
             --ignore=tests/test_fused_rope_paging_cpu.py \
             --ignore=tests/test_hop_probe_cpu.py \

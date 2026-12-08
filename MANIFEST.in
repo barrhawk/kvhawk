@@ -1,0 +1,19 @@
+include LICENSE
+include NOTICE
+include README.md
+include CHANGELOG.md
+include CITATION.cff
+include pyproject.toml
+recursive-include src *.py *.cpp
+prune results
+prune checkpoints
+prune benchmarks
+prune tests
+prune demo
+prune paper
+prune docs
+prune notebooks
+prune examples
+prune docker
+prune scripts
+global-exclude *.pyc __pycache__ .DS_Store

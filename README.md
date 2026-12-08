@@ -1,7 +1,8 @@
 # KVHawk
 
+[![PyPI](https://img.shields.io/pypi/v/kvhawk?color=0ea5e9&label=PyPI)](https://pypi.org/project/kvhawk/)
 [![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v2.4.6%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.4.7%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
@@ -31,7 +32,7 @@ Every time you switch models, restart a coding session, or hand off a task betwe
 - **Prefill once, mount in milliseconds:** Compress a `32K`-token context to 3 bits and mount it in **`116.81 ms`** on `Gemma-4-E2B` (A100, **`30.41×`** total TTFT, `0.536 ms` Triton unpack) or **`123.74 ms`** on `Qwen3-8B` (RTX PRO 6000 Blackwell, **`18.28×`** total TTFT, **`0.424 ms`** Triton unpack, **`61.43×`** wire compression: `75.01 MiB` vs `4.50 GiB`).
 - **Patch on file saves:** Edit one file in a mounted repo and KVHawk updates only the changed slice (`.kvlayer`) rather than re-reading the codebase.
 - **Fork and roll back in microseconds:** Spawn isolated copy-on-write agent branches in `25–44 µs` without duplicating VRAM.
-- **Zero-GPU local runtime + skeptic auditor included:** `pip install -e .` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`), MCP server, and a zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
+- **Zero-GPU local runtime + skeptic auditor included:** `pip install kvhawk` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`) and MCP server with zero PyTorch dependency; cloning the repo also includes the zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
 
 ### What is new in `v2.4.5` ("Plato's Light: Bidirectional + Blackwell + Star-Hub")
 
@@ -182,11 +183,14 @@ Three design decisions separate working cross-family transfer from naive project
 ### 1. Local CPU Install & Demo (`Zero-PyTorch`)
 
 ```bash
-git clone https://github.com/barrhawk/kvhawk.git && cd kvhawk
-pip install -e .          # Pure CPU install (no torch, transformers, or triton)
-
+pip install kvhawk        # Pure CPU install (no torch, transformers, or triton)
 kvhawk demo               # ~10 s on laptop CPU: mint + mount repo, live .kvlayer patches, rollback, tamper rejection
-kvhawk demo --gpu         # Opt-in CUDA: live Gemma-4 cold vs warm TTFT over mounted repo
+kvhawk doctor             # Verify CPU/ONNX/Tree-sitter/UDS health
+
+# Opt-in CUDA / from-source install (includes skeptic auditor & benchmarks):
+git clone https://github.com/barrhawk/kvhawk.git && cd kvhawk
+pip install -e ".[gpu]"   # Optional: torch/transformers/triton for live GPU demos
+kvhawk demo --gpu         # Live Gemma-4 cold vs warm TTFT over mounted repo
 ```
 
 ### 2. Mount Any Repository as a Local Gateway (`kvhawk up`)

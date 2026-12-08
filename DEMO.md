@@ -5,9 +5,13 @@ The demo has one job: show the product loop on a real code repo, and say plainly
 > **mount a real repo once → ask questions fast, over and over → patch a stale fact live with a `.kvlayer` (0 stale hits) → roll it back → watch tampered bytes get rejected.**
 
 ```bash
-git clone <this repo> && cd kvhawk
-pip install -e .            # CPU only. Pulls numpy/onnxruntime/tokenizers/tree-sitter, NOT torch.
+pip install kvhawk          # Pure CPU from PyPI. Pulls numpy/onnxruntime/tokenizers/tree-sitter, NOT torch.
 kvhawk demo                 # Tier A (default): CPU, zero PyTorch, zero model downloads, ~10 s
+kvhawk demo /path/to/repo   # Run the same live mount + errata + tamper demo on your own repo
+
+# Or clone from source (required for Tier B GPU scripts & the 9,100-row skeptic auditor below):
+git clone https://github.com/barrhawk/kvhawk.git && cd kvhawk
+pip install -e .            # Editable CPU install
 kvhawk demo --gpu           # Tier B (opt-in): 3-bit pre-RoPE paged .kvimage on google/gemma-4-26B-A4B-it (~49 GB download, W4A16, fits a 22 GiB L4)
 kvhawk demo --gpu --backend hf  # older Tier B: HF bf16 DynamicCache prefix reuse on google/gemma-4-E2B-it (~10 GB)
 kvhawk demo --gpu --dry-run # Tier B plan only (blocks, graded questions, model id), no torch import
