@@ -19,6 +19,8 @@ jobs:
         python-version: ["3.11", "3.12"]
     env:
       TRITON_INTERPRET: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

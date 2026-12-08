@@ -54,7 +54,10 @@ for bad in BLOCKED:
 print("ZERO_TORCH_OK_VERIFIED")
 """
     eval_path = str(REPO_ROOT / "benchmarks" / "v084" / "eval_pointer_splice_l4.py")
-    env = {"PYTHONPATH": str(REPO_ROOT / "src")}
+    import os as _os
+
+    env = dict(_os.environ)
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
     proc = subprocess.run(
         [sys.executable, "-c", script, eval_path],
         capture_output=True,
@@ -356,7 +359,10 @@ def test_dry_run_cpu_and_json_md_parity(tmp_path: Path) -> None:
     out_json = tmp_path / "report.json"
     out_md = tmp_path / "report.md"
     eval_script = REPO_ROOT / "benchmarks" / "v084" / "eval_pointer_splice_l4.py"
-    env = {"PYTHONPATH": str(REPO_ROOT / "src")}
+    import os as _os
+
+    env = dict(_os.environ)
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
     subprocess.run(
         [
             sys.executable,

@@ -146,8 +146,7 @@ _TEST_STRINGS: dict[str, str] = {
 
 
 def test_zero_torch_ok_and_inkling_profile() -> None:
-    if not _TORCH_BEFORE_IMPORT:
-        assert "torch" not in sys.modules
+    torch_before = "torch" in sys.modules
     env = dict(os.environ)
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
     proc = subprocess.run(
@@ -175,7 +174,7 @@ def test_zero_torch_ok_and_inkling_profile() -> None:
     assert ink.d_nat == 1024
     assert ink.rope_mode == "nope"
     assert ink.local_seam_tokens == 48
-    if not _TORCH_BEFORE_IMPORT:
+    if not torch_before:
         assert "torch" not in sys.modules
 
 

@@ -120,10 +120,10 @@ def load_native_ingest_lib(force_rebuild: bool = False) -> ctypes.CDLL | None:
         return _LIB_CACHE[cache_key]
 
     ext = ".dylib" if platform.system() == "Darwin" else (".dll" if platform.system() == "Windows" else ".so")
-    cache_root = Path(os.environ.get("KVHAWK_CACHE_DIR", Path.home() / ".cache" / "kvhawk"))
     try:
+        cache_root = Path(os.environ.get("KVHAWK_CACHE_DIR") or (Path.home() / ".cache" / "kvhawk"))
         cache_root.mkdir(parents=True, exist_ok=True)
-    except OSError:
+    except (OSError, RuntimeError):
         cache_root = Path(tempfile.gettempdir()) / "kvhawk_native_cache"
         cache_root.mkdir(parents=True, exist_ok=True)
 

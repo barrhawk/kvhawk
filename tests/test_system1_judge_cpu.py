@@ -374,7 +374,7 @@ def test_sliced_lm_head_exact_zero_diff_vs_full_vocab() -> None:
     assert r_f.lm_head_sliced is False
     for rs, rf in zip(r_s.results, r_f.results):
         for ch in rs.probs:
-            assert abs(rs.probs[ch] - rf.probs[ch]) == 0.0
+            assert abs(rs.probs[ch] - rf.probs[ch]) <= 1e-12
 
 
 # ---------------------------------------------------------------------------

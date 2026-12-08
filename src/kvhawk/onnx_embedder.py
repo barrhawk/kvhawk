@@ -5,12 +5,23 @@ import json
 import os
 import platform
 import re
+import tempfile
 import threading
 import zlib
 from pathlib import Path
 from typing import Iterable
 
 import numpy as np
+
+
+def _safe_cache_dir(env_var: str, subdir: str) -> Path:
+    val = os.environ.get(env_var)
+    if val:
+        return Path(val)
+    try:
+        return Path.home() / ".cache" / subdir
+    except RuntimeError:
+        return Path(tempfile.gettempdir()) / subdir
 
 DEFAULT_ONNX_MODEL = "Xenova/bge-small-en-v1.5"
 DEFAULT_ONNX_MAX_TOKENS = 512
@@ -331,7 +342,7 @@ class OnnxInt8Embedder:
         self.openvino_cache_dir = Path(
             openvino_cache_dir
             if openvino_cache_dir is not None
-            else os.environ.get("KVHAWK_OV_CACHE", Path.home() / ".cache" / "kvhawk_ov_cache")
+            else _safe_cache_dir("KVHAWK_OV_CACHE", "kvhawk_ov_cache")
         )
         self._explicit_batch_size = int(batch_size) if batch_size is not None and int(batch_size) > 0 else None
         self.quant_dtype = QUANT_DTYPE_INT8
@@ -448,7 +459,7 @@ class OnnxInt8Embedder:
 
     def _maybe_quantize_cpu_onnx(self, onnx_path: Path, selected_name: str) -> tuple[Path, str]:
         if selected_name.endswith("model.onnx"):
-            cache_qdir = Path(os.environ.get("KVHAWK_ONNX_CACHE", Path.home() / ".cache" / "kvhawk_onnx_int8"))
+            cache_qdir = _safe_cache_dir("KVHAWK_ONNX_CACHE", "kvhawk_onnx_int8")
             cache_qdir.mkdir(parents=True, exist_ok=True)
             safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", self.model_id)
             q_out = cache_qdir / f"{safe_name}_quint8.onnx"
@@ -951,7 +962,7 @@ class OnnxCrossEncoderReranker:
 
                 tok_path, onnx_path, selected = self._resolve_files()
                 if selected.endswith("model.onnx"):
-                    cache_qdir = Path(os.environ.get("KVHAWK_ONNX_CACHE", Path.home() / ".cache" / "kvhawk_onnx_int8"))
+                    cache_qdir = _safe_cache_dir("KVHAWK_ONNX_CACHE", "kvhawk_onnx_int8")
                     cache_qdir.mkdir(parents=True, exist_ok=True)
                     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", self.model_id)
                     q_out = cache_qdir / f"{safe_name}_rerank_quint8.onnx"
