@@ -275,3 +275,44 @@ jobs:
               sys.exit(1)
           print(f"Hygiene scan PASSED across {len(tracked)} tracked files")
           PY
+
+  package-check:
+    name: Package build and contents check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*
+
+      - name: Verify wheel contents
+        run: |
+          python - <<'PY'
+          import glob, sys, zipfile
+          whl = glob.glob("dist/*.whl")[0]
+          names = set(zipfile.ZipFile(whl).namelist())
+          need = ["kvhawk/tui.py", "kvhawk/facade.py", "kvhawk/cli_daily.py",
+                  "kvhawk/agent_kits/__init__.py", "kvhawk/native_ingest.cpp"]
+          missing = [n for n in need if n not in names]
+          if missing:
+              print("MISSING FROM WHEEL:", missing)
+              sys.exit(1)
+          print("wheel contents OK:", whl)
+          PY
+
+      - name: Install wheel in fresh venv and smoke CLI
+        run: |
+          python -m venv /tmp/whl-venv
+          /tmp/whl-venv/bin/python -m pip install dist/*.whl
+          /tmp/whl-venv/bin/kvhawk --version
+          /tmp/whl-venv/bin/kvhawk --help > /dev/null
+          /tmp/whl-venv/bin/python -c "import sys, kvhawk; bad=[m for m in ('torch','transformers','triton') if m in sys.modules]; assert not bad, bad"

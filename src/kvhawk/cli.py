@@ -103,9 +103,30 @@ def _open_workspace(
 
 
 def main(argv: list[str] | None = None):
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv in (["-h"], ["--help"]):
+        from .tui import render_fancy_help
+
+        print(render_fancy_help(prog="kvhawk"))
+        return
+    if not raw_argv:
+        from .tui import run_walkthrough
+
+        sys.exit(run_walkthrough("."))
+    argv = raw_argv
+
     ap = argparse.ArgumentParser(prog="kvhawk", description="KVHawk — The Docker of AI Memory")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    ap.add_argument("--skipcutscene", action="store_true", dest="top_skip", help="Zero-prompt diagnostics card (never reads stdin)")
+    ap.add_argument("--json", action="store_true", dest="top_json", help="With --skipcutscene: JSON output")
+    ap.add_argument("--persona", choices=["coding_agents", "local_llm", "kv_research"], default=None, dest="top_persona")
+    ap.add_argument("--size", choices=["small", "big", "offline"], default=None, dest="top_size")
+    ap.add_argument("--wire", action="store_true", dest="top_wire")
+    ap.add_argument("--install-skills", action="store_true", dest="top_skills")
+    sub = ap.add_subparsers(dest="cmd", required=False)
+    from .cli_daily import DAILY_COMMANDS, add_daily_parsers, run_daily
+
+    add_daily_parsers(sub)
 
     p_build = sub.add_parser("build", help="Compile a directory into a portable SHA-256 verified .kvimage")
     p_build.add_argument("path", help="Source repository or markdown vault path")
@@ -206,10 +227,15 @@ def main(argv: list[str] | None = None):
         "--client",
         action="append",
         dest="clients",
-        choices=["claude", "claude_code", "claude_desktop", "cursor", "antigravity"],
+        choices=["claude", "claude_code", "claude_desktop", "cursor", "antigravity", "hermes", "codex", "windsurf"],
         default=None,
         help="MCP client config to generate (repeatable; defaults to claude, cursor, antigravity)",
     )
+    p_init.add_argument("--profile", default=None, choices=["agent", "daily", "full"], help="MCP tool profile (default: agent; daily when --skills)")
+    p_init.add_argument("--daily", action="store_true", help="Shortcut for --profile daily")
+    p_init.add_argument("--skills", "--install-skills", action="store_true", dest="skills", help="Also install the KVHawk agent skill/rules")
+    p_init.add_argument("--skills-scope", default="project", choices=["project", "user", "both"])
+    p_init.add_argument("--auto", action="store_true", help="Auto-select detected clients")
     p_init.add_argument("--project-dir", default=".", help="Project directory passed to `kvhawk run`")
     p_init.add_argument("--mode", default="hybrid_cpu", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
     p_init.add_argument("--resolve-python", action="store_true", help="Resolve full venv executable and absolute project path")
@@ -225,7 +251,7 @@ def main(argv: list[str] | None = None):
     p_run.add_argument("--dense-max-tokens", type=int, default=None)
     p_run.add_argument("--reranker", nargs="?", const="auto", default=None)
     p_run.add_argument("--multi-workspace", action="store_true", help="Use roots-aware multi-workspace UDS multiplexer")
-    p_run.add_argument("--profile", default="agent", choices=["agent", "full"])
+    p_run.add_argument("--profile", default="agent", choices=["agent", "daily", "full"])
     p_run.add_argument("--admin-tools", action="store_true")
     p_run.add_argument("--no-watch", action="store_true")
     p_run.add_argument("--no-git-layers", action="store_true")
@@ -307,6 +333,19 @@ def main(argv: list[str] | None = None):
     add_up_gateway_arguments(p_up)
 
     args = ap.parse_args(argv)
+    if args.cmd is None:
+        from .tui import run_skipcutscene
+
+        if args.top_skip or args.top_json or args.top_size or args.top_wire or args.top_skills or args.top_persona:
+            sys.exit(run_skipcutscene(".", size=args.top_size, wire=args.top_wire,
+                                      install_skills=args.top_skills, persona=args.top_persona,
+                                      json_out=args.top_json))
+        ap.error("a subcommand is required (run `kvhawk -h`)")
+    if args.cmd in DAILY_COMMANDS:
+        rc = run_daily(args)
+        if rc:
+            sys.exit(rc)
+        return
     if args.cmd == "demo":
         from .demo import run_demo
 
@@ -368,6 +407,13 @@ def main(argv: list[str] | None = None):
 
     if args.cmd == "init":
         clients = tuple(args.clients) if args.clients else ("claude", "cursor", "antigravity")
+        if args.auto and not args.clients:
+            from .agent_kits import detect_installed_clients
+            from .ops import MCP_CLIENT_RELATIVE_PATHS
+
+            auto = tuple(d["id"] for d in detect_installed_clients() if d["detected"] and d["id"] in MCP_CLIENT_RELATIVE_PATHS)
+            clients = auto or clients
+        profile = args.profile or ("daily" if (args.daily or args.skills) else "agent")
         _print_json(
             init_mcp_config(
                 args.target,
@@ -378,6 +424,9 @@ def main(argv: list[str] | None = None):
                 resolve_python=args.resolve_python,
                 remote_url=args.remote_url,
                 token=args.token,
+                profile=profile,
+                install_skills=args.skills,
+                skills_scope=args.skills_scope,
             )
         )
         return

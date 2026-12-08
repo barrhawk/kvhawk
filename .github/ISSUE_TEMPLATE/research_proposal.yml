@@ -1,0 +1,23 @@
+name: Research proposal
+description: Claim a mission from docs/INTERN_RESEARCH_PROPOSALS.md.
+labels: [research, help wanted]
+body:
+  - type: input
+    id: mission
+    attributes:
+      label: Mission ID
+      description: From docs/INTERN_RESEARCH_PROPOSALS.md
+      placeholder: "A1"
+    validations: {required: true}
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      placeholder: "Laptop CPU / RTX 4090 / L4 / Apple M3"
+    validations: {required: true}
+  - type: textarea
+    id: metrics
+    attributes:
+      label: Planned metrics & negative controls
+      description: What you will measure, and what controls could falsify the claim. Receipts via scripts/audit_platos_light_receipts.py.
+    validations: {required: true}

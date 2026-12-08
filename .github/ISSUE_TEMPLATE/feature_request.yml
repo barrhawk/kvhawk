@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a CLI / MCP / SDK capability.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: Problem}
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed CLI / MCP / SDK behavior
+      description: Example commands, tool names, or API signatures.
+    validations: {required: true}
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Cloud vs Local AI impact
+      options:
+        - Helps cloud coding agents (Claude Code, Codex, agy, Cursor)
+        - Helps local / small models
+        - Both
+        - Neither / tooling only
+    validations: {required: true}

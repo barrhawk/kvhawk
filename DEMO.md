@@ -1,4 +1,18 @@
-# KVHawk: the 60-second demo
+# KVHawk: the 30-second Daily Driver demo (`v2.6.0`)
+
+```bash
+pip install kvhawk            # pure CPU, no torch
+kvhawk                        # 3-step walkthrough (falls back to diagnostics on pipes)
+kvhawk --skipcutscene         # zero-prompt diagnostics card, never reads stdin
+kvhawk brief "how does auth work"   # compact verified context pack + token savings
+kvhawk install-skills         # drop KVHawk rules/skill into Claude, Cursor, Antigravity, Codex...
+```
+
+Full flag list: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md). MCP surface: [docs/MCP_TOOLS_REFERENCE.md](docs/MCP_TOOLS_REFERENCE.md).
+
+---
+
+## The 60-second `.kvimage` demo
 
 The demo has one job: show the product loop on a real code repo, and say plainly what it doesn't prove.
 

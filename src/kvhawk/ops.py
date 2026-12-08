@@ -28,7 +28,12 @@ MCP_CLIENT_RELATIVE_PATHS: dict[str, str] = {
     "claude_desktop": "claude_desktop_config.json",
     "cursor": ".cursor/mcp.json",
     "antigravity": ".gemini/antigravity/mcp_config.json",
+    "hermes": ".hermes/mcp.json",
+    "codex": ".codex/mcp.json",
+    "windsurf": ".codeium/windsurf/mcp_config.json",
 }
+
+MCP_PROFILES: tuple[str, ...] = ("agent", "daily", "full")
 
 
 def _check_uds_daemon(socket_path: str | Path | None = None) -> dict[str, Any]:
@@ -370,8 +375,19 @@ def init_mcp_config(
     resolve_python: bool = False,
     remote_url: str | None = None,
     token: str | None = None,
+    *,
+    profile: str = "agent",
+    install_skills: bool = False,
+    skills_scope: str = "project",
 ) -> dict[str, Any]:
-    """Build slim 3-tool `kvhawk run ... --profile agent` (or remote proxy) MCP configs and merge atomically."""
+    """Build slim `kvhawk run ... --profile <agent|daily|full>` (or remote proxy) MCP configs and merge atomically.
+
+    With ``install_skills=True`` also installs the packaged KVHawk agent skill/rules via
+    ``kvhawk.agent_kits.install_agent_kits`` (honouring ``write``) and returns the summary under ``"skills"``.
+    """
+    profile = str(profile or "agent").strip().lower()
+    if profile not in MCP_PROFILES:
+        raise ValueError(f"Unsupported MCP profile {profile!r}; expected one of {list(MCP_PROFILES)}.")
     client_list = (clients,) if isinstance(clients, str) else tuple(clients)
     if not client_list:
         raise ValueError("clients cannot be empty.")
@@ -380,7 +396,7 @@ def init_mcp_config(
     in_src_checkout = (src_root / "kvhawk").is_dir() and not (src_root.name == "site-packages")
 
     if remote_url:
-        r_args = ["-m", "kvhawk.mcp_server", "--remote-url", str(remote_url), "--profile", "agent"]
+        r_args = ["-m", "kvhawk.mcp_server", "--remote-url", str(remote_url), "--profile", profile]
         if token:
             r_args.extend(["--token", str(token)])
         entry: dict[str, Any] = {
@@ -397,19 +413,19 @@ def init_mcp_config(
         if cand.is_file() and os.access(cand, os.X_OK):
             entry = {
                 "command": str(cand),
-                "args": ["run", proj_resolved, "--mode", str(mode), "--profile", "agent"],
+                "args": ["run", proj_resolved, "--mode", str(mode), "--profile", profile],
             }
         else:
             entry = {
                 "command": sys.executable,
-                "args": ["-m", "kvhawk.cli", "run", proj_resolved, "--mode", str(mode), "--profile", "agent"],
+                "args": ["-m", "kvhawk.cli", "run", proj_resolved, "--mode", str(mode), "--profile", profile],
             }
             if in_src_checkout:
                 entry["env"] = {"PYTHONPATH": str(src_root)}
     else:
         entry = {
             "command": "kvhawk",
-            "args": ["run", str(project_dir), "--mode", str(mode), "--profile", "agent"],
+            "args": ["run", str(project_dir), "--mode", str(mode), "--profile", profile],
         }
 
     target_p = Path(target).resolve()
@@ -430,10 +446,23 @@ def init_mcp_config(
             cfg_p = (target_p / rel).resolve()
             configs[cname] = _merge_mcp_config_file(cfg_p, entry, write=bool(write))
 
-    return {
+    result: dict[str, Any] = {
         "entry": entry,
         "project_dir": str(project_dir),
         "mode": str(mode),
         "write": bool(write),
         "configs": configs,
     }
+    if profile != "agent":
+        result["profile"] = profile
+    if install_skills:
+        from .agent_kits import install_agent_kits
+
+        skill_clients = [c for c in (str(x).strip().lower() for x in client_list) if c in MCP_CLIENT_RELATIVE_PATHS]
+        result["skills"] = install_agent_kits(
+            project_dir,
+            clients=skill_clients or None,
+            scope=skills_scope,
+            write=bool(write),
+        )
+    return result

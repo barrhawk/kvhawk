@@ -4,6 +4,28 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## `v2.6.0` — Daily Driver Walkthrough (`--skipcutscene`), Step 0 Persona Selector, Agent Skills & Native MCP Instructions — 2026-12-08
+
+### Added
+- **Pure-Stdlib Walkthrough (Step 0 Persona + Steps 1–3) & `--skipcutscene` (`src/kvhawk/tui.py`, `src/kvhawk/cli.py`, `src/kvhawk/cli_daily.py`):**
+  - Bare `kvhawk` (TTY) and `kvhawk setup` launch a zero-dependency Hermes/Rook-style TUI: **Step 0** 1-keypress persona selector (`[1] Coding Agents (0 GPU)`, `[2] Local LLM Builder`, `[3] KV-Native / Research`, persisted in `~/.kvhawk/config.json` with `'coding_agents'` default); **Step 1** hardware probe + **Small** (`~33 MB` / `33.1 MiB` `bge-small` INT8) / **Big** (`~56 MB` `bge-small` + `ms-marco-MiniLM-L-6` INT8 `22.8 MiB`) / **Offline** (`0 MB`) model choice; **Step 2** primitives & research card + auto-detected Cloud & Local AI wiring or copy-pasteable agent setup prompt; **Step 3** live diagnostics + real AST compile/query token-savings receipt + tailored 3-command cheat sheet per persona.
+  - `kvhawk --skipcutscene` (and `--persona {coding_agents,local_llm,kv_research}`) jumps straight to the compact diagnostic & proof card using the persisted persona (zero prompts; also used automatically on non-TTY / agent / pipe calls so AI agents never hang).
+  - Fancy non-blocking top-level `kvhawk -h` / `--help` with grouped commands and automatic `NO_COLOR` / non-TTY ANSI stripping.
+- **Wheel-Bundled Agent Skills, `--dry-run` Previews & Native MCP System Instructions (`src/kvhawk/agent_kits/__init__.py`, `src/kvhawk/mcp_server.py`, `src/kvhawk/ops.py`):**
+  - MCP `initialize` now emits `instructions` and `capabilities.prompts` (`prompts/list` + `prompts/get` for `kvhawk_brief`, `kvhawk_impact`, `kvhawk_handoff`, `kvhawk_pickup`, `kvhawk_onboard`) plus lean `--profile daily` and per-call `_kvhawk_savings` telemetry.
+  - Packaged universal `SKILL.md` (Claude Code, Antigravity `agy`, Hermes, Codex, repo `.agents/skills/`), `.cursor/rules/kvhawk.mdc`, idempotent fenced `CLAUDE.md`/`AGENTS.md`/`GEMINI.md` injector, and `<350`-token local-LLM system prompt (`kvhawk prompt --local` / `--agent`, `kvhawk install-skills`).
+  - Added `dry_run: bool = False` across `install_agent_kits`, `DailyWorkspace.install_skills`, and `kvhawk install-skills --dry-run`, reporting exact target paths + `create` / `update` / `unchanged` actions with zero disk writes.
+  - Expanded `kvhawk init` to support `hermes`, `codex`, `windsurf`, `--profile daily`, `--skills`, and `--auto` client detection.
+- **First-Class Daily CLI & 3-Line Python Facade (`src/kvhawk/cli_daily.py`, `src/kvhawk/facade.py`, `src/kvhawk/__init__.py`):**
+  - Exposed `kvhawk brief`, `handoff`, `pickup`, `remember`, `recall`, `test`, `prompt`, `install-skills`, `setup`, and `stats --savings`.
+  - Added lazy, Zero-PyTorch `kvhawk.open(".")` (`DailyWorkspace`) facade right at the top level.
+- **Daily Driver CPU Suite (`tests/test_v260_daily_driver_tui_cpu.py`, `tests/test_v260_edge_cases_cpu.py`):** Pure-CPU tests covering Step 0 persona selection & persistence, tailored 3-command cheat sheets, exact ONNX MB labels, `--skipcutscene`, non-blocking `--help`, `agent_kits` + `--dry-run`, MCP instructions/prompts, daily CLI subcommands, `kvhawk.open()`, nasty filesystem/encoding edge cases, and strict Zero-PyTorch purity.
+
+### Fixed
+- **CI Wallclock Scheduling Flake (`tests/test_v120_kvmark_isonomy_cpu.py`):** Hardened `test_isonomy_wallclock_side_channel_elimination` against oversubscribed CI runner pauses without loosening security thresholds (`AUC < 0.65`, `KS p > 0.05`, `MI < 0.15`) and added a deterministic synthetic-clock side-channel invariant test.
+
+---
+
 ## `v2.4.7` — First Public PyPI Release (`pip install kvhawk`), `transformers >= 5.23` Gemma-4 Rotary Fix & Parallel Cross-Platform CI — 2026-12-07
 
 ### Added

@@ -7,8 +7,8 @@ authors:
 repository-code: "https://github.com/barrhawk/kvhawk"
 url: "https://github.com/barrhawk/kvhawk"
 license: Apache-2.0
-version: "2.4.7"
-date-released: "2026-12-07"
+version: "2.6.0"
+date-released: "2026-12-08"
 keywords:
   - kv-cache
   - latent-memory

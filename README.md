@@ -2,28 +2,88 @@
 
 [![PyPI](https://img.shields.io/pypi/v/kvhawk?color=0ea5e9&label=PyPI)](https://pypi.org/project/kvhawk/)
 [![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v2.4.7%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.6.0%20Daily%20Driver%20%2B%20Agent%20Skills%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
 [![Receipts](https://img.shields.io/badge/receipts-SHA--256%20audited-f59e0b)](results/PLATOS_LIGHT_AUDIT_PACK.md)
 
-**Portable 3-bit working memory for LLMs, with cross-model and cross-family KV-cache swapping.**
+**Latent memory as programmatic state — and the applied tools to build with it.**
+Mount, patch, fork, inhibit, and hand off live AI working memory, from zero-GPU coding agents to portable 3-bit KV caches.
 
-> *to my dad for supporting me even when he didn't understand it*
->
-> *to internet.dev and jimmy lee for being the most awesome place in seattle, the real frontier of creativity*
->
-> *to the deepmind team for making gemma4 so interesting that i decided to start studying how llms work more closely*
->
-> *to andy barr, who never stopped believing in me*
->
-> *thank you*
+---
+
+**v2.6.0 — Daily Driver + Agent Skills + Plato's Light**
+
+## 30-Second Daily Driver (0 GPU — Cloud CLIs & Local AIs)
+
+KVHawk pre-compiles your repo into AST blocks and persistent "superfact" memory, so Claude Code, Cursor, Antigravity (`agy`), Hermes, Codex, and Ollama/local LLMs stop re-reading and re-tokenizing whole files every turn. Pure CPU (ONNX INT8 + Tree-sitter), zero PyTorch.
+
+### Pick Your Workflow (TUI Step 0)
+
+| Persona | Who It Is For | Tailored 3-Command Flow |
+| :--- | :--- | :--- |
+| **`[1] Coding Agents (0 GPU)`** *(default)* | Claude Code, Cursor, Codex, Antigravity (`agy`), Hermes | `kvhawk brief` · `kvhawk handoff --to codex` · `kvhawk test --base HEAD --run` |
+| **`[2] Local LLM Builder`** | Ollama, `llama.cpp`, LM Studio, Open WebUI | `kvhawk prompt --local` (`<350`-tok) · `kvhawk up .` · `kvhawk brief` |
+| **`[3] KV-Native / Research`** | 3-bit `.kvimage` / `.kvlight`, Triton mount, CoW fork & Plato's Light | `kvhawk demo --gpu` · `kvhawk build . -t repo:v1` · `audit_platos_light_receipts.py` |
+
+```bash
+pip install kvhawk
+kvhawk                      # guided walkthrough (Step 0 persona + Steps 1-3; or kvhawk --skipcutscene)
+```
+
+0. **Pick your persona:** `[1] Coding Agents (0 GPU)`, `[2] Local LLM Builder`, or `[3] KV-Native / Research` (persisted in `~/.kvhawk/config.json` so `--skipcutscene` remembers it).
+1. **Pick a model tier:** **Small** (`bge-small` INT8, **`~33 MB`** / `33.1 MiB`, 0 GPU) vs **Big** (`bge-small` + `ms-marco-MiniLM-L-6` INT8 reranker, **`~56 MB`** / `33.1 + 22.8 MiB`) vs **Offline** (**`0 MB`**, AST + lexical only).
+2. **Primitives + wiring:** auto-wire MCP / agent skills (`SKILL.md`) / system instructions, or copy a setup prompt to hand to your AI.
+3. **Live proof receipt + tailored 3-command cheat sheet:** real `doctor` + hardware probe + bounded AST compile/query on your project.
+
+### Real Terminal Receipt (Measured on `kvhawk` Repo, CPU-Only)
+
+Captured verbatim against a clean checkout of `kvhawk` (`154.3 ms` warm in-process `brief` query latency via `--json`):
+
+```text
+$ kvhawk brief "daily driver tui setup" --mode lexical --max-tokens 200
+TASK: daily driver tui setup
+CITATIONS:
+- .github/workflows/ci.yml:274-318 [ok] | print("  -", item)
+- CHANGELOG.md:21-35 [ok] | - **Daily Driver CPU Suite (`tests/test_v260_daily_driver_tui_cpu.py`):** 24 fast pure-CPU tests covering TUI, `--skipcu
+- docs/CLI_REFERENCE.md:1-16 [ok] | # CLI Reference (`kvhawk` v2.6.0)
+- src/kvhawk/agent_kits/__init__.py:163-195 [ok] | kvhawk handoff --from me --to other --task "..."    # pass context to another agent
+- src/kvhawk/cli_daily.py:1-34 [ok] | """Daily-driver CLI subcommands (setup/brief/handoff/pickup/remember/recall/test/prompt/install-skills/stats).
+- src/kvhawk/cli_daily.py:97-130 [ok] | p.add_argument("--json", action="store_true", dest="json")
+[kvhawk] ~176 tokens vs ~38760 reading files (99.55% saved)
+
+$ kvhawk handoff "Step 0 persona selector verified" --to codex --mode lexical
+handoff kvp_fc86630b114a: agent -> codex (hmac ok, 153 B)
+  pickup: kvhawk pickup --agent codex
+```
+
+### Daily Commands & Python API
+
+```bash
+kvhawk brief "fix login timeout"        # compact, disk-verified context pack + token-savings footer
+kvhawk handoff "auth half done" --to codex   # signed handoff to another agent
+kvhawk pickup --agent codex             # ...picked up on the other side
+kvhawk impact --base main               # blast radius of your diff
+kvhawk test --base main --run           # run only the affected tests
+kvhawk remember "tokens expire in 15m"  # durable repo invariant (survives /compact)
+kvhawk recall tokens
+kvhawk install-skills --dry-run         # preview target paths + create/update/unchanged actions (0 writes)
+kvhawk install-skills                   # write SKILL.md / Cursor rule / AGENTS.md for your clients
+kvhawk prompt --local                   # <350-tok system prompt for Ollama / LM Studio / llama.cpp
+```
+
+```python
+import kvhawk
+ws = kvhawk.open(".")                   # lazy, CPU-only
+print(ws.brief("fix login timeout")["context_packet"])
+```
+
+Savings are measured per call (`_kvhawk_savings`, `kvhawk stats --savings`); on tiny repos they are small, and they grow with repo size.
 
 ---
 
 ## TL;DR (Plain English)
-hawk cracked platos light 
 
 Every time you switch models, restart a coding session, or hand off a task between agents, the new model has to re-read your entire repository or document from scratch. That prefill pass burns GPU time and VRAM, and a standard KV cache is locked to the exact model checkpoint that generated it. You could not move it from a 2B model to a 4B model, let alone from a Google model to an Alibaba model.
 
@@ -34,9 +94,11 @@ Every time you switch models, restart a coding session, or hand off a task betwe
 - **Fork and roll back in microseconds:** Spawn isolated copy-on-write agent branches in `25–44 µs` without duplicating VRAM.
 - **Zero-GPU local runtime + skeptic auditor included:** `pip install kvhawk` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`) and MCP server with zero PyTorch dependency; cloning the repo also includes the zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
 
-### What is new in `v2.4.5` ("Plato's Light: Bidirectional + Blackwell + Star-Hub")
+### What is new in `v2.6.0` & Plato's Light (`v2.4.5`–`v2.6.0`)
 
-`v2.4.5` solves `v2.4.0`'s reverse-hop collapse, adds real `32K` `Qwen3-8B` Blackwell Triton benchmarks, lands the first frozen-hub 3-way star-topology proof (`0%` pairwise training), and ships a one-command public skeptic auditor:
+`v2.6.0` turns KVHawk into a zero-GPU daily driver with a guided Step 0–3 TUI, agent skills, and native MCP workflows, building directly on `v2.4.5`'s bidirectional cross-family Plato's Light breakthroughs and one-command skeptic auditor:
+
+- **`v2.6.0` Daily Driver TUI (`kvhawk`, `--skipcutscene`), Agent Skills & Daily CLI (`src/kvhawk/tui.py`, `src/kvhawk/agent_kits/`, `src/kvhawk/cli_daily.py`, `src/kvhawk/facade.py`):** Step 0 persona selector (`Coding Agents (0 GPU)`, `Local LLM Builder`, `KV-Native / Research`) persisted in `~/.kvhawk/config.json`, exact ONNX tier download sizes (`~33 MB` / `~56 MB` / `0 MB`), tailored 3-command cheat sheets, `--dry-run` previews (`create`/`update`/`unchanged`) for `kvhawk install-skills`, native MCP `initialize` instructions + `prompts`, `kvhawk.open(".")`, and `Whisker-Live` reactive voice + world-state daemon preview (`src/kvhawk/live/`).
 
 - **Bidirectional Cross-Family 3-Bit KV Swap (`Google Gemma-4-E4B` [24] ↔ `Alibaba Qwen3-8B` [24], GREEN both ways on one hub-locked checkpoint):** Under locked `v2.2.8-eval-rev5` (`ZeroPrefixLeakageGuard` active; receiver never sees the `~7K`-char prefix text), a single `v2.4.5` hub-locked checkpoint (`A100-40GB`) hits **`64.0%` (`16/25`)** Track A SemCF (`56.0%` cf-swap, **`9/25` dual flips**, `Binom p = 7.52e-18`) on **`Qwen3-8B → 3-bit .kvlight → E4B`** AND **`56.0%` (`14/25`)** Track A SemCF (`28.0%` cf-swap, **`7/25` dual flips**, `Binom p = 2.82e-13`) on **`E4B → 3-bit .kvlight → Qwen3-8B`** simultaneously. On Qualia Blackwell (`v2.4.3b-fix`), `Qwen3-8B → 3-bit → E4B` also hits **`60.0%` (`15/25`, `8/25` dual flips)** and **`30.0%` (`6/20`, `p = 0.0101`)** on unseen-repo CodeQA.
 - **Real `Qwen3-8B` `32K` 6-Band Triton 3-Bit Mount (`v2.3.5b`, RTX PRO 6000 Blackwell):** **`123.74 ms`** total TTFT (`0.424 ms` Triton unpack = **`6,083.72×`** faster than eager, `0.34%` of TTFT) vs **`2,261.47 ms`** real single-shot native BF16 SDPA prefill (**`18.28×`** total / **`18.32×`** GPU speedup) at **`61.43×`** wire compression (`75.01 MiB` vs `4.50 GiB`).
@@ -238,7 +300,7 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=src pytest -q \
 
 ---
 
-## Core Runtime & Kernels (`v0.5.0`–`v2.4.5`)
+## Core Runtime & Kernels (`v0.5.0`–`v2.6.0`)
 
 Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over frozen LLM weights (`0` weight updates):
 
@@ -309,10 +371,10 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 
 ```bibtex
 @software{kvhawk2026,
-  title   = {KVHawk v2.4.5: Portable 3-Bit KV-Cache Virtual Memory and Bidirectional Cross-Family KV Swapping (Plato's Light)},
+  title   = {KVHawk v2.6.0: Latent Memory as Programmatic State — Daily Driver, Agent Skills, and Plato's Light 3-Bit KV Swapping},
   author  = {KVHawk Contributors (barrhawk)},
   year    = {2026},
-  version = {2.4.5},
+  version = {2.6.0},
   url     = {https://github.com/barrhawk/kvhawk},
   license = {Apache-2.0}
 }
@@ -321,3 +383,17 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 ## License
 
 Apache License 2.0 ([`LICENSE`](LICENSE) · [`NOTICE`](NOTICE)).
+
+---
+
+## Acknowledgments
+
+> *to my dad for supporting me even when he didn't understand it*
+>
+> *to internet.dev and jimmy lee for being the most awesome place in seattle, the real frontier of creativity*
+>
+> *to the deepmind team for making gemma4 so interesting that i decided to start studying how llms work more closely*
+>
+> *to andy barr, who never stopped believing in me*
+>
+> *thank you*

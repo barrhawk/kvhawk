@@ -346,7 +346,9 @@ from .symbol_graph import SymbolGraphIndex
 from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
-__version__ = "2.4.7"
+__version__ = "2.6.0"
+
+from .facade import DailyWorkspace, open_workspace  # noqa: E402
 
 _LAZY_GPU_EXPORTS = {
     "TurboQuantCodec": ("gemma4_turboquant_paging_pt", "TurboQuantCodec"),
@@ -431,6 +433,9 @@ __all__ = [
     "UnixSocketKVHawkClient",
     "ensure_local_daemon",
     "KVHawkWorkspace",
+    "DailyWorkspace",
+    "open_workspace",
+    "open",
     "MultiMmapTLB",
     "NumpyTokenTLB",
     "IgnoreFirewall",
@@ -623,6 +628,9 @@ __all__ = [
     "quantize_3bit_groupwise",
     *_LAZY_GPU_EXPORTS.keys(),
 ]
+
+# Human facade alias (defined last so no built-in open() use above is shadowed).
+open = open_workspace  # noqa: A001
 
 
 def __getattr__(name: str) -> Any:

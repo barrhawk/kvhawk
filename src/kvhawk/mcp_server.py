@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from . import __version__
+from .agent_kits import MCP_INSTRUCTIONS
 from .layers import compact_layer_dict
 from .workspace import collect_text_files
 
@@ -487,6 +488,142 @@ CHIEF_OF_STAFF_TOOLS_SPEC = [
 ]
 
 TOOLS_SPEC.extend(CHIEF_OF_STAFF_TOOLS_SPEC)
+
+# Lean daily-driver surface (`--profile daily`): search -> graph -> read -> brief -> impact -> tests -> memory -> handoff.
+DAILY_TOOL_NAMES: tuple[str, ...] = (
+    "kvhawk_search",
+    "kvhawk_graph",
+    "kvhawk_read",
+    "kvhawk_brief",
+    "kvhawk_impact",
+    "kvhawk_select_tests",
+    "kvhawk_preflight",
+    "kvhawk_remember",
+    "kvhawk_recall",
+    "kvhawk_handoff",
+    "kvhawk_pickup",
+    "kvhawk_status",
+)
+
+MCP_PROFILES: tuple[str, ...] = ("agent", "daily", "full")
+
+MCP_PROMPTS: list[dict[str, Any]] = [
+    {
+        "name": "kvhawk_brief",
+        "description": "Get an edit-ready KVHawk brief (verified citations + snippets) for a task within a token budget.",
+        "arguments": [
+            {"name": "query", "description": "Task, symbol, or question to brief on.", "required": True},
+            {"name": "max_tokens", "description": "Token budget for the brief (default 600).", "required": False},
+        ],
+    },
+    {
+        "name": "kvhawk_impact",
+        "description": "Run blast-radius + test selection for the current change before finishing a refactor.",
+        "arguments": [
+            {"name": "base_ref", "description": "Git ref to diff against (default HEAD).", "required": False},
+        ],
+    },
+    {
+        "name": "kvhawk_handoff",
+        "description": "Package current work into a KVHawk handoff for another agent or a later session.",
+        "arguments": [
+            {"name": "note", "description": "Free-form note for the next agent.", "required": False},
+        ],
+    },
+    {
+        "name": "kvhawk_pickup",
+        "description": "Resume work from the latest KVHawk handoff addressed to this agent.",
+        "arguments": [],
+    },
+    {
+        "name": "kvhawk_onboard",
+        "description": "Map an unfamiliar repository with KVHawk (brief + graph) before touching any code.",
+        "arguments": [],
+    },
+]
+
+
+class _RPCError(Exception):
+    def __init__(self, code: int, message: str):
+        super().__init__(message)
+        self.code = int(code)
+        self.message = str(message)
+
+
+def _est_tokens(text: str) -> int:
+    return (len(text) + 3) // 4
+
+
+def _savings_dict(returned: int, baseline: int) -> dict[str, Any]:
+    returned = max(0, int(returned))
+    baseline = max(returned, int(baseline))
+    saved = baseline - returned
+    return {
+        "returned_tokens_est": returned,
+        "baseline_tokens_est": baseline,
+        "saved_tokens_est": saved,
+        "saved_pct": round(100.0 * saved / baseline, 2) if baseline > 0 else 0.0,
+    }
+
+
+def _build_prompt(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    spec = next((p for p in MCP_PROMPTS if p["name"] == name), None)
+    if spec is None:
+        raise _RPCError(-32602, f"Unknown prompt: {name}")
+    for a in spec["arguments"]:
+        if a.get("required") and not str(args.get(a["name"], "")).strip():
+            raise _RPCError(-32602, f"Prompt {name!r} missing required argument {a['name']!r}")
+    if name == "kvhawk_brief":
+        q = str(args["query"]).strip()
+        try:
+            mt = int(args.get("max_tokens") or 600)
+        except (TypeError, ValueError):
+            raise _RPCError(-32602, "max_tokens must be an integer")
+        text = (
+            f"Use the KVHawk MCP tools to prepare context for this task: {q}\n"
+            f"1. Call kvhawk_brief with task={json.dumps(q)} and max_tokens={mt}.\n"
+            "2. If a cited symbol needs more context, call kvhawk_graph(symbol=...) for callers/callees and "
+            "kvhawk_read(rel_path, line_start, line_end) for the exact span.\n"
+            "3. Do not grep or read whole files first. Cite path:line for every claim."
+        )
+    elif name == "kvhawk_impact":
+        ref = str(args.get("base_ref") or "HEAD").strip() or "HEAD"
+        text = (
+            f"Before finishing, check the blast radius of the current change against {ref}.\n"
+            f"1. Call kvhawk_impact with base_ref={json.dumps(ref)} (or kvhawk_preflight for impact + tests at once).\n"
+            "2. Call kvhawk_select_tests with the changed files and run only those tests first.\n"
+            "3. Report impacted callers, selected tests, and anything you could not verify."
+        )
+    elif name == "kvhawk_handoff":
+        note = str(args.get("note") or "").strip()
+        text = (
+            "Hand this work off with KVHawk.\n"
+            "1. Call kvhawk_handoff with from_agent=<your agent id>, to_agent=<next agent id or 'any'>, "
+            "task=<one-line goal>, and pinned_blocks for the blocks the next agent must see."
+            + (f"\n2. Use this note verbatim: {note}" if note else "\n2. Include a short note: done, remaining, gotchas.")
+            + "\n3. Save any durable repo invariants discovered with kvhawk_remember."
+        )
+    elif name == "kvhawk_pickup":
+        text = (
+            "Resume prior work with KVHawk.\n"
+            "1. Call kvhawk_pickup with agent_id=<your agent id> to load the pending handoff.\n"
+            "2. Call kvhawk_recall(query=<task keywords>) for stored repo invariants.\n"
+            "3. Summarize what is done and what remains before editing; verify cited blocks with kvhawk_read."
+        )
+    else:  # kvhawk_onboard
+        text = (
+            "Map this repository with KVHawk before changing anything.\n"
+            "1. Call kvhawk_status to confirm the index is ready.\n"
+            "2. Call kvhawk_brief with task=\"overview of architecture, entry points, and tests\" and max_tokens=800.\n"
+            "3. For the 2-3 most central symbols, call kvhawk_graph(symbol=..., depth=1).\n"
+            "4. Call kvhawk_recall(query=\"invariants\") and store new durable findings with kvhawk_remember.\n"
+            "Report a short map: modules, entry points, test layout, and invariants."
+        )
+    return {
+        "description": spec["description"],
+        "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+    }
+
 
 KV_EDIT_TOOLS_SPEC = [
     {
@@ -1093,7 +1230,8 @@ class MCPServer:
     ):
         self.backend = backend
         prof = str(profile or "full").strip().lower()
-        self.profile = "agent" if prof == "agent" else "full"
+        self.profile = prof if prof in ("agent", "daily") else "full"
+        self._savings_totals = {"calls": 0, "returned_tokens_est": 0, "baseline_tokens_est": 0}
         self.enable_kv_edit = bool(enable_kv_edit)
         self.enable_system1_tools = bool(enable_system1_tools)
         self.enable_chief_of_staff = bool(enable_chief_of_staff)
@@ -1530,6 +1668,79 @@ class MCPServer:
                 return dma_resp.to_dict() if hasattr(dma_resp, "to_dict") else dict(dma_resp)
         raise KeyError(f"Unknown tool: {name}")
 
+    def _repo_roots(self) -> list[Path]:
+        roots: list[Path] = []
+        for cand in (
+            self._active_root,
+            getattr(self.backend, "repo_path", None),
+            getattr(self.backend, "workspace_root", None),
+        ):
+            if cand:
+                try:
+                    p = Path(str(cand))
+                    if p.is_dir() and p not in roots:
+                        roots.append(p)
+                except OSError:
+                    continue
+        return roots
+
+    def _baseline_tokens_for_hits(self, hits: Any) -> int:
+        """Estimated tokens of reading every hit's whole file (stat only; 0 when files cannot be resolved)."""
+        if not isinstance(hits, list):
+            return 0
+        rels: list[str] = []
+        for h in hits:
+            rp = h.get("rel_path") if isinstance(h, dict) else None
+            if rp and rp not in rels:
+                rels.append(str(rp))
+            if len(rels) >= 32:
+                break
+        roots = self._repo_roots()
+        total_bytes = 0
+        for rp in rels:
+            for root in roots:
+                try:
+                    fp = root / rp
+                    if fp.is_file():
+                        total_bytes += fp.stat().st_size
+                        break
+                except OSError:
+                    continue
+        return (total_bytes + 3) // 4
+
+    def _attach_savings(self, tname: str, out: Any) -> Any:
+        """Add `_kvhawk_savings` to search/brief/read results (copy; never mutates backend objects)."""
+        if tname not in ("kvhawk_search", "kvhawk_brief", "kvhawk_read") or not isinstance(out, dict):
+            return out
+        try:
+            if tname == "kvhawk_read" and isinstance(out.get("text"), str):
+                n_lines = max(1, int(out.get("n_lines") or 0))
+                total = int(out.get("total_indexed_lines") or 0)
+                returned = _est_tokens(out["text"])
+                baseline = returned * total // n_lines if total > n_lines else returned
+            elif tname == "kvhawk_brief" and "tokens_full_files" in out and "tokens_brief" in out:
+                returned = int(out["tokens_brief"])
+                baseline = int(out["tokens_full_files"])
+            else:
+                returned = _est_tokens(json.dumps(out, separators=(",", ":"), default=str))
+                baseline = self._baseline_tokens_for_hits(out.get("hits"))
+            sv = _savings_dict(returned, baseline)
+        except Exception:
+            return out
+        tot = self._savings_totals
+        tot["calls"] += 1
+        tot["returned_tokens_est"] += sv["returned_tokens_est"]
+        tot["baseline_tokens_est"] += sv["baseline_tokens_est"]
+        res = dict(out)
+        res["_kvhawk_savings"] = sv
+        return res
+
+    def _session_savings(self) -> dict[str, Any]:
+        tot = self._savings_totals
+        sv = _savings_dict(tot["returned_tokens_est"], tot["baseline_tokens_est"])
+        sv["calls"] = int(tot["calls"])
+        return sv
+
     def handle_message(self, msg: dict) -> dict | None:
         method = msg.get("method")
         req_id = msg.get("id")
@@ -1546,8 +1757,9 @@ class MCPServer:
                 self._apply_roots_from_params(params)
                 result = {
                     "protocolVersion": PROTOCOL_VERSION,
-                    "capabilities": {"tools": {}},
+                    "capabilities": {"tools": {}, "prompts": {}},
                     "serverInfo": {"name": "kvhawk-mcp", "version": __version__},
+                    "instructions": MCP_INSTRUCTIONS,
                 }
             elif method == "ping":
                 result = {}
@@ -1566,16 +1778,36 @@ class MCPServer:
                             if t["name"] not in seen_names:
                                 tools.append(t)
                                 seen_names.add(t["name"])
+                elif self.profile == "daily":
+                    by_name = {t["name"]: t for t in TOOLS_SPEC}
+                    cos_names = {t["name"] for t in CHIEF_OF_STAFF_TOOLS_SPEC}
+                    tools = [
+                        by_name[n]
+                        for n in DAILY_TOOL_NAMES
+                        if n in by_name and (self.enable_chief_of_staff or n not in cos_names or n == "kvhawk_brief")
+                    ]
                 else:
                     tools = list(TOOLS_SPEC)
                 if self.enable_kv_edit:
                     tools.extend(KV_EDIT_TOOLS_SPEC)
                 result = {"tools": tools}
+            elif method == "prompts/list":
+                result = {"prompts": [dict(p) for p in MCP_PROMPTS]}
+            elif method == "prompts/get":
+                pname = str(params.get("name", ""))
+                pargs = params.get("arguments") or {}
+                if not isinstance(pargs, dict):
+                    raise _RPCError(-32602, "prompts/get 'arguments' must be an object")
+                result = _build_prompt(pname, pargs)
             elif method == "tools/call":
                 tname = params.get("name", "")
                 targs = params.get("arguments") or {}
                 try:
                     out = self._call_tool(tname, targs)
+                    out = self._attach_savings(tname, out)
+                    if tname in ("kvhawk_status", "kvhawk_stats") and isinstance(out, dict):
+                        out = dict(out)
+                        out["session_savings"] = self._session_savings()
                     if (
                         tname in ("kvhawk_status", "kvhawk_stats")
                         and not bool(targs.get("verbose", False))
@@ -1638,6 +1870,12 @@ class MCPServer:
                     "error": {"code": -32601, "message": f"Method not found: {method}"},
                 }
             return {"jsonrpc": "2.0", "id": req_id, "result": result}
+        except _RPCError as exc:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": exc.code, "message": exc.message},
+            }
         except Exception as exc:
             return {
                 "jsonrpc": "2.0",
@@ -1707,7 +1945,7 @@ def main():
     ap.add_argument("--no-secret-firewall", action="store_true", help="Disable .gitignore + secret firewall (not recommended)")
     ap.add_argument("--namespace", default="default", help="Root namespace name for the indexed repository")
     ap.add_argument("--no-ast", action="store_true", help="Disable Tree-sitter AST chunking and symbol graph")
-    ap.add_argument("--profile", default="agent", choices=["agent", "full"], help="MCP tool surface profile (default: slim agent + Chief-of-Staff profile)")
+    ap.add_argument("--profile", default="agent", choices=["agent", "daily", "full"], help="MCP tool surface profile (agent: 13-tool slim default; daily: lean 12-tool daily driver; full: everything)")
     ap.add_argument("--admin-tools", action="store_true", help="Expose full admin/mutating MCP tools (shortcut for --profile full)")
     ap.add_argument("--enable-kv-edit", action="store_true", help="Opt-in: expose Pre-RoPE .kvlayer self-editing context verbs on MCP")
     ap.add_argument("--enable-system1-tools", action="store_true", help="Opt-in: expose Open System-1 kvhawk_judge and Gear-1 DMA kvhawk_emit_ref tools on MCP")
