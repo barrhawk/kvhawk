@@ -683,7 +683,18 @@ def _stamp_layer_namespaces(out_dir: Path, *, portable_repo_label: str = "omarch
         if isinstance(fmeta, dict):
             fmeta["namespace"] = top if top in LAYER_ORDER else "default"
 
-    # Close mmap handles before atomically rewriting snapshot files
+    # Copy TLB arrays to RAM and close all mmap handles before atomically rewriting snapshot files (Windows safe)
+    tlb_mem = NumpyTokenTLB(
+        all_toks_u32=None,
+        vocab_size=tlb.vocab_size,
+        top_rare_per_block=tlb.top_k,
+    )
+    tlb_mem.n_blocks = tlb.n_blocks
+    tlb_mem.block_size = tlb.block_size
+    tlb_mem.idf = tlb.idf.copy()
+    tlb_mem.offsets = tlb.offsets.copy()
+    tlb_mem.postings = tlb.postings.copy()
+    tlb.close()
     snap.close()
 
     manifest_meta = dict(cache_man)
@@ -694,7 +705,7 @@ def _stamp_layer_namespaces(out_dir: Path, *, portable_repo_label: str = "omarch
         blocks=blocks,
         dense_i8=dense_i8,
         dense_sc=dense_sc,
-        tlb=tlb,
+        tlb=tlb_mem,
         file_stats=file_stats,
         manifest_meta=manifest_meta,
     )

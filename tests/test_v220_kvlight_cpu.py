@@ -11,10 +11,13 @@ import time
 import numpy as np
 import pytest
 
-# Strict ZERO_TORCH_OK check BEFORE importing kvhawk.light
-assert "torch" not in sys.modules, "torch must NOT be imported before ZERO_TORCH_OK suite"
+# Record pre-import torch state (test_zero_torch_ok_in_fresh_subprocess enforces strict ZERO_TORCH_OK in mixed runs)
+_TORCH_BEFORE_IMPORT = "torch" in sys.modules
 
 import kvhawk.light as kvlight
+
+if not _TORCH_BEFORE_IMPORT:
+    assert "torch" not in sys.modules, "importing kvhawk.light eagerly imported torch"
 from kvhawk.light import (
     CANONICAL_HEAD_DIM,
     CANONICAL_NUM_HEADS,

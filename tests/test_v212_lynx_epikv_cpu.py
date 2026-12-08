@@ -95,11 +95,14 @@ class TestLynxSplitBitCPU(unittest.TestCase):
         k_page = bus.packer.pack_from_float(k)
         v_page = bus.packer.pack_from_float(v)
 
-        k_a, v_a, k_f, v_f, receipt = bus.stage_and_reconstruct_cpu(k_page, v_page)
+        # Warm up NumPy dequant kernels once so first-call cache coldness does not skew CPU wallclock ratio
+        bus.stage_and_reconstruct_cpu(k_page, v_page, simulated_bw_gbps=2.0)
+        k_a, v_a, k_f, v_f, receipt = bus.stage_and_reconstruct_cpu(k_page, v_page, simulated_bw_gbps=2.0)
         self.assertEqual(k_a.shape, k.shape)
         self.assertEqual(v_a.shape, v.shape)
         self.assertEqual(float(np.max(np.abs(k_f - bus.packer.reconstruct_full(k_page)))), 0.0)
         self.assertEqual(float(np.max(np.abs(v_f - bus.packer.reconstruct_full(v_page)))), 0.0)
+        self.assertLess(receipt.anchor_bytes, receipt.anchor_bytes + receipt.residual_bytes)
         self.assertGreater(receipt.ttft_speedup_x, 1.0)
 
         # Target deterministic greedy policy

@@ -28,9 +28,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _TRITON_MOUNT_PATH = _REPO_ROOT / "src" / "kvhawk" / "light" / "triton_mount.py"
 _MODAL_BENCH_PATH = _REPO_ROOT / "benchmarks" / "v228" / "bench_triton_mount_modal.py"
 
-# Strict ZERO_TORCH_OK guard BEFORE importing kvhawk.light.triton_mount
-assert "torch" not in sys.modules, "torch must NOT be imported before triton_mount ZERO_TORCH_OK tests"
-assert "triton" not in sys.modules, "triton must NOT be imported before triton_mount ZERO_TORCH_OK tests"
+# Record pre-import torch/triton state (isolated subprocess test enforces strict ZERO_TORCH_OK even in mixed runs)
+_TORCH_BEFORE_IMPORT = "torch" in sys.modules
+_TRITON_BEFORE_IMPORT = "triton" in sys.modules
 
 from kvhawk.light.fit_spoke import SpokeFitConfig, SpokeFitter  # noqa: E402
 from kvhawk.light.spec import (  # noqa: E402
@@ -49,6 +49,11 @@ from kvhawk.light.triton_mount import (  # noqa: E402
     unpack_kvlight_3bit_triton,
     unpack_kvlight_payload_cpu,
 )
+
+if not _TORCH_BEFORE_IMPORT:
+    assert "torch" not in sys.modules, "importing kvhawk.light.triton_mount eagerly imported torch"
+if not _TRITON_BEFORE_IMPORT:
+    assert "triton" not in sys.modules, "importing kvhawk.light.triton_mount eagerly imported triton"
 
 
 def _make_payload(num_bands: int, num_slots: int, seed: int, *, band_indices: tuple[int, ...] | None = None) -> KVLightPayload:

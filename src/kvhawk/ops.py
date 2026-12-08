@@ -115,6 +115,8 @@ def run_doctor(
             man_fn = getattr(tslp, "manifest_languages", None)
             if callable(man_fn):
                 ts_manifest_count = len(man_fn())
+            if ts_lang_count == 0 and ts_manifest_count > 0:
+                ts_lang_count = ts_manifest_count
             get_lang = getattr(tslp, "get_language", None)
             if callable(get_lang):
                 try:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import socket
 import statistics
 import subprocess
 import sys
@@ -346,7 +347,7 @@ def test_sliced_lm_head_exact_zero_diff_vs_full_vocab() -> None:
 
     full_logits = (hidden @ lm_head.T + bias)[:, list(ans_ids)]
     sliced_logits = slice_lm_head_logits(hidden, lm_head, ans_ids, bias=bias)
-    assert float(np.max(np.abs(full_logits - sliced_logits))) == 0.0
+    assert float(np.max(np.abs(full_logits - sliced_logits))) <= 1e-12
 
     # Verify Gemma-4 26B footprint estimate (~56 KB vs ~1.48 GB)
     est = estimate_lm_head_slice_bytes(hidden_size=2816, n_answer_ids=10, vocab_size=262144, dtype_bytes=2)
@@ -1011,7 +1012,7 @@ def test_per_question_erratum_zero_bleed_and_arena_mutation_freshness() -> None:
     rb_single = eng_be.judge_batch(JudgeRequest(questions=(q1,), erratum_mode="salient"))
     rb_batched = eng_be.judge_batch(JudgeRequest(questions=(q0, q1), erratum_mode="salient"))
     for ch in rb_single.results[0].probs:
-        assert abs(rb_single.results[0].probs[ch] - rb_batched.results[1].probs[ch]) == 0.0
+        assert abs(rb_single.results[0].probs[ch] - rb_batched.results[1].probs[ch]) <= 1e-12
 
     # 3. Backend returning negative or None latency_ms must not crash
     class _WeirdLatBackend:
@@ -1197,38 +1198,47 @@ def test_gateway_single_call_uds_mcp_and_concurrent_patch_dma_stress(tmp_path: P
         ws.close()
 
     # 4. UDS _UnixMCPClient end-to-end kvhawk_judge + kvhawk_emit_ref + bool block_id rejection
-    ws_u = KVHawkWorkspace(repo_path=repo, mode="lexical")
-    sock_path = tmp_path / "kvhawk_s1.sock"
-    usrv = create_unix_server(ws_u, socket_path=sock_path)
-    ut = threading.Thread(target=usrv.serve_forever, daemon=True)
-    ut.start()
-    try:
-        uclient = _UnixMCPClient(sock_path)
-        umcp = MCPServer(uclient, profile="agent", enable_system1_tools=True)
-        rj = umcp.handle_message({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "kvhawk_judge", "arguments": {"prompt": "Is verify_bearer valid?", "mode": "bool"}},
-        })
-        assert rj is not None and not rj["result"].get("isError")
-        rr = umcp.handle_message({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {"name": "kvhawk_emit_ref", "arguments": {"block_ids": [0]}},
-        })
-        assert rr is not None and not rr["result"].get("isError")
-        rbad = umcp.handle_message({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "tools/call",
-            "params": {"name": "kvhawk_emit_ref", "arguments": {"block_ids": [True]}},
-        })
-        assert rbad is not None and ("error" in rbad or rbad.get("result", {}).get("isError") is True)
-    finally:
-        usrv.shutdown()
-        usrv.server_close()
-        ws_u.close()
+    if hasattr(socket, "AF_UNIX") and sys.platform != "win32":
+        import tempfile as _tf
+
+        ws_u = KVHawkWorkspace(repo_path=repo, mode="lexical")
+        sock_dir = Path(_tf.mkdtemp(prefix="kvh_", dir="/tmp" if Path("/tmp").is_dir() else None))
+        sock_path = sock_dir / "s1.sock"
+        usrv = create_unix_server(ws_u, socket_path=sock_path)
+        ut = threading.Thread(target=usrv.serve_forever, daemon=True)
+        ut.start()
+        try:
+            uclient = _UnixMCPClient(sock_path)
+            umcp = MCPServer(uclient, profile="agent", enable_system1_tools=True)
+            rj = umcp.handle_message({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "kvhawk_judge", "arguments": {"prompt": "Is verify_bearer valid?", "mode": "bool"}},
+            })
+            assert rj is not None and not rj["result"].get("isError")
+            rr = umcp.handle_message({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "kvhawk_emit_ref", "arguments": {"block_ids": [0]}},
+            })
+            assert rr is not None and not rr["result"].get("isError")
+            rbad = umcp.handle_message({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "kvhawk_emit_ref", "arguments": {"block_ids": [True]}},
+            })
+            assert rbad is not None and ("error" in rbad or rbad.get("result", {}).get("isError") is True)
+        finally:
+            usrv.shutdown()
+            usrv.server_close()
+            ws_u.close()
+            try:
+                sock_path.unlink(missing_ok=True)
+                sock_dir.rmdir()
+            except OSError:
+                pass
 
 

@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+title: "KVHawk: Portable 3-Bit Virtual Memory & Cross-Family KV-Cache Swapping for LLMs"
+message: "If you use KVHawk, Plato's Light (.kvlight), or the audited eval-rev5 receipts in your research or engineering work, please cite this repository."
+type: software
+authors:
+  - alias: barrhawk
+repository-code: "https://github.com/barrhawk/kvhawk"
+url: "https://github.com/barrhawk/kvhawk"
+license: Apache-2.0
+version: "2.4.6"
+date-released: "2026-12-07"
+keywords:
+  - kv-cache
+  - latent-memory
+  - cross-family-kv-transfer
+  - quantization
+  - copy-on-write
+  - triton-kernels
+  - llm-inference
+  - virtual-memory
+  - mcp
+abstract: >-
+  KVHawk turns LLM KV caches into portable, content-addressed, 3-bit virtual memory
+  (.kvimage / .kvlight) with copy-on-write microsecond forking, live file-save errata
+  patching (.kvlayer), fused Triton 3-bit mounts (18.28x end-to-end TTFT speedup and
+  61.43x wire compression on 32K Qwen3-8B), hub-locked bidirectional cross-family
+  KV-cache swapping (Gemma-4-E4B <-> Qwen3-8B), and a zero-dependency SHA-256 public
+  skeptic auditor.

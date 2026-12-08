@@ -1809,6 +1809,12 @@ class KVHawkWorkspace:
             btxt = ac.text
             body_txt = ac.text_body
             btoks = ac.token_ids
+            sym_name = ac.symbol_name
+            enc_scope = ac.enclosing_scope
+            def_syms = list(ac.defined_symbols)
+            imps = list(ac.imports)
+            refs = list(ac.references)
+            inhs = list(getattr(ac, "inherits", ()))
             if self._secret_scanner is not None:
                 ok, clean_txt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
                 if kinds:
@@ -1821,19 +1827,27 @@ class KVHawkWorkspace:
                     _, body_clean, _ = self._secret_scanner.scan_chunk(body_txt, policy="redact")
                     body_txt = body_clean
                     btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
+                    if sym_name:
+                        _, sym_name, _ = self._secret_scanner.scan_chunk(sym_name, policy="redact")
+                    if enc_scope:
+                        _, enc_scope, _ = self._secret_scanner.scan_chunk(enc_scope, policy="redact")
+                    def_syms = [s for s in def_syms if not self._secret_scanner.scan_chunk(s, policy="redact")[2]]
+                    imps = [s for s in imps if not self._secret_scanner.scan_chunk(s, policy="redact")[2]]
+                    refs = [s for s in refs if not self._secret_scanner.scan_chunk(s, policy="redact")[2]]
+                    inhs = [s for s in inhs if not self._secret_scanner.scan_chunk(s, policy="redact")[2]]
             kept_chunks.append({
                 "line_start": int(ac.line_start),
                 "line_end": int(ac.line_end),
                 "text": btxt,
                 "text_body": body_txt,
                 "token_ids": list(btoks),
-                "symbol_name": ac.symbol_name,
-                "enclosing_scope": ac.enclosing_scope,
+                "symbol_name": sym_name,
+                "enclosing_scope": enc_scope,
                 "ast_kind": ac.ast_kind,
-                "defined_symbols": list(ac.defined_symbols),
-                "imports": list(ac.imports),
-                "references": list(ac.references),
-                "inherits": list(getattr(ac, "inherits", ())),
+                "defined_symbols": def_syms,
+                "imports": imps,
+                "references": refs,
+                "inherits": inhs,
                 "edge_ids": [],
             })
         return file_sha, kept_chunks, None, None, False, (not saw_secret)
@@ -2305,6 +2319,11 @@ class KVHawkWorkspace:
                         for ac in ac_list:
                             btxt = ac.text
                             btoks = ac.token_ids
+                            sym_name = ac.symbol_name
+                            enc_scope = ac.enclosing_scope
+                            def_syms = ac.defined_symbols
+                            imps = ac.imports
+                            refs = ac.references
                             if self._secret_scanner is not None:
                                 ok, btxt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
                                 if kinds:
@@ -2313,15 +2332,22 @@ class KVHawkWorkspace:
                                     continue
                                 if kinds and self.secret_policy == "redact":
                                     btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
+                                    if sym_name:
+                                        _, sym_name, _ = self._secret_scanner.scan_chunk(sym_name, policy="redact")
+                                    if enc_scope:
+                                        _, enc_scope, _ = self._secret_scanner.scan_chunk(enc_scope, policy="redact")
+                                    def_syms = tuple(s for s in def_syms if not self._secret_scanner.scan_chunk(s, policy="redact")[2])
+                                    imps = tuple(s for s in imps if not self._secret_scanner.scan_chunk(s, policy="redact")[2])
+                                    refs = tuple(s for s in refs if not self._secret_scanner.scan_chunk(s, policy="redact")[2])
                             bid = len(raw_blocks_gpu)
                             bm = BlockMeta(
                                 block_id=bid, rel_path=rel, line_start=ac.line_start, line_end=ac.line_end,
                                 text=btxt, token_ids=btoks, tok_set=set(btoks),
                                 source="base", namespace=self.default_namespace, file_sha256=file_sha,
-                                symbol_name=ac.symbol_name, enclosing_scope=ac.enclosing_scope, ast_kind=ac.ast_kind,
+                                symbol_name=sym_name, enclosing_scope=enc_scope, ast_kind=ac.ast_kind,
                             )
                             raw_blocks_gpu.append(bm)
-                            gpu_graph_meta[bid] = (ac.defined_symbols, ac.imports, ac.references)
+                            gpu_graph_meta[bid] = (def_syms, imps, refs)
                             self.blocks[bid] = bm
                             self.file_to_bids.setdefault(rel, []).append(bid)
                             self._add_ns_bids(self.default_namespace, (bid,))
@@ -4898,6 +4924,12 @@ class KVHawkWorkspace:
                         for ac in ac_list:
                             btxt = ac.text
                             btoks = ac.token_ids
+                            sym_name = ac.symbol_name
+                            enc_scope = ac.enclosing_scope
+                            def_syms = ac.defined_symbols
+                            imps = ac.imports
+                            refs = ac.references
+                            body_txt = ac.text_body
                             if self._secret_scanner is not None:
                                 ok, btxt, kinds = self._secret_scanner.scan_chunk(btxt, policy=self.secret_policy)
                                 if kinds:
@@ -4905,12 +4937,20 @@ class KVHawkWorkspace:
                                 if not ok:
                                     continue
                                 if kinds and self.secret_policy == "redact":
+                                    _, body_txt, _ = self._secret_scanner.scan_chunk(body_txt, policy="redact")
                                     btoks = self.tok.encode(btxt, add_special_tokens=False)[: self.block_size]
+                                    if sym_name:
+                                        _, sym_name, _ = self._secret_scanner.scan_chunk(sym_name, policy="redact")
+                                    if enc_scope:
+                                        _, enc_scope, _ = self._secret_scanner.scan_chunk(enc_scope, policy="redact")
+                                    def_syms = tuple(s for s in def_syms if not self._secret_scanner.scan_chunk(s, policy="redact")[2])
+                                    imps = tuple(s for s in imps if not self._secret_scanner.scan_chunk(s, policy="redact")[2])
+                                    refs = tuple(s for s in refs if not self._secret_scanner.scan_chunk(s, policy="redact")[2])
                             kept_chunks.append(AstChunk(
-                                line_start=ac.line_start, line_end=ac.line_end, text=btxt, text_body=ac.text_body,
-                                token_ids=btoks, symbol_name=ac.symbol_name, enclosing_scope=ac.enclosing_scope,
-                                ast_kind=ac.ast_kind, defined_symbols=ac.defined_symbols,
-                                imports=ac.imports, references=ac.references,
+                                line_start=ac.line_start, line_end=ac.line_end, text=btxt, text_body=body_txt,
+                                token_ids=btoks, symbol_name=sym_name, enclosing_scope=enc_scope,
+                                ast_kind=ac.ast_kind, defined_symbols=def_syms,
+                                imports=imps, references=refs,
                             ))
                         if kept_chunks:
                             assert self._overlay is not None

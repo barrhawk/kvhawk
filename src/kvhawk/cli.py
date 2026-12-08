@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -137,10 +138,14 @@ def main(argv: list[str] | None = None):
     p_ver_i.add_argument("--key", default=None, help="Path to verification key (or uses KVHAWK_SIGNING_KEY)")
     p_ver_i.add_argument("--store", default=None)
 
+    try:
+        _default_home = os.environ.get("KVHAWK_HOME") or str(Path.home() / ".kvhawk")
+    except RuntimeError:
+        _default_home = str(Path(tempfile.gettempdir()) / ".kvhawk")
     p_kg = sub.add_parser("keygen", help="Generate Ed25519 or HMAC-SHA256 signing keys for .kvimage bundles")
     p_kg.add_argument(
         "--out-dir",
-        default=str(Path(os.environ.get("KVHAWK_HOME", str(Path.home() / ".kvhawk"))) / "keys"),
+        default=str(Path(_default_home) / "keys"),
         help="Directory to write signing key files",
     )
     p_kg.add_argument("--scheme", default="auto", choices=["auto", "ed25519", "hmac-sha256"])

@@ -145,12 +145,13 @@ class PhysicalStripeStore:
                 self.backing_path.parent.mkdir(parents=True, exist_ok=True)
             self._fd = os.open(
                 str(self.backing_path),
-                os.O_RDWR | os.O_CREAT,
+                os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0),
                 0o644,
             )
             self._mem_buf = bytearray()
 
         self._lock = threading.RLock()
+        self._io_lock = threading.Lock()
         self._cursor_stripe: int = 0
         self._cursor_offset_in_stripe: int = 0
         self._extents: dict[int, LogicalBlockExtent] = {}
@@ -230,7 +231,7 @@ class PhysicalStripeStore:
                 self._mem_buf[phys_off:end_off] = mv
             else:
                 assert self._fd is not None
-                os.pwrite(self._fd, mv, phys_off)
+                self._pwrite_locked(mv, phys_off)
             ext = LogicalBlockExtent(
                 logical_id=int(logical_id),
                 stripe_id=stripe_id,
@@ -312,7 +313,7 @@ class PhysicalStripeStore:
                     self._mem_buf[base_off:end_off] = buf
                 else:
                     assert self._fd is not None
-                    os.pwrite(self._fd, buf, base_off)
+                    self._pwrite_locked(buf, base_off)
                 ops.append(
                     PhysicalExtentOp(
                         stripe_id=stripe_id,
@@ -421,12 +422,43 @@ class PhysicalStripeStore:
                 )
         return ops
 
+    def _pwrite_locked(self, data: bytes | bytearray | memoryview, offset: int) -> int:
+        assert self._fd is not None
+        if hasattr(os, "pwrite"):
+            return os.pwrite(self._fd, data, offset)
+        with self._io_lock:
+            os.lseek(self._fd, offset, os.SEEK_SET)
+            mv = memoryview(data).cast("B")
+            total = 0
+            while total < len(mv):
+                w = os.write(self._fd, mv[total:])
+                if w <= 0:
+                    break
+                total += w
+            return total
+
+    def _pread_safe(self, size: int, offset: int) -> bytes:
+        assert self._fd is not None
+        if hasattr(os, "pread"):
+            return os.pread(self._fd, size, offset)
+        with self._io_lock:
+            os.lseek(self._fd, offset, os.SEEK_SET)
+            chunks: list[bytes] = []
+            rem = int(size)
+            while rem > 0:
+                chunk = os.read(self._fd, rem)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                rem -= len(chunk)
+            return b"".join(chunks)
+
     def read_extent_bytes(self, op: PhysicalExtentOp) -> bytes:
         """Read a single coalesced `PhysicalExtentOp` from disk (`os.pread`) or memory."""
         if self.in_memory:
             return bytes(self._mem_buf[op.file_offset : op.file_offset + op.byte_len])
         assert self._fd is not None
-        return os.pread(self._fd, op.byte_len, op.file_offset)
+        return self._pread_safe(op.byte_len, op.file_offset)
 
     def read_extent_into_buffer(self, op: PhysicalExtentOp, dst_buf: bytearray | memoryview | np.ndarray) -> int:
         """Read a coalesced `PhysicalExtentOp` directly into a pre-allocated host buffer (zero-copy `os.preadv`)."""
@@ -448,7 +480,7 @@ class PhysicalStripeStore:
                     break
                 total += r
             return total
-        raw = os.pread(self._fd, n_req, op.file_offset)
+        raw = self._pread_safe(n_req, op.file_offset)
         n = len(raw)
         if isinstance(dst_buf, np.ndarray):
             dst_buf[:n] = np.frombuffer(raw, dtype=np.uint8)

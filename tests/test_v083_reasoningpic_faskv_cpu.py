@@ -170,6 +170,10 @@ def test_fas1_tlv_memmap_roundtrip_and_tamper() -> None:
         deq = hdr.dequantize_token_scores()
         assert deq is not None and deq.shape == (8, 64)
         assert float(np.max(np.abs(deq - tok_scores))) < 0.05
+        del hdr, deq
+        mm_handle = getattr(mm, "_mmap", None)
+        if mm_handle is not None:
+            mm_handle.close()
         del mm
 
     # Tamper detection via CRC-32

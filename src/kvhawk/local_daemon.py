@@ -27,8 +27,13 @@ from .server import (
 )
 from .workspace import KVHawkWorkspace
 
-DEFAULT_SOCKET_PATH: Path = Path.home() / ".kvhawk" / "kvhawkd.sock"
-DEFAULT_WORKSPACES_ROOT: Path = Path.home() / ".kvhawk" / "workspaces"
+try:
+    DEFAULT_SOCKET_PATH: Path = Path.home() / ".kvhawk" / "kvhawkd.sock"
+    DEFAULT_WORKSPACES_ROOT: Path = Path.home() / ".kvhawk" / "workspaces"
+except RuntimeError:
+    _fallback_home = Path(os.environ.get("KVHAWK_HOME") or (Path(tempfile.gettempdir()) / ".kvhawk"))
+    DEFAULT_SOCKET_PATH = _fallback_home / "kvhawkd.sock"
+    DEFAULT_WORKSPACES_ROOT = _fallback_home / "workspaces"
 
 
 def workspace_repo_hash(repo_path: str | Path) -> str:

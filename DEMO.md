@@ -18,6 +18,30 @@ Useful flags: `kvhawk demo <path/to/your/repo>` mounts your own repo. Symbols, t
 
 By default the target is a **snapshot of the installed `kvhawk` package source** (51 Python files, ~824K indexed tokens). `demo.py` is excluded so the demo can't "find" its own query strings. The snapshot goes in a temp dir, and the install itself is never touched.
 
+## 30-second Plato's Light skeptic audit (CPU, zero PyTorch, zero SciPy)
+
+Before trusting a single cross-family `.kvlight` number in the README, re-verify all **`9,100` raw `eval-rev5` JSONL records** and both **`32K` Triton 3-bit mount benches** locally in ~1 second using Python's standard library alone:
+
+```bash
+# 1. Verify frozen SHA-256 manifests (Stage-1/2.5, v0.2, locked eval-rev5 harness)
+sha256sum -c results/SHA256SUMS.txt results/SHA256SUMS_v02.txt benchmarks/v228/EVAL_KVLIGHT_STRICT.sha256
+
+# 2. Independently recompute Fisher exact, Binomial dual-flip p-values, 1,000-resample CIs, and Triton math
+python3 scripts/audit_platos_light_receipts.py \
+  --eval-script benchmarks/v228/eval_kvlight_strict.py \
+  --jsonl \
+    results/v234/v234_eval_rev5_strict_examples.jsonl \
+    results/v243b/v243b_pls_strict_examples.jsonl \
+    results/platos_light_qualia_blackwell/v243b_fix/v243b_pls_strict_examples.jsonl \
+    results/v245_stage1/v245_stage1_e4b_qwen3_strict_examples.jsonl \
+    results/platos_light_qualia_blackwell/v244_star/v244_star_strict_examples.jsonl \
+  --triton-bench \
+    results/v235/triton_mount_a100_real_prefill_bench.json \
+    results/platos_light_qualia_blackwell/v235b_triton_mount_qwen3_32k.json
+```
+
+Expected output: **`Cryptographic & Arithmetic Integrity: PASS`** (matching [`results/PLATOS_LIGHT_AUDIT_PACK.md`](results/PLATOS_LIGHT_AUDIT_PACK.md)), with all negative-control caveats surfaced verbatim.
+
 ## What each step actually does (Tier A)
 
 | Step | Real code path | What is checked |

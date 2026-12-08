@@ -645,6 +645,14 @@ class MmapSnapshot:
         return bm
 
     def close(self):
+        self._hydrated.clear()
+        self.records = np.zeros((0,), dtype=_CHUNK_DTYPE)
+        self._str_pool = b""
+        self.toks = np.zeros((0,), dtype=np.uint32)
+        self.edges = np.zeros((0,), dtype=np.int64)
+        self.base_bids = np.zeros((0,), dtype=np.int64)
+        self.dense_i8 = None
+        self.dense_sc = None
         for mm in self._np_mmaps:
             m_obj = getattr(mm, "_mmap", None)
             if m_obj is not None:
@@ -665,7 +673,6 @@ class MmapSnapshot:
             except Exception:
                 pass
         self._fhs.clear()
-        self._hydrated.clear()
 
 
 def open_mmap_snapshot(

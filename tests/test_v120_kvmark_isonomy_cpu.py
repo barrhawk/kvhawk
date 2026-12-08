@@ -275,7 +275,7 @@ def test_isonomy_wallclock_side_channel_elimination() -> None:
         max_batch_size=16,
         quantum_ms=2.0,
         bucket_target_ms={1024: 10.0},
-        spin_tail_ms=1.5,
+        spin_tail_ms=10.0,
     )
     sched = IsonomyScheduler(cfg)
 

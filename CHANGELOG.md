@@ -4,6 +4,24 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## `v2.4.6` — `tree-sitter-language-pack v2` Fix, Secret-Firewall Redact Hardening, Full Cross-Platform Green CI & `CITATION.cff` — 2026-12-07
+
+### Fixed
+- **`tree-sitter-language-pack >= 2.0.0` Compatibility (`src/kvhawk/ast_chunker.py`, `src/kvhawk/ops.py`):** Restored Tree-sitter AST parsing (`tree_sitter.Parser(get_language(lang))` when `get_parser()` is removed in v2.0+) and `kvhawk doctor` language reporting (`manifest_languages()` fallback).
+- **Secret Firewall Redact Metadata Scrubbing (`src/kvhawk/workspace.py`):** Hardened `secret_policy="redact"` across all CPU, GPU, and live-patch ingestion paths so redacted inline secrets are also stripped from AST symbol/reference metadata before persisting `symbol_graph.bin`.
+- **Cross-Platform Windows & macOS Portability (`src/kvhawk/mmap_store.py`, `src/kvhawk/tlb.py`, `src/kvhawk/range_stripe_transfer.py`, `src/kvhawk/images.py`, `src/kvhawk/local_daemon.py`, `src/kvhawk/cli.py`, `benchmarks/v050/build_omarchy_kvimage.py`, `benchmarks/v083/eval_reasoningpic_faskv.py`):**
+  - Released numpy/mmap buffer views before closing file mappings so Windows atomic `os.replace` and `TemporaryDirectory` cleanup never hit `WinError 5` / `WinError 32`.
+  - Added lock-protected `lseek` + `O_BINARY` fallbacks when `os.pwrite`/`os.pread` are absent on Windows.
+  - Added safe `KVHAWK_HOME` / `tempfile.gettempdir()` fallback when `HOME`/`USERPROFILE` is unset in minimal subprocess environments.
+  - Hardened CI across Linux, macOS, and Windows (`fetch-depth: 0`, short POSIX `AF_UNIX` paths, BLAS FP64 tolerance, `.dockerignore` parity, and dynamic version checks).
+
+### Added
+- **`CITATION.cff`:** Enables GitHub's native **Cite this repository** sidebar BibTeX entry.
+- **`DEMO.md`:** Added the 30-second zero-GPU, zero-dependency Plato's Light SHA-256 skeptic audit block alongside the 60-second CPU `.kvimage` demo.
+- **`README.md`:** Added live GitHub Actions CI status badge.
+
+---
+
 ## `v2.4.5` — Bidirectional Cross-Family Plato's Light (`E4B ↔ Qwen3-8B` GREEN Both Ways), Qualia Blackwell `Qwen3-8B` `32K` Triton Mount (`18.28×` / `61.43×`), Frozen-Hub Star-Topology (`Qwen3 ↔ Llama-3.1`), One-Command Skeptic Auditor & `Whisker-Live` — 2026-12-07
 
 ### Added

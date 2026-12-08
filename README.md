@@ -1,6 +1,7 @@
 # KVHawk
 
-[![Version](https://img.shields.io/badge/release-v2.4.5%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/release-v2.4.6%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)

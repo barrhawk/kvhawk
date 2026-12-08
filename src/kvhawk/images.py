@@ -31,7 +31,17 @@ KVIMAGE_SIG_SCHEMA = "kvhawk.kvimage.sig/v1"
 OCI_MANIFEST_MEDIA_TYPE = "application/vnd.oci.image.manifest.v1+json"
 OCI_CONFIG_MEDIA_TYPE = "application/vnd.kvhawk.image.manifest.v1+json"
 OCI_LAYER_MEDIA_TYPE = "application/vnd.kvhawk.artifact.v1"
-DEFAULT_IMAGE_STORE = Path(os.environ.get("KVHAWK_HOME", str(Path.home() / ".kvhawk"))) / "images"
+def _safe_default_kvhawk_home() -> Path:
+    env_home = os.environ.get("KVHAWK_HOME")
+    if env_home:
+        return Path(env_home)
+    try:
+        return Path.home() / ".kvhawk"
+    except RuntimeError:
+        return Path(tempfile.gettempdir()) / ".kvhawk"
+
+
+DEFAULT_IMAGE_STORE = _safe_default_kvhawk_home() / "images"
 
 _IMAGE_ARTIFACT_FILES: tuple[str, ...] = (
     "cache_manifest.json",

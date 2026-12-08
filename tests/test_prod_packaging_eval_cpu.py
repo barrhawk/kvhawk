@@ -21,11 +21,13 @@ def test_pyproject_metadata_scripts_crypto_and_zero_gpu_base_deps():
     assert pyproject_path.is_file()
     data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
 
+    from kvhawk import __version__ as kvhawk_version
+
     project = data["project"]
     assert project["name"] == "kvhawk"
-    assert project["version"] == "1.1.0"
+    assert project["version"] == kvhawk_version
     desc_lower = project["description"].lower()
-    assert "docker" in desc_lower and "memory" in desc_lower
+    assert "kv" in desc_lower and "memory" in desc_lower
 
     base_deps = project["dependencies"]
     base_names = {_extract_dep_name(d) for d in base_deps}

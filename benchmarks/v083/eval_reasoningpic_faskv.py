@@ -378,6 +378,10 @@ def run_dry_run_cpu(repo_root: Path) -> dict[str, Any]:
         fp = write_fas1_file(Path(td) / "test.fas1", blob)
         hdr, mm = mmap_fas1_file(fp)
         mm_ok = bool(hdr.n_layers == 5 and hdr.head_dim == 512 and np.array_equal(hdr.w_fas_can, w_can))
+        del hdr
+        mm_handle = getattr(mm, "_mmap", None)
+        if mm_handle is not None:
+            mm_handle.close()
         del mm
     k_syn = rng.standard_normal((5, 2, 2048, 512)).astype(np.float32)
     t_s0 = time.perf_counter()

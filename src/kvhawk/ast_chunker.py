@@ -181,8 +181,19 @@ def _get_parser(lang: str) -> Any | None:
         _TLS.parsers = cache
     if lang in cache:
         return cache[lang]
+    parser = None
     try:
-        parser = _tslp.get_parser(lang)
+        get_parser_fn = getattr(_tslp, "get_parser", None)
+        if callable(get_parser_fn):
+            parser = get_parser_fn(lang)
+        else:
+            get_lang_fn = getattr(_tslp, "get_language", None)
+            if callable(get_lang_fn):
+                import tree_sitter as _ts
+
+                language = get_lang_fn(lang)
+                if language is not None:
+                    parser = _ts.Parser(language)
     except Exception:
         parser = None
     cache[lang] = parser

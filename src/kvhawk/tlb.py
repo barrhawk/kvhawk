@@ -297,6 +297,9 @@ class NumpyTokenTLB:
 
     def close(self):
         """Release any open memmap file descriptors cleanly."""
+        self.idf = np.zeros((0,), dtype=np.float32)
+        self.offsets = np.zeros((1,), dtype=np.int64)
+        self.postings = np.zeros((0,), dtype=np.uint32)
         for mm in self._mmaps:
             mmap_obj = getattr(mm, "_mmap", None)
             if mmap_obj is not None:
@@ -305,9 +308,6 @@ class NumpyTokenTLB:
                 except Exception:
                     pass
         self._mmaps.clear()
-        self.idf = np.zeros((0,), dtype=np.float32)
-        self.offsets = np.zeros((1,), dtype=np.int64)
-        self.postings = np.zeros((0,), dtype=np.uint32)
 
 
 class MultiMmapTLB:

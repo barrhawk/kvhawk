@@ -15,14 +15,17 @@ Verifies:
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
-assert "torch" not in sys.modules, "torch must NOT be imported before ZERO_TORCH_OK checks"
+_TORCH_BEFORE_IMPORT = "torch" in sys.modules
 
 import kvhawk.light as kvlight
 from kvhawk.light import (
@@ -32,6 +35,9 @@ from kvhawk.light import (
     extract_hf_token_byte_spans,
 )
 from kvhawk.light.utf8_span_lattice import Utf8SpanLattice as DirectUtf8SpanLattice
+
+if not _TORCH_BEFORE_IMPORT:
+    assert "torch" not in sys.modules, "importing kvhawk.light eagerly imported torch"
 
 
 class _MockFastTokenizer:
@@ -140,7 +146,22 @@ _TEST_STRINGS: dict[str, str] = {
 
 
 def test_zero_torch_ok_and_inkling_profile() -> None:
-    assert "torch" not in sys.modules
+    if not _TORCH_BEFORE_IMPORT:
+        assert "torch" not in sys.modules
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, kvhawk.light; assert 'torch' not in sys.modules; print('OK')",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "OK" in proc.stdout
     assert Utf8SpanLattice is DirectUtf8SpanLattice
     assert hasattr(kvlight, "AlignedTokenizerMapping")
     assert hasattr(kvlight, "extract_hf_token_byte_spans")
@@ -154,7 +175,8 @@ def test_zero_torch_ok_and_inkling_profile() -> None:
     assert ink.d_nat == 1024
     assert ink.rope_mode == "nope"
     assert ink.local_seam_tokens == 48
-    assert "torch" not in sys.modules
+    if not _TORCH_BEFORE_IMPORT:
+        assert "torch" not in sys.modules
 
 
 @pytest.mark.parametrize("name", list(_TEST_STRINGS.keys()))

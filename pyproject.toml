@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kvhawk"
-version = "2.4.5"
+version = "2.4.6"
 description = "KVHawk — Plato's Light Bidirectional Cross-Family 3-Bit KV-Cache Swap (.kvlight), Hub-Locked Star Topology, Zero-Dependency Skeptic Auditor, and Portable Copy-on-Write LLM Memory"
 readme = "README.md"
 requires-python = ">=3.11"
