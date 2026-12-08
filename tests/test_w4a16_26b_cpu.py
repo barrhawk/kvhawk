@@ -314,7 +314,10 @@ def _build_mock_26b_model(seed: int = 2026):
     )
     m = Gemma4ForCausalLM(cfg).to(torch.bfloat16).eval()
     # Match HF `from_pretrained(..., dtype=torch.bfloat16)`: keep non-persistent rotary inv_freq in FP32
-    m.model.rotary_emb = type(m.model.rotary_emb)(config=m.model.config, device=torch.device("cpu"))
+    try:
+        m.model.rotary_emb = type(m.model.rotary_emb)(config=m.model.config, device=torch.device("cpu"))
+    except TypeError:
+        m.model.rotary_emb = type(m.model.rotary_emb)(config=m.model.config).to(device=torch.device("cpu"))
     return m, cfg
 
 
@@ -926,7 +929,10 @@ def test_system1_runner_prealloc_parity_tiling_kv_shared_and_static_padded_repla
         attention_k_eq_v=False, enable_moe_block=False,
     )
     m_sh = Gemma4ForCausalLM(cfg_sh).to(torch.bfloat16).eval()
-    m_sh.model.rotary_emb = type(m_sh.model.rotary_emb)(config=m_sh.model.config, device=torch.device("cpu"))
+    try:
+        m_sh.model.rotary_emb = type(m_sh.model.rotary_emb)(config=m_sh.model.config, device=torch.device("cpu"))
+    except TypeError:
+        m_sh.model.rotary_emb = type(m_sh.model.rotary_emb)(config=m_sh.model.config).to(device=torch.device("cpu"))
     pc3 = TTQ.PreallocTurboQuantKVCache(m_sh, max_seq_len=32, k_codec_mode="pure3b_lloyd_max")
     TTQ.prefill_into_cache_triton(m_sh, torch.tensor([[1, 2, 3, 4, 5, 6]]), pc3, chunk_size=6, use_bf16_dot=False)
     spec_3b = EngineForwardSpec(answer_token_ids=(1, 2, 3), block_diag_lengths=(3,), k_codec_mode="pure3b_lloyd_max")

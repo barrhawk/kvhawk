@@ -31,17 +31,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install CPU package and dev dependencies
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,crypto]"
+          python -m pip install -e ".[dev,crypto]" pytest-xdist
 
       - name: Run Zero-PyTorch CPU test suite
         shell: bash
         run: |
-          TRITON_INTERPRET=1 pytest -v \
+          TRITON_INTERPRET=1 pytest -n auto --dist loadfile -q \
             --ignore=tests/test_frontier_phase2_selector_cpu.py \
             --ignore=tests/test_fused_rope_paging_cpu.py \
             --ignore=tests/test_hop_probe_cpu.py \
@@ -72,13 +74,38 @@ jobs:
             --ignore=tests/test_v244b_star_inkling_cpu.py \
             --ignore=tests/test_v245_hub_lock.py
 
-      - name: Run full TRITON_INTERPRET suite (Linux py3.12)
-        if: runner.os == 'Linux' && matrix.python-version == '3.12'
+  triton-interpret:
+    name: TRITON_INTERPRET Suite (Linux / py3.12)
+    runs-on: ubuntu-latest
+    env:
+      TRITON_INTERPRET: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install package + CPU torch/triton/transformers + pytest-xdist
         shell: bash
         run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,crypto]" pytest-xdist
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
           python -m pip install triton transformers
-          TRITON_INTERPRET=1 pytest -v \
+
+      - name: Run full TRITON_INTERPRET suite (parallel)
+        shell: bash
+        run: |
+          TRITON_INTERPRET=1 pytest -n auto --dist loadfile -q \
             tests/test_block_speculation_cpu.py \
             tests/test_frontier_ab_and_modal_cpu.py \
             tests/test_frontier_phase2_selector_cpu.py \
