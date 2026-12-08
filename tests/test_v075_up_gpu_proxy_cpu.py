@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib
 import importlib.abc
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -101,7 +102,11 @@ def test_kvhawk_up_gpu_dry_run_once_and_incremental_remint(tmp_path: Path):
         ],
         capture_output=True,
         text=True,
-        env={"PYTHONPATH": str(SRC_DIR), "PATH": ""},
+        env={
+            **{k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC")},
+            "PYTHONPATH": str(SRC_DIR),
+            "PATH": "",
+        },
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

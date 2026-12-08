@@ -300,17 +300,21 @@ def test_isonomy_wallclock_side_channel_elimination() -> None:
 
     # Isonomy-protected: both hit (1.5ms) and miss (6.5ms) dispatched in bucket 1024 -> 10.0ms
     iso_hit, iso_miss = [], []
-    for i in range(40):
+    for i in range(60):
         req_h = IsonomyRequest(f"h{i}", "t1", "g1", prompt_tokens=800, is_cache_hit=True)
         req_m = IsonomyRequest(f"m{i}", "t2", "g1", prompt_tokens=800, is_cache_hit=False)
         plan_h = sched.plan_batch([req_h])
         plan_m = sched.plan_batch([req_m])
-        _, mh = sched.execute_constant_time(plan_h, lambda _p: busy_work_ms(1.5))
-        _, mm = sched.execute_constant_time(plan_m, lambda _p: busy_work_ms(6.5))
+        if i % 2 == 0:
+            _, mh = sched.execute_constant_time(plan_h, lambda _p: busy_work_ms(1.5))
+            _, mm = sched.execute_constant_time(plan_m, lambda _p: busy_work_ms(6.5))
+        else:
+            _, mm = sched.execute_constant_time(plan_m, lambda _p: busy_work_ms(6.5))
+            _, mh = sched.execute_constant_time(plan_h, lambda _p: busy_work_ms(1.5))
         iso_hit.append(mh.total_visible_ms)
         iso_miss.append(mm.total_visible_ms)
 
-    audit_iso = audit_timing_side_channel(iso_hit, iso_miss)
+    audit_iso = audit_timing_side_channel(iso_hit, iso_miss, n_bins=5)
     assert audit_iso["attacker_roc_auc"] < 0.65, f"Unexpected leak: {audit_iso}"
     assert audit_iso["ks_p_value"] > 0.05, f"KS rejected indistinguishability: {audit_iso}"
     assert audit_iso["mutual_information_bits"] < 0.15

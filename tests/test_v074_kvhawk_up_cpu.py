@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.abc
 import json
+import os
 import subprocess
 import sys
 import time
@@ -83,7 +84,11 @@ def test_kvhawk_up_once_and_remount(tmp_path: Path):
         [sys.executable, "-m", "kvhawk.cli", "up", str(repo), "--print-configs", "--json"],
         capture_output=True,
         text=True,
-        env={"PYTHONPATH": str(SRC_DIR), "PATH": ""},
+        env={
+            **{k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC")},
+            "PYTHONPATH": str(SRC_DIR),
+            "PATH": "",
+        },
         check=False,
     )
     assert proc_cfg.returncode == 0, proc_cfg.stderr
@@ -99,7 +104,11 @@ def test_kvhawk_up_once_and_remount(tmp_path: Path):
         ],
         capture_output=True,
         text=True,
-        env={"PYTHONPATH": str(SRC_DIR), "PATH": ""},
+        env={
+            **{k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC")},
+            "PYTHONPATH": str(SRC_DIR),
+            "PATH": "",
+        },
         check=False,
     )
     assert proc1.returncode == 0, proc1.stderr
@@ -120,7 +129,11 @@ def test_kvhawk_up_once_and_remount(tmp_path: Path):
         ],
         capture_output=True,
         text=True,
-        env={"PYTHONPATH": str(SRC_DIR), "PATH": ""},
+        env={
+            **{k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC")},
+            "PYTHONPATH": str(SRC_DIR),
+            "PATH": "",
+        },
         check=False,
     )
     assert proc2.returncode == 0, proc2.stderr

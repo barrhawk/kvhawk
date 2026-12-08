@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.abc
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -102,7 +103,11 @@ def test_corrupt_kvimage_auto_heals_via_quarantine_and_remint(tmp_path: Path):
         ],
         capture_output=True,
         text=True,
-        env={"PYTHONPATH": str(SRC_DIR), "PATH": ""},
+        env={
+            **{k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC")},
+            "PYTHONPATH": str(SRC_DIR),
+            "PATH": "",
+        },
         check=False,
     )
     assert p1.returncode == 0, p1.stderr
@@ -125,7 +130,11 @@ def test_corrupt_kvimage_auto_heals_via_quarantine_and_remint(tmp_path: Path):
         ],
         capture_output=True,
         text=True,
-        env={"PYTHONPATH": str(SRC_DIR), "PATH": ""},
+        env={
+            **{k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC")},
+            "PYTHONPATH": str(SRC_DIR),
+            "PATH": "",
+        },
         check=False,
     )
     assert p2.returncode == 0, p2.stderr
