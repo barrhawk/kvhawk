@@ -3501,7 +3501,10 @@ def load_packed_w4a16_checkpoint(
     with torch.no_grad():
         if hasattr(tm, "rotary_emb") and any(b.is_meta for b in tm.rotary_emb.buffers()):
             rot_cls = type(tm.rotary_emb)
-            tm.rotary_emb = rot_cls(config=tm.config, device=target_dev)
+            try:
+                tm.rotary_emb = rot_cls(config=tm.config, device=target_dev)
+            except TypeError:
+                tm.rotary_emb = rot_cls(config=tm.config).to(device=target_dev)
         if hasattr(tm, "embed_tokens") and hasattr(tm.embed_tokens, "embed_scale") and tm.embed_tokens.embed_scale.is_meta:
             es = float(getattr(tm.embed_tokens, "scalar_embed_scale", 1.0))
             tm.embed_tokens.register_buffer(
@@ -3760,7 +3763,10 @@ def load_gemma4_26b_w4a16_streaming(
     with torch.no_grad():
         if hasattr(tm, "rotary_emb") and any(b.is_meta for b in tm.rotary_emb.buffers()):
             rot_cls = type(tm.rotary_emb)
-            tm.rotary_emb = rot_cls(config=tm.config, device=target_dev)
+            try:
+                tm.rotary_emb = rot_cls(config=tm.config, device=target_dev)
+            except TypeError:
+                tm.rotary_emb = rot_cls(config=tm.config).to(device=target_dev)
         if hasattr(tm, "embed_tokens") and hasattr(tm.embed_tokens, "embed_scale") and tm.embed_tokens.embed_scale.is_meta:
             es = float(getattr(tm.embed_tokens, "scalar_embed_scale", 1.0))
             tm.embed_tokens.register_buffer(
