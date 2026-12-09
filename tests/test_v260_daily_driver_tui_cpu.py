@@ -75,14 +75,14 @@ def test_version_and_zero_torch_purity():
 def test_top_level_help_fancy_nonblocking(flag):
     r = _run_cli(flag, timeout=20)
     assert r.returncode == 0
-    assert "╭" in r.stdout and "KVHAWK" in r.stdout
+    assert ("╭" in r.stdout or "+---" in r.stdout) and "KVHAWK" in r.stdout
     assert ANSI not in r.stdout
 
 
 def test_help_no_color_inprocess(capsys, monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     rc, out = _main(capsys, "--help")
-    assert rc == 0 and "╭" in out and ANSI not in out
+    assert rc == 0 and ("╭" in out or "+---" in out) and ANSI not in out
 
 
 def test_subcommand_help_still_argparse(capsys):

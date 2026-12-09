@@ -1202,6 +1202,18 @@ class _UnixMCPClient(_RemoteKVHawkClient):
         self._persist_dir: Path | None = (Path(workspace_root) / ".kvhawk") if workspace_root else None
         self._uds = UnixSocketKVHawkClient(self.socket_path, token=api_token, timeout_s=self.timeout_s)
 
+    def close(self) -> None:
+        pass
+
+    def _req(self, method: str, path: str, body: dict | None = None) -> dict:
+        t0 = time.perf_counter()
+        extra_h = {"X-KVHawk-Workspace": str(self.workspace_root)} if self.workspace_root else None
+        out = self._uds.request(method, path, payload=body, extra_headers=extra_h)
+        if not isinstance(out, dict):
+            raise RuntimeError(f"Unexpected non-JSON response from UDS daemon on {path}")
+        out["client_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        return out
+
 
 def _hydrate_proxy_repo_identity(backend: Any) -> None:
     """Fetch /health on a proxy backend to populate repo_path and _persist_dir for ChiefOfStaffEngine."""
@@ -1214,18 +1226,6 @@ def _hydrate_proxy_repo_identity(backend: Any) -> None:
             backend._persist_dir = Path(backend.repo_path) / ".kvhawk"
     except Exception:
         pass
-
-    def close(self) -> None:
-        pass
-
-    def _req(self, method: str, path: str, body: dict | None = None) -> dict:
-        t0 = time.perf_counter()
-        extra_h = {"X-KVHawk-Workspace": str(self.workspace_root)} if self.workspace_root else None
-        out = self._uds.request(method, path, payload=body, extra_headers=extra_h)
-        if not isinstance(out, dict):
-            raise RuntimeError(f"Unexpected non-JSON response from UDS daemon on {path}")
-        out["client_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-        return out
 
 
 class MCPServer:
