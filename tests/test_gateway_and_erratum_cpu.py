@@ -336,14 +336,30 @@ def test_three_stream_scheduler_real_pipeline_overlap_and_turn_overlap() -> None
         assert metrics.overlap_gain_ms > 20.0
         assert metrics.overlap_speedup > 1.3
 
-        # Single-turn concurrent CPU + prefetch overlap
+        # Single-turn concurrent CPU + prefetch overlap.
+        # Barrier(2) deterministically proves cpu_fn and prefetch_fn run simultaneously
+        # (it would time out if executed serially). Long sleeps (>> Windows 15.6ms timer
+        # granularity) keep the timing-based gain robust under `pytest -n auto` load.
+        barrier = threading.Barrier(2, timeout=5.0)
+
+        def _cpu_turn() -> str:
+            barrier.wait()
+            time.sleep(0.15)
+            return "cpu_ok"
+
+        def _pre_turn() -> str:
+            barrier.wait()
+            time.sleep(0.15)
+            return "pre_ok"
+
         out, turn_m = sched.run_turn(
-            cpu_fn=lambda: (time.sleep(0.025), "cpu_ok")[1],
-            prefetch_fn=lambda: (time.sleep(0.025), "pre_ok")[1],
+            cpu_fn=_cpu_turn,
+            prefetch_fn=_pre_turn,
             h2d_fn=lambda pair: f"{pair[0]}+{pair[1]}",
             exec_fn=lambda s: f"exec({s})",
         )
         assert out == "exec(cpu_ok+pre_ok)"
+        assert barrier.n_waiting == 0 and not barrier.broken
         assert turn_m.overlap_gain_ms > 5.0
         assert turn_m.overlap_speedup > 1.1
 
