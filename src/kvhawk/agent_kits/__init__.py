@@ -387,7 +387,7 @@ def upsert_fenced_block(path: Path, block: str, *, write: bool = True) -> dict[s
 
 def _write_owned_file(path: Path, text: str, write: bool) -> dict[str, Any]:
     existed = path.is_file()
-    same = existed and _read_text_exact(path) == text
+    same = existed and _read_text_exact(path).replace("\r\n", "\n") == text.replace("\r\n", "\n")
     if write and not same:
         _atomic_write_text(path, text)
     return {

@@ -1,0 +1,5 @@
+name: kvhawk
+kind: tool
+version: 2.7.0
+description: KVHawk repo-memory tools (brief, search, impact, handoff, pickup) for Hermes Agent.
+author: barrhawk

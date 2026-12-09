@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kvhawk"
-version = "2.6.0"
+version = "2.7.0"
 description = "KVHawk — Pre-Compiled AST/Superfact Daily Driver, Agent Skills & MCP for Cloud/Local AIs, plus Portable 3-Bit KV-Cache Virtual Memory & Cross-Family KV Swapping (.kvlight)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -43,6 +43,7 @@ dependencies = [
     "huggingface_hub>=0.25.0",
     "tree-sitter>=0.23.0",
     "tree-sitter-language-pack>=0.7.0",
+    "rich>=13.0",
 ]
 
 [project.urls]
@@ -56,6 +57,7 @@ Issues = "https://github.com/barrhawk/kvhawk/issues"
 kvhawk = "kvhawk.cli:main"
 kvhawk-mcp = "kvhawk.mcp_server:main"
 kvhawkd = "kvhawk.server:main"
+kvhawk-top = "kvhawk.top.cli:main"
 
 [project.optional-dependencies]
 crypto = ["cryptography>=42.0"]

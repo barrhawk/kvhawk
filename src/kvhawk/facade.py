@@ -5,19 +5,101 @@ Lazy: the engine/MCP handler are only built on first use; nothing here imports P
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
 _ASSUMED_AGENT = "kvhawk-cli"
+_LOGGED_TOOLS: dict[str, str] = {
+    "kvhawk_brief": "brief",
+    "kvhawk_handoff": "handoff",
+    "kvhawk_pickup": "pickup",
+    "kvhawk_remember": "remember",
+    "kvhawk_recall": "recall",
+    "kvhawk_select_tests": "test",
+    "kvhawk_impact": "impact",
+    "kvhawk_search": "search",
+    "kvhawk_graph": "graph",
+}
+
+
+def _collect_exts(items: Any, exts: set[str]) -> None:
+    if not isinstance(items, list):
+        return
+    for item in items:
+        fp = None
+        if isinstance(item, str):
+            fp = item
+        elif isinstance(item, dict):
+            fp = item.get("file") or item.get("rel_path") or item.get("test_file")
+        if fp:
+            suf = Path(str(fp)).suffix.lower()
+            if suf:
+                exts.add(suf)
+
+
+def _extract_dogfood_metrics(tool: str, out: Any) -> tuple[int, int, int, list[str]]:
+    if not isinstance(out, dict):
+        return 0, 0, 0, []
+    sv = out.get("_kvhawk_savings")
+    sv_d = sv if isinstance(sv, dict) else {}
+    exts: set[str] = set()
+    brief_toks = 0
+    full_toks = 0
+    hits = 0
+
+    if tool == "kvhawk_brief":
+        brief_toks = int(out.get("tokens_brief") or sv_d.get("returned_tokens_est") or 0)
+        full_toks = int(out.get("tokens_full_files") or sv_d.get("baseline_tokens_est") or 0)
+        cits = out.get("citations") or []
+        hits = len(cits) or len(out.get("snippets") or [])
+        _collect_exts(cits, exts)
+    elif tool == "kvhawk_search":
+        brief_toks = int(sv_d.get("returned_tokens_est") or 0)
+        full_toks = int(sv_d.get("baseline_tokens_est") or 0)
+        hs = out.get("hits") or []
+        hits = len(hs)
+        _collect_exts(hs, exts)
+    elif tool == "kvhawk_recall":
+        ms = out.get("matches") or []
+        hits = int(out.get("n_matches") or len(ms))
+    elif tool == "kvhawk_pickup":
+        pk = out.get("packets") or []
+        hits = int(out.get("count") or len(pk))
+    elif tool == "kvhawk_select_tests":
+        tests = out.get("selected_tests") or []
+        hits = len(tests)
+        _collect_exts(tests, exts)
+    elif tool == "kvhawk_impact":
+        imp = out.get("impacted_files") or out.get("changed_files") or out.get("affected") or []
+        hits = len(imp)
+        _collect_exts(imp, exts)
+    elif tool == "kvhawk_graph":
+        nodes = out.get("nodes") or out.get("seeds") or out.get("edges") or []
+        hits = len(nodes)
+        _collect_exts(nodes, exts)
+    elif tool in ("kvhawk_remember", "kvhawk_handoff"):
+        hits = 1 if out.get("ok", True) else 0
+
+    return brief_toks, full_toks, hits, sorted(exts)
 
 
 class DailyWorkspace:
     """Daily-driver wrapper over the engine workspace + the MCP tool handlers (same logic agents call)."""
 
-    def __init__(self, path: str | Path = ".", *, mode: str = "hybrid_cpu", profile: str = "daily", **engine_kw: Any):
+    def __init__(
+        self,
+        path: str | Path = ".",
+        *,
+        mode: str = "hybrid_cpu",
+        profile: str = "daily",
+        log_dogfood: bool = True,
+        **engine_kw: Any,
+    ):
         self.path = Path(path).expanduser().resolve()
         self.mode = mode
         self.profile = profile
+        self.log_dogfood = bool(log_dogfood)
         self._engine_kw = engine_kw
         self._engine: Any = None
         self._server: Any = None
@@ -44,8 +126,38 @@ class DailyWorkspace:
     def call(self, tool: str, **args: Any) -> Any:
         """Invoke any MCP tool by name in-process (identical semantics to the stdio server)."""
         args = {k: v for k, v in args.items() if v is not None}
-        out = self.server._call_tool(tool, args)
-        return self.server._attach_savings(tool, out)
+        log_cmd = _LOGGED_TOOLS.get(tool) if self.log_dogfood else None
+        t0 = time.perf_counter() if log_cmd else 0.0
+        try:
+            out = self.server._call_tool(tool, args)
+            res = self.server._attach_savings(tool, out)
+        except Exception as exc:
+            if log_cmd:
+                from .dogfood import log_dogfood_event
+
+                log_dogfood_event(
+                    log_cmd,
+                    self.path,
+                    self.mode,
+                    (time.perf_counter() - t0) * 1000.0,
+                    err=exc,
+                )
+            raise
+        if log_cmd:
+            from .dogfood import log_dogfood_event
+
+            b_toks, f_toks, hits, exts = _extract_dogfood_metrics(tool, res)
+            log_dogfood_event(
+                log_cmd,
+                self.path,
+                self.mode,
+                (time.perf_counter() - t0) * 1000.0,
+                brief_toks=b_toks,
+                full_toks=f_toks,
+                hits=hits,
+                exts=exts,
+            )
+        return res
 
     # -- API -----------------------------------------------------------
     def search(self, query: str, **kw: Any) -> Any:
@@ -81,6 +193,27 @@ class DailyWorkspace:
         agent = kw.pop("agent_id", None) or handoff_id or "next-agent"
         return self.call("kvhawk_pickup", agent_id=agent, **kw)
 
+    def scope(self, **kw: Any) -> dict[str, Any]:
+        from .scope_viz import run_scope
+
+        return run_scope(self.path, **kw)
+
+    def bench(self, **kw: Any) -> dict[str, Any]:
+        from .bench_cli import run_repo_bench
+
+        kw.setdefault("mode", self.mode if self.mode in ("lexical", "hybrid_cpu") else "lexical")
+        return run_repo_bench(self.path, **kw)
+
+    def check(self, **kw: Any) -> dict[str, Any]:
+        from .precommit_check import run_precommit_check
+
+        return run_precommit_check(self.path, **kw)
+
+    def relay(self, task: str = "", **kw: Any) -> dict[str, Any]:
+        from .precommit_check import run_quota_relay
+
+        return run_quota_relay(self.path, task=task, **kw)
+
     def status(self) -> dict[str, Any]:
         out = self.call("kvhawk_status")
         if isinstance(out, dict):
@@ -92,6 +225,11 @@ class DailyWorkspace:
         from .agent_kits import install_agent_kits
 
         return install_agent_kits(self.path, dry_run=dry_run, **kw)
+
+    def calibrate(self, *, mode: str | None = None, max_queries: int = 3) -> dict[str, Any]:
+        from .dogfood import calibrate_repo
+
+        return calibrate_repo(self.path, mode=mode or self.mode, max_queries=max_queries)
 
     def close(self) -> None:
         if self._engine is not None:

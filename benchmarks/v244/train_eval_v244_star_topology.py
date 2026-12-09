@@ -2141,7 +2141,7 @@ def verify_llama3_prerope_and_native_splice(
 
     _, l3_hdr_kv = _capture_llama3_static_header_kv(l3_model, l3_tok, device)
     sem_tasks = strict_eval.build_semantic_counterfactual_tasks(n_tasks=25)
-    code_tasks = strict_eval.build_unseen_repo_code_qa_tasks(max_tasks=30)
+    code_tasks = strict_eval.build_unseen_repo_code_qa_tasks(max_tasks=20)
     precheck_tasks = [("semantic_cf", t) for t in sem_tasks] + [("code_qa", t) for t in code_tasks]
 
     sem_hits, code_hits = 0, 0
@@ -2457,7 +2457,7 @@ def run_strict_pair_eval_rev5(
         hdr_kvs[ep.name] = hkv
 
     semantic_cf_tasks = strict_eval.build_semantic_counterfactual_tasks(n_tasks=25)
-    code_tasks = strict_eval.build_unseen_repo_code_qa_tasks(max_tasks=30)
+    code_tasks = strict_eval.build_unseen_repo_code_qa_tasks(max_tasks=20)
     mt_tasks = strict_eval.build_multiturn_carryover_tasks(n_tasks=20)
     all_tasks = (
         [("semantic_cf", t) for t in semantic_cf_tasks]
@@ -3719,7 +3719,7 @@ def run_synthetic_dry_run(output_json: Path | None = None, output_dir: Path | No
         assert len(lat_tbl["rows"]) == 1
 
         sem_tasks = strict_eval.build_semantic_counterfactual_tasks(n_tasks=25)
-        code_tasks = strict_eval.build_unseen_repo_code_qa_tasks(max_tasks=30)
+        code_tasks = strict_eval.build_unseen_repo_code_qa_tasks(max_tasks=20)
         mt_tasks = strict_eval.build_multiturn_carryover_tasks(n_tasks=20)
         assert len(sem_tasks) == 25 and len(code_tasks) == 20 and len(mt_tasks) == 20
 

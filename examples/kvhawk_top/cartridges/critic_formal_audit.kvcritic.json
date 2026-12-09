@@ -1,0 +1,16 @@
+{
+  "schema": "kv_cartridge/v1",
+  "name": "critic_formal_audit",
+  "kind": ".kvcritic",
+  "taint_bit": false,
+  "quant_bits": 4,
+  "sqnr_db": 34.8,
+  "tokens": 768,
+  "pages": 1,
+  "slots": 32,
+  "model_lineage": "Qwen3-8B-KVHawk-3bit",
+  "description": "Formal safety & Self-Jev S1/S3 grounding critic slab for R2 procedural verification.",
+  "ops": [
+    {"op": "INJECT_SLAB", "kind": ".kvcritic", "name": "critic_formal_audit", "slots": 32}
+  ]
+}

@@ -124,6 +124,55 @@ _MCP_WIRE_IDS = ("claude", "cursor", "antigravity")  # ids supported by ops.MCP_
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
+_UNICODE_PROBE = "╭─╮│╰╯✓▸●★◆…—–↑↓←"
+_ASCII_MAP = {
+    "╭": "+", "╮": "+", "╰": "+", "╯": "+", "─": "-", "│": "|", "✓": "[ok]", "✗": "[x]",
+    "·": "|", "▸": ">", "●": "*", "○": "o", "★": "*", "◆": "*", "…": "...", "—": "--",
+    "–": "-", "↑": "^", "↓": "v", "←": "<-", "→": "->", "█": "#", "░": ".", "▒": ":",
+}
+
+
+def _stream_encoding(stream: Any) -> str:
+    return getattr(stream, "encoding", None) or "ascii"
+
+
+def _supports_unicode(stream: Any = None) -> bool:
+    stream = stream or sys.stdout
+    try:
+        _UNICODE_PROBE.encode(_stream_encoding(stream))
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
+def _encode_safe(text: str, stream: Any = None) -> str:
+    """Return text that can never raise UnicodeEncodeError on ``stream``."""
+    stream = stream or sys.stdout
+    if _supports_unicode(stream):
+        return text
+    text = "".join(_ASCII_MAP.get(c, c) for c in text)
+    enc = _stream_encoding(stream)
+    try:
+        return text.encode(enc, "replace").decode(enc, "replace")
+    except LookupError:
+        return text.encode("ascii", "replace").decode("ascii")
+
+
+class _SafeStream:
+    def __init__(self, stream: Any) -> None:
+        self._s = stream
+
+    def write(self, text: str) -> int:
+        return self._s.write(_encode_safe(text, self._s))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._s, name)
+
+
+def _safe_stream(stream: Any) -> Any:
+    return stream if _supports_unicode(stream) else _SafeStream(stream)
+
+
 def _use_color(stream: TextIO | None = None) -> bool:
     """Color policy: off for NO_COLOR, TERM=dumb, or non-TTY streams."""
     if os.environ.get("NO_COLOR"):
@@ -358,6 +407,14 @@ def _help_sections(prog: str) -> list[tuple[str, list[tuple[str, str]]]]:
                 (f"{p} remember", "save a durable project fact"),
                 (f"{p} recall", "query saved facts"),
                 (f"{p} stats", "index size, hit rates, token savings"),
+                (f"{p} scope", "offline HTML map of the repo"),
+                (f"{p} bench", "token-savings benchmark on your repo"),
+                (f"{p} check", "pre-push guard: secrets + critical .kvnot"),
+                (f"{p} relay", "quota relay: hand off to another agent"),
+                (f"{p} calibrate", "measure repo fit: GO / CONDITIONAL / NO-GO verdict"),
+                (f"{p} watch", "live tab debug stream of dogfood.jsonl"),
+                (f"{p} update", "check for updates & view What's New release notes"),
+                (f"{p} feedback", "sanitized bug/feedback preview + GitHub issue link"),
             ],
         ),
         (
@@ -369,12 +426,15 @@ def _help_sections(prog: str) -> list[tuple[str, list[tuple[str, str]]]]:
                 (f"{p} up", "start the local gateway (OpenAI-compatible)"),
                 (f"{p} run", "serve the MCP tools for a project"),
                 (f"{p} daemon", "background UDS daemon for instant lookups"),
+                (f"{p} ollama wrap", "Modelfile wrapping a base model with KVHawk"),
             ],
         ),
         (
             "Portable Memory (.kvimage / .kvlayer)",
             [
                 (f"{p} build", "compile a repo into a .kvimage"),
+                (f"{p} algebra", "inspect / compose KV cartridges"),
+                (f"{p} audit", "skeptic audit of SHA-256 receipts"),
                 (f"{p} images", "list local images"),
                 (f"{p} inspect", "show image metadata and chunk stats"),
                 (f"{p} verify-image", "check hashes and signatures"),
@@ -1140,7 +1200,7 @@ def run_skipcutscene(
     stream: TextIO | None = None,
 ) -> int:
     """Zero-prompt diagnostics card (`kvhawk --skipcutscene`). Never reads stdin."""
-    out = stream or sys.stdout
+    out = _safe_stream(stream or sys.stdout)
     cfg = _load_tui_config()
     chosen_persona = _normalize_persona(persona) or _normalize_persona(cfg.get("persona")) or "coding_agents"
     diag = run_live_smoke_diagnostic(project_dir)

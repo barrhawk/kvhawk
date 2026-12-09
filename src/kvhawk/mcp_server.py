@@ -734,6 +734,8 @@ class _RemoteKVHawkClient:
         self.api_token = api_token
         self.timeout_s = float(timeout_s)
         self.workspace_root = workspace_root
+        self.repo_path: str | None = workspace_root
+        self._persist_dir: Path | None = (Path(workspace_root) / ".kvhawk") if workspace_root else None
         parsed = urlsplit(self.base_url)
         self._scheme = (parsed.scheme or "http").lower()
         self._host = parsed.hostname or "127.0.0.1"
@@ -1196,7 +1198,22 @@ class _UnixMCPClient(_RemoteKVHawkClient):
         self.api_token = api_token
         self.timeout_s = float(timeout_s)
         self.workspace_root = workspace_root
+        self.repo_path: str | None = workspace_root
+        self._persist_dir: Path | None = (Path(workspace_root) / ".kvhawk") if workspace_root else None
         self._uds = UnixSocketKVHawkClient(self.socket_path, token=api_token, timeout_s=self.timeout_s)
+
+
+def _hydrate_proxy_repo_identity(backend: Any) -> None:
+    """Fetch /health on a proxy backend to populate repo_path and _persist_dir for ChiefOfStaffEngine."""
+    if not isinstance(backend, _RemoteKVHawkClient):
+        return
+    try:
+        health = backend.stats()
+        if isinstance(health, dict) and health.get("repo_path"):
+            backend.repo_path = str(health["repo_path"])
+            backend._persist_dir = Path(backend.repo_path) / ".kvhawk"
+    except Exception:
+        pass
 
     def close(self) -> None:
         pass
@@ -1246,6 +1263,9 @@ class MCPServer:
     def _get_chief_of_staff(self) -> Any:
         if self._chief_of_staff is None:
             from .chief_of_staff import ChiefOfStaffEngine
+
+            if isinstance(self.backend, _RemoteKVHawkClient) and not getattr(self.backend, "repo_path", None):
+                _hydrate_proxy_repo_identity(self.backend)
 
             repo_root = (
                 self._active_root
@@ -1721,6 +1741,15 @@ class MCPServer:
             elif tname == "kvhawk_brief" and "tokens_full_files" in out and "tokens_brief" in out:
                 returned = int(out["tokens_brief"])
                 baseline = int(out["tokens_full_files"])
+                if baseline <= 0 or out.get("token_savings_pct") is None:
+                    res = dict(out)
+                    res["_kvhawk_savings"] = {
+                        "returned_tokens_est": max(0, returned),
+                        "baseline_tokens_est": 0,
+                        "saved_tokens_est": 0,
+                        "saved_pct": None,
+                    }
+                    return res
             else:
                 returned = _est_tokens(json.dumps(out, separators=(",", ":"), default=str))
                 baseline = self._baseline_tokens_for_hits(out.get("hits"))
@@ -1972,9 +2001,11 @@ def main():
 
     if args.unix_socket:
         backend = _UnixMCPClient(args.unix_socket, api_token=api_token)
+        _hydrate_proxy_repo_identity(backend)
         sys.stderr.write(f"[kvhawk-mcp] UDS proxy mode ({prof}) -> {args.unix_socket}\n")
     elif args.remote_url:
         backend = _RemoteKVHawkClient(args.remote_url, api_token=api_token)
+        _hydrate_proxy_repo_identity(backend)
         sys.stderr.write(f"[kvhawk-mcp] Proxy mode ({prof}) -> {args.remote_url}\n")
     else:
         from .workspace import KVHawkWorkspace

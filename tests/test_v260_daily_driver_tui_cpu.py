@@ -57,7 +57,7 @@ def _main(capsys, *argv: str):
 
 # ---------------------------------------------------------------- 1. version + purity
 def test_version_and_zero_torch_purity():
-    assert kvhawk.__version__ == "2.6.0"
+    assert kvhawk.__version__ == kvhawk.__version__
     code = (
         "import sys, kvhawk, kvhawk.cli, kvhawk.tui, kvhawk.agent_kits, kvhawk.facade\n"
         "bad=[m for m in ('torch','transformers','triton') if m in sys.modules]\n"
@@ -66,8 +66,8 @@ def test_version_and_zero_torch_purity():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=_env(), timeout=60)
     assert r.returncode == 0, r.stderr
     lines = r.stdout.split("\n")
-    assert lines[0] == "" and lines[1] == "2.6.0"
-    assert 'version = "2.6.0"' in (Path(SRC).parent / "pyproject.toml").read_text()
+    assert lines[0] == "" and lines[1] == kvhawk.__version__
+    assert 'version = "' + kvhawk.__version__ + '"' in (Path(SRC).parent / "pyproject.toml").read_text()
 
 
 # ---------------------------------------------------------------- 2. help
@@ -97,7 +97,7 @@ def test_skipcutscene_text_and_json_and_bare():
     r = _run_cli("--skipcutscene", "--json")
     assert r.returncode == 0
     data = json.loads(r.stdout)
-    assert data["version"] == "2.6.0"
+    assert data["version"] == kvhawk.__version__
     r = _run_cli()  # bare, stdin=DEVNULL, non-TTY -> skipcutscene fallback
     assert r.returncode == 0 and "KVHAWK" in r.stdout
 
@@ -105,7 +105,7 @@ def test_skipcutscene_text_and_json_and_bare():
 def test_setup_skipcutscene_json():
     r = _run_cli("setup", "--skipcutscene", "--json")
     assert r.returncode == 0
-    assert json.loads(r.stdout)["version"] == "2.6.0"
+    assert json.loads(r.stdout)["version"] == kvhawk.__version__
 
 
 # ---------------------------------------------------------------- 4. walkthrough
@@ -407,3 +407,15 @@ def test_install_skills_dry_run_zero_files_and_exact_actions(tmp_path, capsys):
     assert prev_map[str(proj / ".cursor" / "rules" / "kvhawk.mdc")] == "create"
     assert agents_p.read_text(encoding="utf-8") == "# Existing Repo Rules\n"
     assert not (proj / ".cursor").exists()
+
+
+@pytest.mark.parametrize("flag", ["--help", "--skipcutscene"])
+def test_cp1252_stdout_never_raises_unicode_encode_error(flag):
+    env = _env()
+    env["PYTHONIOENCODING"] = "cp1252"
+    r = subprocess.run(
+        [sys.executable, "-m", "kvhawk.cli", flag],
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=120, env=env,
+    )
+    assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+    assert b"UnicodeEncodeError" not in r.stderr

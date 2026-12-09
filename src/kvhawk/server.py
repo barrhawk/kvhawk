@@ -492,6 +492,8 @@ def _build_handler_class(
             _lazy_gateways[wid] = gw_inst
             return gw_inst
 
+    server_started_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         timeout = req_timeout
@@ -738,7 +740,9 @@ def _build_handler_class(
                 if multiplexer is not None:
                     st["multi_workspace"] = True
                     st["active_workspaces"] = len(multiplexer.list_workspaces())
-                self._send_json(200, {"ok": True, **st})
+                from . import __version__ as _kvhawk_version
+
+                self._send_json(200, {**st, "ok": True, "version": _kvhawk_version, "started_at": server_started_at})
             elif path == "/v1/workspaces":
                 if multiplexer is not None:
                     self._send_json(200, {"multi_workspace": True, "workspaces": multiplexer.list_workspaces()})

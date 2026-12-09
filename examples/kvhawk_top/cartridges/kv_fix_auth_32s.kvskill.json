@@ -1,0 +1,16 @@
+{
+  "schema": "kv_cartridge/v1",
+  "name": "kv_fix_auth_32s",
+  "kind": ".kvskill",
+  "taint_bit": false,
+  "quant_bits": 3,
+  "sqnr_db": 29.6,
+  "tokens": 512,
+  "pages": 1,
+  "slots": 32,
+  "model_lineage": "Qwen3-8B-KVHawk-3bit",
+  "description": "32-slot off-manifold +KV_FIX skill reinforcing HMAC-SHA256 bearer verification.",
+  "ops": [
+    {"op": "INJECT_SLAB", "kind": "+KV_FIX", "name": "kv_fix_auth_32s", "slots": 32}
+  ]
+}

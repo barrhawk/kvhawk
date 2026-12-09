@@ -28,6 +28,14 @@ Derived from `src/kvhawk/cli.py`, `cli_daily.py` and `tui.py`. Run `kvhawk <cmd>
 | `remember` | `fact` | `--key`, `--tags` (comma-separated) |
 | `recall` | `[query]` | |
 | `stats` | `[path=.]` | `--savings`, `--mode`, `--json` |
+| `scope` | `[path=.]` | `-o/--out`, `--max-files` (120), `--open`, `--json` |
+| `bench` | `[path=.]` | `-n/--queries` (5), `--mode {lexical,hybrid_cpu}` (lexical), `--max-tokens` (600), `--markdown`, `--json` |
+| `check` | `[path=.]` | `--base`/`--base-ref` (HEAD), `--staged`, `--mode`, `--json` (exit 1 when blocked) |
+| `relay` | `[task]` | `--from` (claude), `--to` (codex), `--note`, `--path`, `--max-tokens` (800), `--mode`, `--copy`, `--json` |
+| `algebra inspect` | `file` | `--json` |
+| `algebra compose` | `spec...` | `-o/--out` (required), `--model`, `--json` |
+| `audit` | `[paths...]` | `--repo-root` (.), `--json` |
+| `ollama wrap` | `base_model` | `--name`, `-o/--out`, `--proxy-url`, `--json` |
 | `verify` | `target` | `--symbol` (rep.), `--file` (rep.), `--namespace`, `--store` |
 
 ## Agent Skills & MCP

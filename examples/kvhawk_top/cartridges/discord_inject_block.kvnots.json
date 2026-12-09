@@ -1,0 +1,16 @@
+{
+  "schema": "kv_cartridge/v1",
+  "name": "discord_inject_block",
+  "kind": ".kvnots",
+  "taint_bit": false,
+  "quant_bits": 3,
+  "sqnr_db": 31.2,
+  "tokens": 256,
+  "pages": 1,
+  "slots": 16,
+  "model_lineage": "Qwen3-8B-KVHawk-3bit",
+  "description": "Contrastive .kvnots repulsion cartridge blocking untrusted Discord prompt-injection vectors.",
+  "ops": [
+    {"op": "INJECT_SLAB", "kind": "-KV_NOT", "name": "discord_inject_block", "slots": 16}
+  ]
+}

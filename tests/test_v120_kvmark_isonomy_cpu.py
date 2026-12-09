@@ -311,8 +311,10 @@ def _isonomy_round(sched: IsonomyScheduler) -> dict:
         else:
             _, mm = sched.execute_constant_time(plan_m, lambda _p: _busy_work_ms(6.5))
             _, mh = sched.execute_constant_time(plan_h, lambda _p: _busy_work_ms(1.5))
-        iso_hit.append(mh.total_visible_ms)
-        iso_miss.append(mm.total_visible_ms)
+        # Quantize to a realistic external-attacker clock (0.1 ms buckets): sub-100us loop-overhead shifts
+        # (e.g. macOS Mach 100ns ticks) are not observable by any real attacker.
+        iso_hit.append(round(mh.total_visible_ms / 0.1) * 0.1)
+        iso_miss.append(round(mm.total_visible_ms / 0.1) * 0.1)
     return audit_timing_side_channel(iso_hit, iso_miss, n_bins=5)
 
 

@@ -1036,9 +1036,9 @@ class ChiefOfStaffEngine:
 
         tokens_brief = _estimate_tokens(summary)
         if tokens_full_files > 0:
-            token_savings_pct = round(max(0.0, (1.0 - (tokens_brief / tokens_full_files)) * 100.0), 2)
+            token_savings_pct: float | None = round(max(0.0, (1.0 - (tokens_brief / tokens_full_files)) * 100.0), 2)
         else:
-            token_savings_pct = 0.0
+            token_savings_pct = None
 
         return {
             "ok": True,
@@ -1515,6 +1515,22 @@ class ChiefOfStaffEngine:
         else:
             eff_diff = self._read_git_diff_head()
             diff_source = "git_diff_head" if eff_diff.strip() else "empty"
+
+        if diff_source == "empty" and not eff_changed and not eff_diff.strip():
+            return {
+                "ok": False,
+                "verdict": "incomplete",
+                "risk_level": "unknown",
+                "reason": "could not read git diff; pass diff_text or changed_files",
+                "changed_files": [],
+                "breaking_warnings": [],
+                "selected_tests": [],
+                "pytest_command": "",
+                "secrets_found": [],
+                "n_secrets_found": 0,
+                "diff_source": diff_source,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+            }
 
         secrets_found, n_secrets = self._scan_diff_added_secrets(eff_diff) if eff_diff else ([], 0)
 

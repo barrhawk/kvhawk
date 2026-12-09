@@ -104,20 +104,31 @@ def _open_workspace(
 
 def main(argv: list[str] | None = None):
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "top":
+        from .top.cli import main as top_main
+
+        rc = top_main(raw_argv[1:])
+        if rc:
+            raise SystemExit(rc)
+        return
     if raw_argv in (["-h"], ["--help"]):
         from .tui import render_fancy_help
 
-        print(render_fancy_help(prog="kvhawk"))
+        from .tui import _encode_safe
+        print(_encode_safe(render_fancy_help(prog="kvhawk"), sys.stdout))
         return
     if not raw_argv:
         from .tui import run_walkthrough
 
         sys.exit(run_walkthrough("."))
+    if raw_argv[0] == "/update":
+        raw_argv[0] = "update"
     argv = raw_argv
 
     ap = argparse.ArgumentParser(prog="kvhawk", description="KVHawk — The Docker of AI Memory")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--skipcutscene", action="store_true", dest="top_skip", help="Zero-prompt diagnostics card (never reads stdin)")
+    ap.add_argument("--democutscene", action="store_true", dest="top_demo", help="Launch the full interactive onboarding cutscene (Step 0 -> Step 3)")
     ap.add_argument("--json", action="store_true", dest="top_json", help="With --skipcutscene: JSON output")
     ap.add_argument("--persona", choices=["coding_agents", "local_llm", "kv_research"], default=None, dest="top_persona")
     ap.add_argument("--size", choices=["small", "big", "offline"], default=None, dest="top_size")
@@ -127,6 +138,7 @@ def main(argv: list[str] | None = None):
     from .cli_daily import DAILY_COMMANDS, add_daily_parsers, run_daily
 
     add_daily_parsers(sub)
+    sub.add_parser("top", help="Launch kvhawk-top KV-Space IDE & Terminal KV-State Visualizer")
 
     p_build = sub.add_parser("build", help="Compile a directory into a portable SHA-256 verified .kvimage")
     p_build.add_argument("path", help="Source repository or markdown vault path")
@@ -334,8 +346,10 @@ def main(argv: list[str] | None = None):
 
     args = ap.parse_args(argv)
     if args.cmd is None:
-        from .tui import run_skipcutscene
+        from .tui import run_skipcutscene, run_walkthrough
 
+        if args.top_demo:
+            sys.exit(int(run_walkthrough(".", persona=args.top_persona) or 0))
         if args.top_skip or args.top_json or args.top_size or args.top_wire or args.top_skills or args.top_persona:
             sys.exit(run_skipcutscene(".", size=args.top_size, wire=args.top_wire,
                                       install_skills=args.top_skills, persona=args.top_persona,
@@ -519,7 +533,7 @@ def main(argv: list[str] | None = None):
             return
 
     if args.cmd == "run":
-        from .mcp_server import _UnixMCPClient, run_stdio
+        from .mcp_server import _UnixMCPClient, _hydrate_proxy_repo_identity, run_stdio
 
         prof = "full" if args.admin_tools else args.profile
         acc = "openvino" if args.iris_xe else args.accelerator
@@ -549,6 +563,7 @@ def main(argv: list[str] | None = None):
                 api_token=args.token,
                 workspace_root=(str(Path(args.target).resolve()) if (args.multi_workspace and _is_repo_dir(args.target)) else None),
             )
+            _hydrate_proxy_repo_identity(backend)
             sys.stderr.write(f"[kvhawk] MCP stdio UDS proxy profile={prof} -> {sock_p}\n")
             run_stdio(backend, profile=prof)
             return
@@ -639,19 +654,26 @@ def main(argv: list[str] | None = None):
             reranker=args.reranker,
         )
         try:
-            _print_json(
-                ws.search(
-                    args.query,
-                    top_k=args.top_k,
-                    namespace=args.namespace,
-                    expand_graph=not args.no_expand_graph,
-                    path_glob=args.path_glob,
-                    exclude_glob=args.exclude_glob,
-                    include_tests=inc_tests,
-                    ast_kind=args.ast_kind,
-                    max_tokens=args.max_tokens,
-                )
+            import time as _time
+            from .dogfood import log_dogfood_event
+
+            _t0 = _time.perf_counter()
+            sres = ws.search(
+                args.query,
+                top_k=args.top_k,
+                namespace=args.namespace,
+                expand_graph=not args.no_expand_graph,
+                path_glob=args.path_glob,
+                exclude_glob=args.exclude_glob,
+                include_tests=inc_tests,
+                ast_kind=args.ast_kind,
+                max_tokens=args.max_tokens,
             )
+            _hits = sres.get("hits") or [] if isinstance(sres, dict) else []
+            _exts = sorted({Path(str(h.get("file") or h.get("rel_path"))).suffix.lower() for h in _hits if isinstance(h, dict) and (h.get("file") or h.get("rel_path"))})
+            if _is_repo_dir(args.target):
+                log_dogfood_event("search", args.target, args.mode, (_time.perf_counter() - _t0) * 1000.0, hits=len(_hits), exts=[e for e in _exts if e])
+            _print_json(sres)
         finally:
             ws.close()
         return
@@ -671,9 +693,18 @@ def main(argv: list[str] | None = None):
         return
 
     if args.cmd == "impact":
+        import time as _time
+        from .dogfood import log_dogfood_event
+
         ws = _open_workspace(args.repo, mode="lexical", persist=True)
         try:
-            _print_json(ws.impact_analysis(base_ref=args.base, changed_files=args.file or None, depth=args.depth))
+            _t0 = _time.perf_counter()
+            ires = ws.impact_analysis(base_ref=args.base, changed_files=args.file or None, depth=args.depth)
+            _imp = (ires.get("impacted_files") or ires.get("changed_files") or []) if isinstance(ires, dict) else []
+            _exts = sorted({Path(str(x)).suffix.lower() for x in _imp if isinstance(x, str) and Path(x).suffix})
+            if _is_repo_dir(args.repo):
+                log_dogfood_event("impact", args.repo, "lexical", (_time.perf_counter() - _t0) * 1000.0, hits=len(_imp), exts=_exts)
+            _print_json(ires)
         finally:
             ws.close()
         return
