@@ -237,17 +237,35 @@ def test_opencode_c1_proxy_hydrates_repo_identity(tmp_path):
 
     repo = _make_synthetic_repo(tmp_path / "proxy_repo", n_files=2, lines_per_file=5)
     client = _RemoteKVHawkClient("http://127.0.0.1:9999")
-    client.stats = lambda: {"ok": True, "repo_path": str(repo)}  # type: ignore[method-assign]
+    client.stats = lambda: {  # type: ignore[method-assign]
+        "ok": True,
+        "repo_path": str(repo),
+        "version": "2.7.0",
+        "commit_sha": "deadbeef12345678",
+        "started_at": "2026-01-01T00:00:00+00:00",
+    }
     _hydrate_proxy_repo_identity(client)
     assert client.repo_path == str(repo)
     assert client._persist_dir == repo / ".kvhawk"
+    assert client.server_version == "2.7.0"
+    assert client.server_commit_sha == "deadbeef12345678"
+    assert client.server_started_at == "2026-01-01T00:00:00+00:00"
 
     # Also verifies lazy hydration inside MCPServer._get_chief_of_staff()
     client2 = _RemoteKVHawkClient("http://127.0.0.1:9999")
-    client2.stats = lambda: {"ok": True, "repo_path": str(repo)}  # type: ignore[method-assign]
+    client2.stats = lambda: {  # type: ignore[method-assign]
+        "ok": True,
+        "repo_path": str(repo),
+        "version": "2.7.0",
+        "commit_sha": "cafebabe87654321",
+        "started_at": "2026-01-02T00:00:00+00:00",
+    }
     srv = MCPServer(client2, profile="daily")
     cos = srv._get_chief_of_staff()
     assert str(cos.repo_root) == str(repo)
+    assert client2.server_version == "2.7.0"
+    assert client2.server_commit_sha == "cafebabe87654321"
+    assert client2.server_started_at == "2026-01-02T00:00:00+00:00"
 
 
 def test_opencode_c2_preflight_fails_closed_when_diff_empty(tmp_path):
@@ -277,24 +295,105 @@ def test_opencode_c3_brief_unmeasured_baseline_returns_none(tmp_path):
         assert br["token_savings_pct"] is None
 
 
-def test_opencode_c8_server_health_includes_version_and_started_at(tmp_path):
+def test_opencode_c8_server_health_includes_version_and_started_at(tmp_path, monkeypatch):
+    import subprocess
     import threading
     import urllib.request
+    from kvhawk.mcp_server import _RemoteKVHawkClient, _hydrate_proxy_repo_identity
     from kvhawk.server import create_server
     from kvhawk.workspace import KVHawkWorkspace
 
     repo = _make_synthetic_repo(tmp_path / "srv_repo", n_files=2, lines_per_file=5)
     ws = KVHawkWorkspace(repo_path=str(repo), mode="lexical", persist=False, watch=False, git_layers=False)
+    monkeypatch.delenv("KVHAWK_COMMIT_SHA", raising=False)
     srv = create_server(ws, host="127.0.0.1", port=0)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     try:
         port = srv.server_address[1]
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        assert data["ok"] is True
-        assert data["version"] == kvhawk.__version__
-        assert isinstance(data["started_at"], str) and "T" in data["started_at"]
+
+        # Prove /health, /healthz, /v1/health never spawn git per request
+        def _forbid_git_spawn(*args, **kwargs):
+            raise AssertionError(f"Unexpected subprocess spawned during /health: {args}")
+
+        monkeypatch.setattr(subprocess, "run", _forbid_git_spawn)
+        for route in ("/health", "/healthz", "/v1/health"):
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            assert data["ok"] is True
+            assert data["version"] == kvhawk.__version__
+            assert isinstance(data["commit_sha"], str) and len(data["commit_sha"]) >= 7
+            assert isinstance(data["started_at"], str) and "T" in data["started_at"]
+
+        client = _RemoteKVHawkClient(f"http://127.0.0.1:{port}")
+        try:
+            _hydrate_proxy_repo_identity(client)
+            assert client.server_version == kvhawk.__version__
+            assert client.server_commit_sha == data["commit_sha"]
+            assert client.server_started_at == data["started_at"]
+        finally:
+            client.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ws.close()
+
+    # Also verify KVHAWK_COMMIT_SHA env override at server startup
+    monkeypatch.setenv("KVHAWK_COMMIT_SHA", "envoverride998877")
+    ws2 = KVHawkWorkspace(repo_path=str(repo), mode="lexical", persist=False, watch=False, git_layers=False)
+    srv2 = create_server(ws2, host="127.0.0.1", port=0)
+    t2 = threading.Thread(target=srv2.serve_forever, daemon=True)
+    t2.start()
+    try:
+        port2 = srv2.server_address[1]
+        with urllib.request.urlopen(f"http://127.0.0.1:{port2}/health", timeout=5) as resp2:
+            data2 = json.loads(resp2.read().decode("utf-8"))
+        assert data2["commit_sha"] == "envoverride998877"
+    finally:
+        srv2.shutdown()
+        srv2.server_close()
+        ws2.close()
+
+
+def test_remote_proxy_reports_positive_savings_without_local_checkout(tmp_path):
+    import threading
+    from kvhawk.mcp_server import MCPServer, _RemoteKVHawkClient
+    from kvhawk.server import create_server
+    from kvhawk.workspace import KVHawkWorkspace
+
+    # Index synthetic files in-memory with repo_path=None so zero local checkout exists
+    ws = KVHawkWorkspace(repo_path=None, mode="lexical", persist=False, watch=False, git_layers=False)
+    ws.index_files(
+        {
+            "engine/router.py": "\n".join(
+                [f"def route_slot_{i:03d}(k: int) -> int:\n    return (k * {i + 5}) ^ {i}\n" for i in range(110)]
+            )
+        },
+        repo_label="<diskless>",
+    )
+    srv = create_server(ws, host="127.0.0.1", port=0, api_token="proxy-tok")
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = srv.server_address[1]
+        client = _RemoteKVHawkClient(f"http://127.0.0.1:{port}", api_token="proxy-tok")
+        mcp = MCPServer(client, profile="daily", store_dir=tmp_path / "cos_store", log_dogfood=False)
+        try:
+            r_br = mcp.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "kvhawk_brief", "arguments": {"task": "route_slot_007", "max_tokens": 250}},
+                }
+            )
+            br_obj = json.loads(r_br["result"]["content"][0]["text"])
+            assert br_obj["tokens_full_files"] > br_obj["tokens_brief"]
+            assert br_obj["token_savings_pct"] is not None and br_obj["token_savings_pct"] > 0.0
+            assert br_obj["_kvhawk_savings"]["saved_tokens_est"] > 0
+            assert br_obj["_kvhawk_savings"]["baseline_tokens_est"] > br_obj["_kvhawk_savings"]["returned_tokens_est"]
+        finally:
+            client.close()
     finally:
         srv.shutdown()
         srv.server_close()
@@ -519,3 +618,188 @@ def test_format_and_summarize_legacy_and_mcp_rows(tmp_path, monkeypatch):
     s = dogfood.summarize_dogfood()
     assert s["total_calls"] == 2
     assert s["by_source"] == {"mcp": 1} and s["by_backend"] == {"uds": 1}
+
+
+def test_stats_savings_outside_repo_in_home_does_not_open_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Running `kvhawk stats --savings` in $HOME (even with ~/.git dotfiles) must NOT index $HOME."""
+    fake_home = tmp_path / "fake_home"
+    fake_home.mkdir()
+    (fake_home / ".git").mkdir()  # dotfiles repo trap
+    (fake_home / "decoy.py").write_text("x = 1\n", encoding="utf-8")
+    kvhawk_home = fake_home / ".kvhawk"
+    kvhawk_home.mkdir()
+
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setenv("KVHAWK_HOME", str(kvhawk_home))
+    monkeypatch.chdir(fake_home)
+
+    dogfood.log_dogfood_event(
+        "read", fake_home / "some_repo", "mcp", 7.5,
+        brief_toks=1000, full_toks=21000, hits=1, exts=[".py"],
+        source="mcp", backend="remote_http", session_id="s1",
+    )
+
+    def _forbid_workspace(*args, **kwargs):
+        raise AssertionError("KVHawkWorkspace / open_workspace must NOT be called outside a repo")
+
+    monkeypatch.setattr("kvhawk.facade.open_workspace", _forbid_workspace)
+
+    assert dogfood.is_indexable_repo_dir(fake_home, explicit=False) is False
+    assert dogfood.is_indexable_repo_dir(fake_home, explicit=True) is False
+    assert dogfood.is_indexable_repo_dir(kvhawk_home, explicit=True) is False
+
+    rc_json, out_json = _main(capsys, "stats", "--savings", "--json")
+    assert rc_json == 0
+    payload = json.loads(out_json)
+    assert payload["in_repo"] is False
+    assert payload["scope"] == "global_ledger"
+    assert payload["dogfood_ledger"]["total_calls"] == 1
+    assert payload["dogfood_ledger"]["raw_tokens_saved"] == 20000
+    assert not (kvhawk_home / "manifest.json").exists()
+
+    rc_txt, out_txt = _main(capsys, "stats", "--savings")
+    assert rc_txt == 0
+    out_txt.encode("cp1252")
+    assert "global ledger" in out_txt
+    assert "20,000" in out_txt
+
+
+def test_mcp_read_many_logs_single_aggregated_dogfood_event(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kvhawk.mcp_server import MCPServer
+    from kvhawk.workspace import KVHawkWorkspace
+
+    home = tmp_path / "home_rm"
+    monkeypatch.setenv("KVHAWK_HOME", str(home))
+    monkeypatch.delenv("KVHAWK_NO_LOG", raising=False)
+    repo = _mcp_repo(tmp_path)
+    ws = KVHawkWorkspace(repo_path=str(repo), mode="lexical", persist=False, watch=False, git_layers=False)
+    try:
+        srv = MCPServer(ws, profile="daily")
+        resp = _mcp_call(
+            srv,
+            "kvhawk_read_many",
+            {
+                "spans": [
+                    {"rel_path": "mod0.py", "line_start": 1, "line_end": 5},
+                    {"rel_path": "mod0.py", "line_start": 10, "line_end": 16},
+                    {"rel_path": "mod1.py", "line_start": 1, "line_end": 6},
+                    {"rel_path": "mod1.py", "line_start": 12, "line_end": 18},
+                ]
+            },
+        )
+        assert resp["result"]["isError"] is False
+        rows = _rows(home)
+        assert len(rows) == 1
+        row = rows[0]
+        assert row["cmd"] == "read_many"
+        assert row["hits"] == 4
+        assert row["n_files"] == 2
+        assert row["exts"] == [".py"]
+        assert row["brief_toks"] > 0 and row["full_toks"] > row["brief_toks"]
+        assert "mod0.py" not in json.dumps(row) and "handler_0" not in json.dumps(row)
+        dogfood.format_dogfood_line(row).encode("cp1252")
+    finally:
+        ws.close()
+
+
+def test_stats_savings_cold_repo_instant_no_index_and_probe_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Inside a cold git repo without .kvhawk/manifest.json, `kvhawk stats --savings` skips cold indexing (<200ms)."""
+    import time
+
+    home = tmp_path / ".kvhawk_home"
+    monkeypatch.setenv("KVHAWK_HOME", str(home))
+    monkeypatch.delenv("KVHAWK_NO_LOG", raising=False)
+
+    cold_repo = _make_synthetic_repo(tmp_path / "cold_git_repo", n_files=8, lines_per_file=35)
+    (cold_repo / ".git").mkdir()
+    assert dogfood.is_indexable_repo_dir(cold_repo, explicit=False) is True
+    assert not (cold_repo / ".kvhawk").exists()
+
+    # Seed dogfood.jsonl + saved repo calibration directly
+    dogfood.log_dogfood_event(
+        "search",
+        cold_repo,
+        "mcp",
+        11.2,
+        brief_toks=400,
+        full_toks=10_400,
+        hits=5,
+        exts=[".py"],
+        source="mcp",
+        backend="remote_http",
+    )
+    dogfood.save_repo_calibration(
+        str(cold_repo.resolve()),
+        {
+            "verdict": "GO",
+            "advice": "Strong fit - KVHawk materially cuts context burn on this codebase.",
+            "code_files": 8,
+            "measured_pct_saved": 84.5,
+            "calibration_factor": 0.62,
+        },
+    )
+
+    # 1. Cold repo without --probe MUST NOT call open_workspace (even with default --mode hybrid_cpu)
+    def _forbid_open(*args, **kwargs):
+        raise AssertionError("open_workspace must NOT be called for cold-repo `kvhawk stats --savings` without --probe")
+
+    monkeypatch.setattr("kvhawk.facade.open_workspace", _forbid_open)
+    monkeypatch.chdir(cold_repo)
+
+    t0 = time.perf_counter()
+    rc_j, out_j = _main(capsys, "stats", "--savings", "--json")
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert rc_j == 0
+    assert elapsed_ms < 200.0, f"Cold stats --savings took {elapsed_ms:.1f}ms (expected <200ms)"
+    assert not (cold_repo / ".kvhawk").exists()
+
+    data = json.loads(out_j)
+    assert data["in_repo"] is True
+    assert data["warm_cache"] is False
+    assert data["probed"] is False
+    assert data["savings_probe"] is None
+    assert data["dogfood_ledger"]["total_calls"] == 1
+    assert data["dogfood_ledger"]["raw_tokens_saved"] == 10_000
+    assert data["calibration"]["verdict"] == "GO"
+    assert data["n_files"] == 8
+
+    rc_t, out_t = _main(capsys, "stats", "--savings")
+    assert rc_t == 0
+    out_t.encode("cp1252")
+    out_t.encode("ascii")
+    assert "--probe" in out_t
+    assert "10,000" in out_t
+    assert "calibration: GO" in out_t
+
+    # 2. Passing --probe explicitly forces opening the workspace and running the live brief probe
+    monkeypatch.undo()
+    monkeypatch.setenv("KVHAWK_HOME", str(home))
+    monkeypatch.delenv("KVHAWK_NO_LOG", raising=False)
+
+    rc_p, out_p = _main(capsys, "stats", str(cold_repo), "--savings", "--probe", "--mode", "lexical", "--json")
+    assert rc_p == 0
+    pdata = json.loads(out_p)
+    assert pdata["probed"] is True
+    assert isinstance(pdata["savings_probe"], dict)
+    assert pdata["savings_probe"]["tokens_brief"] > 0
+    assert pdata["n_files"] == 8
+
+    # 3. Warm repo with .kvhawk/manifest.json runs live probe automatically without --probe
+    warm_repo = _make_synthetic_repo(tmp_path / "warm_manifest_repo", n_files=4, lines_per_file=25)
+    (warm_repo / ".kvhawk").mkdir()
+    (warm_repo / ".kvhawk" / "manifest.json").write_text(json.dumps({"mode": "lexical"}), encoding="utf-8")
+    rc_w, out_w = _main(capsys, "stats", str(warm_repo), "--savings", "--json")
+    assert rc_w == 0
+    wdata = json.loads(out_w)
+    assert wdata["warm_cache"] is True
+    assert wdata["probed"] is True
+    assert isinstance(wdata["savings_probe"], dict) and wdata["savings_probe"]["tokens_brief"] > 0
+
+

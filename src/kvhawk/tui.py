@@ -413,6 +413,7 @@ def _help_sections(prog: str) -> list[tuple[str, list[tuple[str, str]]]]:
                 (f"{p} relay", "quota relay: hand off to another agent"),
                 (f"{p} calibrate", "measure repo fit: GO / CONDITIONAL / NO-GO verdict"),
                 (f"{p} watch", "live tab debug stream of dogfood.jsonl"),
+                (f"{p} logs", "ingest & search distilled AI agent episode logs"),
                 (f"{p} update", "check for updates & view What's New release notes"),
                 (f"{p} feedback", "sanitized bug/feedback preview + GitHub issue link"),
             ],

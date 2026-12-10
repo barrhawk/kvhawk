@@ -99,6 +99,88 @@ def _canon_repo(repo: str | Path | None) -> str:
         return raw
 
 
+_PROJECT_MARKERS: frozenset[str] = frozenset({
+    "pyproject.toml", "setup.py", "setup.cfg", "package.json", "Cargo.toml",
+    "go.mod", "Makefile", "CMakeLists.txt", "pom.xml", "build.gradle",
+    "Gemfile", "composer.json", "flake.nix", "BUILD", "WORKSPACE",
+})
+
+
+def is_indexable_repo_dir(path: str | Path, *, explicit: bool = False) -> bool:
+    """Return True iff `path` is a safe repository/project directory to open & index.
+
+    Hard-excludes `$HOME`, `KVHAWK_HOME` (`~/.kvhawk`), `/tmp`, and filesystem roots so
+    running `kvhawk stats --savings` outside a repo never crawls `$HOME` or collides
+    with `~/.kvhawk/dogfood.jsonl`.
+    """
+    try:
+        p = Path(path).expanduser().resolve()
+    except (OSError, RuntimeError):
+        return False
+    if not p.exists():
+        return False
+    if p.is_file():
+        return p.name == "image_manifest.json" or p.suffix.lower() == ".kvimage"
+    if not p.is_dir():
+        return False
+
+    blocked: set[Path] = {Path(p.anchor)}
+    for fn in (Path.home, _kvhawk_home_dir, lambda: Path(tempfile.gettempdir())):
+        try:
+            blocked.add(fn().expanduser().resolve())
+        except (OSError, RuntimeError):
+            pass
+
+    if p in blocked:
+        return (p / "image_manifest.json").is_file()
+
+    if (
+        (p / "image_manifest.json").is_file()
+        or (p / ".kvhawk" / "manifest.json").is_file()
+        or (p / ".kvhawk" / "cache_manifest.json").is_file()
+    ):
+        return True
+
+    # Walk parents for VCS markers, stopping strictly before $HOME / /tmp / root.
+    for cur in (p, *p.parents):
+        if cur in blocked:
+            break
+        if (cur / ".git").exists() or (cur / ".hg").is_dir() or (cur / ".svn").is_dir():
+            return True
+
+    for marker in _PROJECT_MARKERS:
+        if (p / marker).exists():
+            return True
+
+    if explicit:
+        # Bounded shallow scan for synthetic/non-git directories passed explicitly.
+        try:
+            checked = 0
+            for entry in os.scandir(p):
+                checked += 1
+                if checked > 64:
+                    break
+                if entry.name.startswith("."):
+                    continue
+                if entry.is_file() and Path(entry.name).suffix.lower() in _CODE_EXTS:
+                    return True
+                if entry.is_dir():
+                    sub_checked = 0
+                    try:
+                        for sub in os.scandir(entry.path):
+                            sub_checked += 1
+                            if sub_checked > 32:
+                                break
+                            if sub.is_file() and Path(sub.name).suffix.lower() in _CODE_EXTS:
+                                return True
+                    except OSError:
+                        pass
+        except OSError:
+            return False
+
+    return False
+
+
 def _sanitize_exts(exts: Iterable[str] | None) -> list[str]:
     out: set[str] = set()
     for ext in exts or ():

@@ -20,6 +20,8 @@ _LOGGED_TOOLS: dict[str, str] = {
     "kvhawk_impact": "impact",
     "kvhawk_search": "search",
     "kvhawk_graph": "graph",
+    "kvhawk_read": "read",
+    "kvhawk_read_many": "read_many",
 }
 
 
@@ -60,6 +62,17 @@ def _extract_dogfood_metrics(tool: str, out: Any) -> tuple[int, int, int, list[s
         hs = out.get("hits") or []
         hits = len(hs)
         _collect_exts(hs, exts)
+    elif tool == "kvhawk_read":
+        brief_toks = int(sv_d.get("returned_tokens_est") or 0)
+        full_toks = int(sv_d.get("baseline_tokens_est") or 0)
+        hits = 1 if out.get("rel_path") else 0
+        _collect_exts([out], exts)
+    elif tool == "kvhawk_read_many":
+        brief_toks = int(sv_d.get("returned_tokens_est") or 0)
+        full_toks = int(sv_d.get("baseline_tokens_est") or 0)
+        sps = out.get("spans") or []
+        hits = len(sps)
+        _collect_exts(sps, exts)
     elif tool == "kvhawk_recall":
         ms = out.get("matches") or []
         hits = int(out.get("n_matches") or len(ms))
@@ -163,6 +176,12 @@ class DailyWorkspace:
     # -- API -----------------------------------------------------------
     def search(self, query: str, **kw: Any) -> Any:
         return self.call("kvhawk_search", query=query, **kw)
+
+    def read(self, rel_path: str, **kw: Any) -> Any:
+        return self.call("kvhawk_read", rel_path=rel_path, **kw)
+
+    def read_many(self, spans: list[dict[str, Any]], **kw: Any) -> Any:
+        return self.call("kvhawk_read_many", spans=spans, **kw)
 
     def brief(self, query: str, **kw: Any) -> Any:
         if "max_tokens" in kw and kw["max_tokens"] is not None:

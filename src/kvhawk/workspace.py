@@ -31,7 +31,14 @@ from .ann_index import (
 from .native_ingest import extract_exact_symbol_hash_ids
 from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast, format_chunk_header
 from .firewall import IgnoreFirewall, InlineSecretScanner
-from .git_layers import GitLayerManager, git_diff_since, git_head_sha, git_worktree_status, is_git_repo
+from .git_layers import (
+    GitLayerManager,
+    git_diff_since,
+    git_head_sha,
+    git_worktree_status,
+    is_git_repo,
+    read_git_head_sha_pure,
+)
 from .images import KVImageStore
 from .json_grammar import JsonSelectorGrammar
 from .kv_context_api import (
@@ -4319,6 +4326,23 @@ class KVHawkWorkspace:
                 "edges": edges_out,
             }
 
+    def current_git_head_sha(self) -> str | None:
+        """Return active git HEAD SHA using cached pure-Python `.git` reads (zero subprocess spawns)."""
+        if self._git_mgr.active_branch_sha:
+            return str(self._git_mgr.active_branch_sha)
+        if self._git_mgr.base_commit_sha:
+            return str(self._git_mgr.base_commit_sha)
+        if self.repo_path is not None:
+            sha = read_git_head_sha_pure(self.repo_path)
+            if sha:
+                return sha
+        for meta in self._image_mounts.values():
+            if isinstance(meta, dict):
+                c_sha = meta.get("commit_sha")
+                if isinstance(c_sha, str) and c_sha and c_sha != "unknown":
+                    return c_sha
+        return None
+
     def read_file_span(
         self,
         rel_path: str,
@@ -4434,10 +4458,112 @@ class KVHawkWorkspace:
                 "blocks_read": blocks_read,
                 "text": "".join(out_lines),
                 "read_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+                "git_head_sha": self.current_git_head_sha(),
             }
             if len(matched_namespaces) > 1:
                 res_out["matching_namespaces"] = matched_namespaces
             return res_out
+
+    def estimate_file_baseline_tokens(
+        self,
+        rel_path: str,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> int:
+        """Estimate whole-file token count across live disk repos, `.kvlayer` overlays, and diskless `.kvimage` mounts."""
+        with self._rlock:
+            norm_rel = _sanitize_rel_path(rel_path)
+            if not norm_rel:
+                return 0
+            req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+            self._ensure_sym_graph_ready(need_in_edges=False)
+
+            cand_bids: list[int] = []
+            seen_b: set[int] = set()
+            for b in self.file_to_bids.get(norm_rel, ()):
+                if b not in seen_b and b not in self.tombstones and (allowed_bids is None or b in allowed_bids):
+                    seen_b.add(b)
+                    cand_bids.append(b)
+            for b in self._sym_graph.get_file_bids(norm_rel, namespaces=req_ns):
+                if b not in seen_b and b not in self.tombstones and (allowed_bids is None or b in allowed_bids):
+                    seen_b.add(b)
+                    cand_bids.append(b)
+            for b, bm_ov in self._lex_overlay.items():
+                if (
+                    bm_ov.rel_path == norm_rel
+                    and b not in seen_b
+                    and b not in self.tombstones
+                    and (allowed_bids is None or b in allowed_bids)
+                ):
+                    seen_b.add(b)
+                    cand_bids.append(b)
+            if not cand_bids:
+                for _m_name, entry in self.blocks._mounts.items():
+                    if req_ns is not None and entry.namespace not in req_ns:
+                        continue
+                    snap = entry.ensure_open()
+                    fmeta = snap.file_stats.get(norm_rel) if snap is not None else None
+                    if fmeta and fmeta.get("bids"):
+                        for lb in fmeta["bids"]:
+                            gb = entry.start_bid + int(lb)
+                            if gb not in seen_b and gb not in self.tombstones and (allowed_bids is None or gb in allowed_bids):
+                                seen_b.add(gb)
+                                cand_bids.append(gb)
+
+            blocks = [self.blocks[b] for b in cand_bids if b in self.blocks]
+            resolved_ns = self.default_namespace
+            if blocks:
+                matched_namespaces = sorted({str(bm.namespace or self.default_namespace) for bm in blocks})
+                if len(matched_namespaces) > 1:
+                    if namespace and str(namespace) in matched_namespaces:
+                        chosen_ns = str(namespace)
+                    elif self.default_namespace in matched_namespaces:
+                        chosen_ns = self.default_namespace
+                    else:
+                        chosen_ns = str(blocks[0].namespace or matched_namespaces[0])
+                    blocks = [bm for bm in blocks if str(bm.namespace or self.default_namespace) == chosen_ns]
+                else:
+                    chosen_ns = matched_namespaces[0]
+                resolved_ns = chosen_ns
+                blocks.sort(key=lambda bm: int(bm.block_id))
+
+            block_bytes = 0
+            if blocks:
+                line_map: dict[int, str] = {}
+                for bm in blocks:
+                    raw = bm.text
+                    if raw.startswith("/* === FILE:"):
+                        nl = raw.find("\n")
+                        raw = raw[nl + 1 :] if nl >= 0 else ""
+                    body_lines = raw.splitlines(keepends=True)
+                    ls_b = max(1, int(bm.line_start))
+                    for off_i, ln_str in enumerate(body_lines):
+                        line_map[ls_b + off_i] = ln_str
+                if line_map:
+                    ordered = [line_map[k] for k in sorted(line_map)]
+                    if len(ordered) > 1:
+                        for idx_l in range(len(ordered) - 1):
+                            if not ordered[idx_l].endswith(("\n", "\r")):
+                                ordered[idx_l] = ordered[idx_l] + "\n"
+                    block_bytes = len("".join(ordered).encode("utf-8"))
+
+            has_overlay = (
+                resolved_ns != self.default_namespace
+                or any(str(getattr(bm, "source", "base")) != "base" for bm in blocks)
+                or any(norm_rel in getattr(rec, "files", ()) for rec in self._layer_stack)
+            )
+            if not has_overlay and self.repo_path is not None:
+                try:
+                    root_p = Path(self.repo_path).resolve()
+                    fp = (root_p / norm_rel).resolve()
+                    fp.relative_to(root_p)
+                    if fp.is_file():
+                        disk_bytes = fp.stat().st_size
+                        return (max(disk_bytes, block_bytes) + 3) // 4
+                except (OSError, ValueError):
+                    pass
+
+            return (block_bytes + 3) // 4 if block_bytes > 0 else 0
 
     def search(
         self,
@@ -4453,13 +4579,17 @@ class KVHawkWorkspace:
         ast_kind: str | list[str] | None = None,
         max_tokens: int | None = None,
         rerank: bool | None = None,
+        include_text: bool = True,
+        compact: bool = False,
     ) -> dict:
         """Unified agent retrieval endpoint: lexical/ONNX+reranker+graph on CPU or 3-bit KV selector on GPU."""
+        want_text = (not bool(compact)) and bool(include_text)
         strat = (strategy or "auto").lower()
         lock_cm = self._rlock if (self._is_cpu_mode and strat not in ("select", "brief")) or self._is_cpu_mode else self._wlock
         with lock_cm:
+            head_sha = self.current_git_head_sha()
             if strat == "select" or (strat == "auto" and not self._is_cpu_mode):
-                return self.select_blocks(
+                res_s = self.select_blocks(
                     query,
                     candidate_blocks=max(24, int(top_k) * 5),
                     max_selected=int(top_k),
@@ -4472,6 +4602,10 @@ class KVHawkWorkspace:
                     ast_kind=ast_kind,
                     max_tokens=max_tokens,
                 )
+                if not want_text:
+                    res_s.pop("context_packet", None)
+                res_s["git_head_sha"] = head_sha
+                return res_s
             if strat == "brief":
                 res_b = self.brief(
                     query,
@@ -4480,10 +4614,13 @@ class KVHawkWorkspace:
                     namespaces=namespaces,
                     expand_graph=expand_graph,
                 )
-                if max_tokens is not None:
+                if not want_text:
+                    res_b.pop("context_packet", None)
+                elif max_tokens is not None:
                     res_b["context_packet"] = _format_context_packet(
                         query, res_b["hits"], brief_text=res_b.get("brief") or None, max_tokens=max_tokens,
                     )
+                res_b["git_head_sha"] = head_sha
                 return res_b
             loc = self.locate(
                 query,
@@ -4497,7 +4634,9 @@ class KVHawkWorkspace:
                 ast_kind=ast_kind,
                 rerank=rerank,
             )
-            loc["context_packet"] = _format_context_packet(query, loc["hits"], max_tokens=max_tokens)
+            if want_text:
+                loc["context_packet"] = _format_context_packet(query, loc["hits"], max_tokens=max_tokens)
+            loc["git_head_sha"] = head_sha
             return loc
 
     def impact_analysis(

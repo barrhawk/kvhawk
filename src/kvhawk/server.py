@@ -16,22 +16,26 @@ import ssl
 import sys
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from .git_layers import _is_hex_sha, read_git_head_sha_pure
 from .workspace import KVHawkWorkspace
 
 DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024
 DEFAULT_REQUEST_TIMEOUT_S = 30.0
 DEFAULT_MAX_CONCURRENT_REQUESTS = 8
+DEFAULT_MAX_MCP_SESSIONS = 256
 
 READ_ROUTES: frozenset[str] = frozenset({
     "/health",
     "/healthz",
     "/v1/health",
     "/metrics",
+    "/mcp",
     "/v1/models",
     "/v1/stats",
     "/v1/layers",
@@ -415,6 +419,133 @@ def _completion_to_sse_chunks(completion: dict[str, Any], chunk_chars: int = 64)
     yield b"data: [DONE]\n\n"
 
 
+_read_git_head_sha_pure = read_git_head_sha_pure
+
+
+def _resolve_ws_git_head_sha(ws_cur: Any) -> str | None:
+    """Resolve active workspace `git_head_sha` without spawning any `git` subprocess."""
+    if hasattr(ws_cur, "current_git_head_sha"):
+        try:
+            sha = ws_cur.current_git_head_sha()
+            if sha:
+                return str(sha)
+        except Exception:
+            pass
+    ws_repo = getattr(ws_cur, "repo_path", None)
+    if ws_repo:
+        sha = read_git_head_sha_pure(Path(str(ws_repo)))
+        if sha:
+            return sha
+    env_sha = (os.environ.get("KVHAWK_COMMIT_SHA") or "").strip()
+    if env_sha and env_sha != "unknown":
+        return env_sha
+    return None
+
+
+def _resolve_startup_commit_sha(workspace: Any = None) -> str:
+    """Resolve daemon `commit_sha` once at startup via `KVHAWK_COMMIT_SHA` or pure-Python `.git/HEAD`."""
+    env_sha = (os.environ.get("KVHAWK_COMMIT_SHA") or "").strip()
+    if env_sha:
+        return env_sha
+    pkg_sha = _read_git_head_sha_pure(Path(__file__).resolve().parents[2])
+    if pkg_sha:
+        return pkg_sha
+    ws_repo = getattr(workspace, "repo_path", None)
+    if ws_repo:
+        repo_sha = _read_git_head_sha_pure(Path(str(ws_repo)))
+        if repo_sha:
+            return repo_sha
+    return "unknown"
+
+
+def _estimate_ws_file_baseline_tokens(
+    ws_cur: Any,
+    rel_path: str,
+    namespace: str | None = None,
+    namespaces: list[str] | None = None,
+) -> int:
+    """Estimate whole-file baseline tokens for `rel_path` on `ws_cur` across disk, `.kvlayer`, and `.kvimage`."""
+    norm = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
+    if not norm:
+        return 0
+    if hasattr(ws_cur, "estimate_file_baseline_tokens"):
+        try:
+            tok = int(ws_cur.estimate_file_baseline_tokens(norm, namespace=namespace, namespaces=namespaces) or 0)
+            if tok > 0:
+                return tok
+        except Exception:
+            pass
+    ws_repo = getattr(ws_cur, "repo_path", None)
+    if ws_repo:
+        try:
+            root_p = Path(str(ws_repo)).resolve()
+            fp = (root_p / norm).resolve()
+            fp.relative_to(root_p)
+            if fp.is_file():
+                return (fp.stat().st_size + 3) // 4
+        except (OSError, ValueError):
+            pass
+    return 0
+
+
+def _attach_http_baseline_tokens(
+    ws_cur: Any,
+    route: str,
+    out: Any,
+    req: dict[str, Any],
+) -> Any:
+    """Attach server-side whole-file `baseline_tokens_est` and `file_baseline_tokens_est` to HTTP responses."""
+    if not isinstance(out, dict):
+        return out
+    res = dict(out)
+    if route in ("/v1/read", "/v1/search") and not res.get("git_head_sha"):
+        res["git_head_sha"] = _resolve_ws_git_head_sha(ws_cur)
+    if route == "/v1/read":
+        rp = str(res.get("rel_path") or req.get("rel_path") or "").strip()
+        ns = res.get("namespace") or req.get("namespace")
+        nss = req.get("namespaces")
+        ftok = _estimate_ws_file_baseline_tokens(ws_cur, rp, namespace=ns, namespaces=nss)
+        if ftok <= 0 and isinstance(res.get("text"), str):
+            ret_tok = (len(res["text"].encode("utf-8")) + 3) // 4
+            n_ln = max(1, int(res.get("n_lines") or 0))
+            tot_ln = int(res.get("total_indexed_lines") or 0)
+            ftok = (ret_tok * tot_ln // n_ln) if tot_ln > n_ln else ret_tok
+        res["baseline_tokens_est"] = int(ftok)
+        if rp:
+            res["file_baseline_tokens_est"] = {rp: int(ftok)}
+        return res
+
+    hits = res.get("hits")
+    if not isinstance(hits, list):
+        res.setdefault("baseline_tokens_est", 0)
+        res.setdefault("file_baseline_tokens_est", {})
+        return res
+
+    file_baselines: dict[str, int] = {}
+    req_ns = req.get("namespace")
+    req_nss = req.get("namespaces")
+    enriched_hits: list[Any] = []
+    for h in hits:
+        if not isinstance(h, dict):
+            enriched_hits.append(h)
+            continue
+        rp = str(h.get("rel_path") or "").strip()
+        if rp and rp not in file_baselines and len(file_baselines) < 32:
+            h_ns = h.get("namespace") or req_ns
+            file_baselines[rp] = int(
+                _estimate_ws_file_baseline_tokens(ws_cur, rp, namespace=h_ns, namespaces=req_nss)
+            )
+        h_copy = dict(h)
+        if rp in file_baselines:
+            h_copy["file_baseline_tokens_est"] = file_baselines[rp]
+        enriched_hits.append(h_copy)
+
+    res["hits"] = enriched_hits
+    res["file_baseline_tokens_est"] = file_baselines
+    res["baseline_tokens_est"] = int(sum(file_baselines.values()))
+    return res
+
+
 def _build_handler_class(
     workspace: KVHawkWorkspace,
     api_token: str | None = None,
@@ -430,6 +561,7 @@ def _build_handler_class(
     gpu_backend: Any | None = None,
     proxy_backend: Any | None = None,
     max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+    max_mcp_sessions: int = DEFAULT_MAX_MCP_SESSIONS,
 ) -> type[BaseHTTPRequestHandler]:
     """Build an HTTP request handler class bound to `workspace` (reused by TCP and UDS servers)."""
     metrics_obj = metrics if metrics is not None else DaemonMetrics()
@@ -437,6 +569,9 @@ def _build_handler_class(
     req_timeout = float(request_timeout_s) if request_timeout_s is not None and float(request_timeout_s) > 0 else None
     max_conc = int(max_concurrent_requests) if max_concurrent_requests is not None else 0
     concurrency_sem = threading.BoundedSemaphore(max_conc) if max_conc > 0 else None
+    max_sess = max(1, int(max_mcp_sessions))
+    _mcp_sessions_lock = threading.RLock()
+    _mcp_sessions: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
     _s1_lock = threading.RLock()
     _lazy_judge_engines: dict[int, Any] = {}
     _lazy_dma_resolvers: dict[int, Any] = {}
@@ -493,6 +628,7 @@ def _build_handler_class(
             return gw_inst
 
     server_started_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    server_commit_sha = _resolve_startup_commit_sha(workspace)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -609,16 +745,53 @@ def _build_handler_class(
             self.end_headers()
             self.wfile.write(payload_bytes)
 
-        def _send_json(self, status: int, payload: dict, extra_headers: dict[str, str] | None = None) -> None:
+        def _send_empty(
+            self,
+            status: int,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
+            lat_ms = (time.perf_counter() - getattr(self, "_req_t0", time.perf_counter())) * 1000.0
+            method = getattr(self, "_req_method", self.command or "POST")
+            route = getattr(self, "_req_route", self.path.split("?", 1)[0])
+            metrics_obj.record(method, route, status, lat_ms)
+            if json_logs:
+                self._structured_logged = True
+                _emit_log(
+                    True,
+                    "access",
+                    f"{method} {route} -> {status}",
+                    client=self.address_string(),
+                    method=method,
+                    path=route,
+                    status=int(status),
+                    bytes=0,
+                    latency_ms=round(lat_ms, 3),
+                )
+            self.send_response(status)
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(str(hk), str(hv))
+            if int(status) != 204:
+                self.send_header("Content-Length", "0")
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            else:
+                self.send_header("Connection", "keep-alive")
+            self.end_headers()
+
+        def _send_json(self, status: int, payload: Any, extra_headers: dict[str, str] | None = None) -> None:
             raw = json.dumps(payload).encode("utf-8")
             self._send_bytes(status, raw, "application/json", extra_headers=extra_headers)
 
-        def _send_sse_stream(self, chunks) -> None:
+        def _send_sse_stream(self, chunks, extra_headers: dict[str, str] | None = None) -> None:
             self.close_connection = True
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("X-Accel-Buffering", "no")
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(str(hk), str(hv))
             self.send_header("Connection", "close")
             self.end_headers()
             total_bytes = 0
@@ -654,7 +827,7 @@ def _build_handler_class(
             raw = text.encode("utf-8")
             self._send_bytes(status, raw, content_type)
 
-        def _read_json(self) -> dict:
+        def _read_raw_body(self) -> bytes:
             te = (self.headers.get("Transfer-Encoding") or "").lower()
             if "chunked" in te:
                 chunks = bytearray()
@@ -686,13 +859,11 @@ def _build_handler_class(
                         raise ValueError("Truncated chunked request body")
                     chunks.extend(part)
                     self.rfile.read(2)  # trailing CRLF after chunk payload
-                if not chunks:
-                    return {}
-                return json.loads(chunks.decode("utf-8"))
+                return bytes(chunks)
 
             cl_raw = self.headers.get("Content-Length")
             if not cl_raw:
-                return {}
+                return b""
             try:
                 cl = int(cl_raw)
             except ValueError as exc:
@@ -704,11 +875,17 @@ def _build_handler_class(
                     f"Request Content-Length {cl} exceeds max_body_bytes ({max_body})"
                 )
             if cl == 0:
-                return {}
+                return b""
             body = self.rfile.read(cl)
             if len(body) < cl:
                 raise ValueError("Truncated request body")
-            return json.loads(body.decode("utf-8"))
+            return body
+
+        def _read_json(self) -> dict:
+            raw = self._read_raw_body()
+            if not raw:
+                return {}
+            return json.loads(raw.decode("utf-8"))
 
         def do_GET(self) -> None:
             path, query_str = self._begin_request("GET")
@@ -716,6 +893,13 @@ def _build_handler_class(
             if role is None:
                 self.close_connection = True
                 self._send_json(401, {"error": "Unauthorized"})
+                return
+            if path == "/mcp":
+                self._send_json(
+                    405,
+                    {"error": "Method Not Allowed: GET /mcp SSE stream is disabled; use POST /mcp"},
+                    extra_headers={"Allow": "POST, DELETE"},
+                )
                 return
             acquired_slot = False
             if concurrency_sem is not None and path not in ("/health", "/healthz", "/v1/health"):
@@ -733,6 +917,29 @@ def _build_handler_class(
                 if acquired_slot and concurrency_sem is not None:
                     concurrency_sem.release()
 
+        def do_DELETE(self) -> None:
+            path, _ = self._begin_request("DELETE")
+            role = _resolve_auth_role(self.headers, api_token, read_token)
+            if role is None:
+                self._drain_small_body()
+                self.close_connection = True
+                self._send_json(401, {"error": "Unauthorized"})
+                return
+            self._drain_small_body()
+            if path != "/mcp":
+                self._send_json(404, {"error": f"Unknown route: {path}"})
+                return
+            sid = (self.headers.get("Mcp-Session-Id") or "").strip()
+            if not sid:
+                self._send_json(400, {"error": "Missing required Mcp-Session-Id header"})
+                return
+            with _mcp_sessions_lock:
+                removed = _mcp_sessions.pop(sid, None)
+            if removed is None:
+                self._send_json(404, {"error": f"Unknown Mcp-Session-Id: {sid}"})
+                return
+            self._send_empty(204)
+
         def _handle_get_inner(self, path: str, query_str: str) -> None:
             if path in ("/health", "/healthz", "/v1/health"):
                 with self._borrow_workspace() as ws_cur:
@@ -742,7 +949,16 @@ def _build_handler_class(
                     st["active_workspaces"] = len(multiplexer.list_workspaces())
                 from . import __version__ as _kvhawk_version
 
-                self._send_json(200, {**st, "ok": True, "version": _kvhawk_version, "started_at": server_started_at})
+                self._send_json(
+                    200,
+                    {
+                        **st,
+                        "ok": True,
+                        "version": _kvhawk_version,
+                        "commit_sha": server_commit_sha,
+                        "started_at": server_started_at,
+                    },
+                )
             elif path == "/v1/workspaces":
                 if multiplexer is not None:
                     self._send_json(200, {"multi_workspace": True, "workspaces": multiplexer.list_workspaces()})
@@ -862,10 +1078,150 @@ def _build_handler_class(
                     )
                     return
             try:
-                self._handle_post_inner(path)
+                if path == "/mcp":
+                    self._handle_mcp_post(role)
+                else:
+                    self._handle_post_inner(path)
             finally:
                 if acquired_slot and concurrency_sem is not None:
                     concurrency_sem.release()
+
+        def _handle_mcp_post(self, role: str) -> None:
+            try:
+                raw = self._read_raw_body()
+                if not raw:
+                    self._send_json(
+                        400,
+                        {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error: empty body"}},
+                    )
+                    return
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    self._send_json(
+                        400,
+                        {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}},
+                    )
+                    return
+
+                is_batch = isinstance(payload, list)
+                if not isinstance(payload, dict) and not (is_batch and len(payload) > 0):
+                    self._send_json(
+                        400,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": None,
+                            "error": {"code": -32600, "message": "Invalid Request: expected JSON-RPC object or non-empty batch"},
+                        },
+                    )
+                    return
+
+                items: list[Any] = payload if is_batch else [payload]
+                req_sid = (self.headers.get("Mcp-Session-Id") or "").strip()
+                has_init = any(
+                    isinstance(m, dict) and m.get("method") == "initialize" and "id" in m and m.get("id") is not None
+                    for m in items
+                )
+
+                from .mcp_server import MCPServer
+
+                with self._borrow_workspace(payload if isinstance(payload, dict) else None) as ws_cur:
+                    resp_headers: dict[str, str] = {}
+                    sess_lock: Any = contextlib.nullcontext()
+                    if has_init:
+                        sid = uuid.uuid4().hex
+                        mcp_srv = MCPServer(
+                            ws_cur,
+                            profile="full",
+                            enable_system1_tools=True,
+                            judge_engine=judge_engine,
+                            dma_resolver=dma_resolver,
+                            log_dogfood=False,
+                            session_id=sid,
+                        )
+                        s_lock = threading.RLock()
+                        with _mcp_sessions_lock:
+                            _mcp_sessions[sid] = {"mcp": mcp_srv, "lock": s_lock}
+                            _mcp_sessions.move_to_end(sid)
+                            while len(_mcp_sessions) > max_sess:
+                                _mcp_sessions.popitem(last=False)
+                        sess_lock = s_lock
+                        resp_headers["Mcp-Session-Id"] = sid
+                    elif req_sid:
+                        with _mcp_sessions_lock:
+                            sess = _mcp_sessions.get(req_sid)
+                            if sess is None:
+                                self._send_json(404, {"error": f"Unknown Mcp-Session-Id: {req_sid}"})
+                                return
+                            _mcp_sessions.move_to_end(req_sid)
+                        mcp_srv = sess["mcp"]
+                        sess_lock = sess["lock"]
+                        resp_headers["Mcp-Session-Id"] = req_sid
+                    else:
+                        mcp_srv = MCPServer(
+                            ws_cur,
+                            profile="full",
+                            enable_system1_tools=True,
+                            judge_engine=judge_engine,
+                            dma_resolver=dma_resolver,
+                            log_dogfood=False,
+                        )
+
+                    is_ro = role == "read"
+                    responses: list[dict[str, Any]] = []
+                    with sess_lock:
+                        mcp_srv.backend = ws_cur
+                        if mcp_srv._chief_of_staff is not None:
+                            mcp_srv._chief_of_staff.workspace = ws_cur
+                        for item in items:
+                            if not isinstance(item, dict):
+                                responses.append(
+                                    {
+                                        "jsonrpc": "2.0",
+                                        "id": None,
+                                        "error": {"code": -32600, "message": "Invalid Request: expected object"},
+                                    }
+                                )
+                                continue
+                            resp_one = mcp_srv.handle_message(item, read_only=is_ro)
+                            if resp_one is not None:
+                                responses.append(resp_one)
+
+                if not responses:
+                    self._send_empty(202, extra_headers=resp_headers or None)
+                    return
+
+                if not is_batch:
+                    single_resp = responses[0]
+                    if isinstance(single_resp.get("error"), dict) and single_resp["error"].get("code") == -32003:
+                        self._send_json(403, single_resp, extra_headers=resp_headers or None)
+                        return
+
+                accept_hdr = (self.headers.get("Accept") or "").lower()
+                wants_sse = ("text/event-stream" in accept_hdr) and ("application/json" not in accept_hdr)
+                if wants_sse:
+                    sse_frames = [
+                        f"event: message\ndata: {json.dumps(r, separators=(',', ':'))}\n\n".encode("utf-8")
+                        for r in responses
+                    ]
+                    self._send_sse_stream(sse_frames, extra_headers=resp_headers or None)
+                    return
+
+                out_body: Any = responses if is_batch else responses[0]
+                self._send_json(200, out_body, extra_headers=resp_headers or None)
+            except PayloadTooLargeError as exc:
+                self.close_connection = True
+                self._send_json(413, {"error": str(exc)})
+            except TimeoutError as exc:
+                self.close_connection = True
+                try:
+                    self._send_json(408, {"error": f"Request timeout: {exc}"})
+                except OSError:
+                    pass
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                self._send_json(500, {"error": str(exc)})
 
         def _handle_post_inner(self, path: str) -> None:
             try:
@@ -893,6 +1249,7 @@ def _build_handler_class(
                             ast_kind=req.get("ast_kind"),
                             rerank=req.get("rerank"),
                         )
+                        out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/brief":
                         out = ws_cur.brief(
                             req["query"],
@@ -902,6 +1259,7 @@ def _build_handler_class(
                             namespaces=req.get("namespaces"),
                             expand_graph=bool(req.get("expand_graph", False)),
                         )
+                        out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/select":
                         out = ws_cur.select_blocks(
                             req["query"],
@@ -917,6 +1275,7 @@ def _build_handler_class(
                             ast_kind=req.get("ast_kind"),
                             max_tokens=req.get("max_tokens"),
                         )
+                        out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/symbol":
                         out = ws_cur.find_symbol(
                             req["name"],
@@ -924,6 +1283,7 @@ def _build_handler_class(
                             namespaces=req.get("namespaces"),
                             top_k=int(req.get("top_k", 16)),
                         )
+                        out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/graph":
                         out = ws_cur.graph_neighbors(
                             block_id=req.get("block_id"),
@@ -944,21 +1304,30 @@ def _build_handler_class(
                             namespace=req.get("namespace"),
                             namespaces=req.get("namespaces"),
                         )
+                        out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/search":
-                        out = ws_cur.search(
-                            req["query"],
-                            top_k=int(req.get("top_k", 8)),
-                            namespace=req.get("namespace"),
-                            namespaces=req.get("namespaces"),
-                            expand_graph=bool(req.get("expand_graph", True)),
-                            strategy=str(req.get("strategy", "auto")),
-                            path_glob=req.get("path_glob"),
-                            exclude_glob=req.get("exclude_glob"),
-                            include_tests=req.get("include_tests"),
-                            ast_kind=req.get("ast_kind"),
-                            max_tokens=req.get("max_tokens"),
-                            rerank=req.get("rerank"),
-                        )
+                        want_text = (not bool(req.get("compact", False))) and bool(req.get("include_text", True))
+                        search_kw: dict[str, Any] = {
+                            "top_k": int(req.get("top_k", 8)),
+                            "namespace": req.get("namespace"),
+                            "namespaces": req.get("namespaces"),
+                            "expand_graph": bool(req.get("expand_graph", True)),
+                            "strategy": str(req.get("strategy", "auto")),
+                            "path_glob": req.get("path_glob"),
+                            "exclude_glob": req.get("exclude_glob"),
+                            "include_tests": req.get("include_tests"),
+                            "ast_kind": req.get("ast_kind"),
+                            "max_tokens": req.get("max_tokens"),
+                            "rerank": req.get("rerank"),
+                        }
+                        if not want_text:
+                            try:
+                                out = ws_cur.search(req["query"], include_text=False, **search_kw)
+                            except TypeError:
+                                out = ws_cur.search(req["query"], **search_kw)
+                        else:
+                            out = ws_cur.search(req["query"], **search_kw)
+                        out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/impact":
                         out = ws_cur.impact_analysis(
                             base_ref=req.get("base_ref"),
@@ -1104,6 +1473,7 @@ def _build_handler_class(
                 self._send_json(500, {"error": str(exc)})
 
     Handler.metrics = metrics_obj  # type: ignore[attr-defined]
+    Handler.mcp_sessions = _mcp_sessions  # type: ignore[attr-defined]
     return Handler
 
 
@@ -1125,6 +1495,7 @@ def create_server(
     gpu_backend: Any | None = None,
     proxy_backend: Any | None = None,
     max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+    max_mcp_sessions: int = DEFAULT_MAX_MCP_SESSIONS,
 ) -> ThreadingHTTPServer:
     """Create a multi-threaded HTTP(S) server bound to `workspace`."""
     if bool(tls_cert) != bool(tls_key):
@@ -1146,6 +1517,7 @@ def create_server(
         gpu_backend=gpu_backend,
         proxy_backend=proxy_backend,
         max_concurrent_requests=max_concurrent_requests,
+        max_mcp_sessions=max_mcp_sessions,
     )
     srv = ThreadingHTTPServer((host, int(port)), handler_cls)
     srv.daemon_threads = True

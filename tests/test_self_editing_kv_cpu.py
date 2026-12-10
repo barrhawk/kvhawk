@@ -707,11 +707,11 @@ def test_mcp_default_5_tool_surface_unchanged_and_opt_in_kv_edit(tmp_path: Path)
         listed_min = mcp_agent_min.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         assert [t["name"] for t in listed_min["result"]["tools"]] == [t["name"] for t in AGENT_TOOLS_SPEC]
 
-        # Default agent profile (v0.8.1): 5 core + 8 Chief-of-Staff/A2A = 13 tools, zero KV-edit leakage
+        # Default agent profile (v2.7.0): 5 core + 9 Chief-of-Staff/A2A/read_many = 14 tools, zero KV-edit leakage
         mcp_agent_default = MCPServer(ws, profile="agent")
         listed_agent = mcp_agent_default.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         agent_names = [t["name"] for t in listed_agent["result"]["tools"]]
-        assert len(agent_names) == 13
+        assert len(agent_names) == 14
         assert agent_names[:5] == [t["name"] for t in AGENT_TOOLS_SPEC]
 
         # Default full profile: EXACT len(TOOLS_SPEC)

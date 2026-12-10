@@ -346,7 +346,7 @@ from .symbol_graph import SymbolGraphIndex
 from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
-__version__ = "2.7.0"
+__version__ = "2.7.1"
 
 from .facade import DailyWorkspace, open_workspace  # noqa: E402
 

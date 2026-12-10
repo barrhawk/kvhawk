@@ -1,6 +1,6 @@
-# CLI Reference (`kvhawk` v2.6.0)
+# CLI Reference (`kvhawk` v2.7.0)
 
-Derived from `src/kvhawk/cli.py`, `cli_daily.py` and `tui.py`. Run `kvhawk <cmd> --help` for the authoritative list.
+Derived from `src/kvhawk/cli.py`, `cli_daily.py`, `tui.py`, and `top/cli.py`. Run `kvhawk <cmd> --help` for the authoritative list.
 `_MODES` = `hybrid_cpu | lexical`; `_SIZES` = `small | big | offline`.
 
 ## Walkthrough & Diagnostics
@@ -27,7 +27,12 @@ Derived from `src/kvhawk/cli.py`, `cli_daily.py` and `tui.py`. Run `kvhawk <cmd>
 | `pickup` | `[handoff_id]` | `--agent` |
 | `remember` | `fact` | `--key`, `--tags` (comma-separated) |
 | `recall` | `[query]` | |
-| `stats` | `[path=.]` | `--savings`, `--mode`, `--json` |
+| `stats` | `[path]` | `--savings`, `--mode`, `--json` (reads global `~/.kvhawk/dogfood.jsonl` directly outside a repo without indexing `$HOME`) |
+| `calibrate` | `[path=.]` | `--mode`, `--max-queries` (3), `--json` (`GO` / `CONDITIONAL` / `NO-GO` repo savings verdict) |
+| `watch` | | `--silent`, `--once`, `--limit` (20), `--interval` (0.5) (live tail of `dogfood.jsonl`) |
+| `update` | | `--check`, `--json` (check/install newest release + inline release notes) |
+| `feedback` | `[message]` | `--bug`, `--dry-run`, `--path`, `--json` (sanitized feedback + GitHub issue URL) |
+| `top` | | `--demo1`, `--demo2`, `--demo3` (`KV_GREP`/`KV_WAIT`/`IRQ_ACK`), `--popthehood`, `--max`, `--mcp`, `--snapshot`, `--benchmark`, `--json` |
 | `scope` | `[path=.]` | `-o/--out`, `--max-files` (120), `--open`, `--json` |
 | `bench` | `[path=.]` | `-n/--queries` (5), `--mode {lexical,hybrid_cpu}` (lexical), `--max-tokens` (600), `--markdown`, `--json` |
 | `check` | `[path=.]` | `--base`/`--base-ref` (HEAD), `--staged`, `--mode`, `--json` (exit 1 when blocked) |

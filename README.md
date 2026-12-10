@@ -2,7 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/kvhawk?color=0ea5e9&label=PyPI)](https://pypi.org/project/kvhawk/)
 [![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v2.7.0%20KV--Space%20IDE%20%2B%20Daily%20Driver%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.7.1%20KV--Space%20IDE%20%2B%20Daily%20Driver%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
@@ -13,7 +13,7 @@ Mount, patch, fork, inhibit, and hand off live AI working memory, from zero-GPU 
 
 ---
 
-**v2.7.0 — `kvhawk top` KV-Space IDE (`--demo3` `KV_GREP` / `IRQ_ACK`) + Daily Driver & Dogfood Suite + Plato's Light**
+**v2.7.1 — `kvhawk top` KV-Space IDE (`--demo3` `KV_GREP` / `IRQ_ACK`) + Daily Driver & Dogfood Suite + Plato's Light**
 
 ## 30-Second Daily Driver (0 GPU — Cloud CLIs & Local AIs)
 

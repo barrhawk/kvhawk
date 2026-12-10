@@ -236,7 +236,7 @@ def test_slim_agent_profile_impact_analysis_and_verify(tmp_path: Path):
         assert listed_min == {"kvhawk_search", "kvhawk_graph", "kvhawk_read", "kvhawk_impact", "kvhawk_status"}
         mcp_agent = MCPServer(ws, profile="agent")
         listed = {t["name"] for t in mcp_agent.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
-        assert listed_min | {"kvhawk_brief", "kvhawk_preflight", "kvhawk_select_tests", "kvhawk_remember", "kvhawk_recall", "kvhawk_forget", "kvhawk_handoff", "kvhawk_pickup"} == listed
+        assert listed_min | {"kvhawk_read_many", "kvhawk_brief", "kvhawk_preflight", "kvhawk_select_tests", "kvhawk_remember", "kvhawk_recall", "kvhawk_forget", "kvhawk_handoff", "kvhawk_pickup"} == listed
 
         mcp_full = MCPServer(ws, profile="full")
         listed_full = {t["name"] for t in mcp_full.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}

@@ -4,6 +4,12 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## v2.7.1 — 2026-12-09
+
+- **Agentic Log Internalizer (`kvhawk logs`):** Incremental `kvhawk logs ingest|search|status` CLI and MCP `agent-logs` search with secret scrubbing (`src/kvhawk/episode_ingest.py`).
+- **MCP Ergonomics:** `git_head_sha` daemon skew warnings, compact `kvhawk_search`, batch `kvhawk_read_many`, and safe global-ledger `kvhawk stats --savings` outside repos.
+- **CI Stability:** De-flaked shared-runner wall-clock assertion in `tests/test_v211_mvcc_ipc_cpu.py`.
+
 ## `v2.7.0` — `kvhawk top` KV-Space IDE (`--demo3` `KV_GREP` / `IRQ_ACK`), Daily-Driver Showstoppers, Dogfood Calibration & Public Silicon Receipts — 2026-12-09
 
 ### Added
@@ -14,6 +20,12 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 - **Daily-Driver Showstoppers, Dogfood Ledger & Integrations (`src/kvhawk/{scope_viz,bench_cli,precommit_check,kv_algebra,dogfood,updater}.py`, `integrations/`):**
   - Added `kvhawk scope` (interactive HTML brain scan), `kvhawk bench`, `kvhawk check`, `kvhawk relay`, `kvhawk algebra`, `kvhawk audit`, `kvhawk ollama wrap`, `kvhawk calibrate` (`GO`/`CONDITIONAL`/`NO-GO` repo calibration), `kvhawk watch`, `kvhawk update`, and `kvhawk feedback`.
   - Added live UDS-MCP dogfood logging (`~/.kvhawk/dogfood.jsonl`) with `flock` rotation, pytest silence guards, ASCII-safe CLI output, and Hermes / Open WebUI integrations.
+- **Native Streamable HTTP `/mcp`, `/health` Skew Fields & Accurate Remote Savings (`src/kvhawk/{server,mcp_server,workspace,chief_of_staff}.py`):**
+  - Added native Streamable HTTP `/mcp` directly on `kvhawkd` (`POST` single/batch JSON-RPC 2.0, `Mcp-Session-Id` bounded LRU sessions, `202 Accepted` on notifications, SSE support, per-tool `read_token` RBAC, `GET /mcp -> 405`, `DELETE /mcp -> 204`).
+  - Added startup-resolved `commit_sha` alongside `version` and `started_at` on `/health` (`/healthz`, `/v1/health`) with remote proxy skew hydration.
+  - Added server-side `baseline_tokens_est` (supporting live repos, `.kvlayer`, and diskless `.kvimage` mounts) so remote proxy clients report accurate token savings instead of `0`.
+- **Safe Global Ledger `kvhawk stats --savings` (`src/kvhawk/{dogfood,cli_daily}.py`):**
+  - Added `is_indexable_repo_dir()` guard so running `kvhawk stats --savings` outside a repository (e.g., in `$HOME`) reads `~/.kvhawk/dogfood.jsonl` directly without indexing `$HOME` or colliding with `KVHAWK_HOME`.
 - **Verified Public Silicon Receipt Highlights:**
   - `#17b`: **`82–95×`** fused Triton SRAM `Spoke+RoPE`.
   - `#L1`: **`7.05×`** `DEREF` `<CODEWRITE>` + `K=6` Spec with **`100%`** greedy parity.

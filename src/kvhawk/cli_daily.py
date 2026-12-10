@@ -7,12 +7,13 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 DAILY_COMMANDS = (
     "setup", "brief", "handoff", "pickup", "remember", "recall", "test", "prompt", "install-skills", "stats",
     "scope", "bench", "check", "relay", "algebra", "audit", "ollama",
-    "calibrate", "watch", "update", "/update", "feedback",
+    "calibrate", "watch", "update", "/update", "feedback", "logs",
 )
 _SIZES = ["small", "big", "offline"]
 _PERSONAS = ["coding_agents", "local_llm", "kv_research"]
@@ -97,8 +98,13 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("--json", action="store_true", dest="json")
 
     p = sub.add_parser("stats", help="Repo index and token-savings stats")
-    p.add_argument("path", nargs="?", default=".")
+    p.add_argument("path", nargs="?", default=None)
     p.add_argument("--savings", action="store_true")
+    p.add_argument(
+        "--probe",
+        action="store_true",
+        help="Force running a live brief savings probe even when the repo has no warm .kvhawk cache",
+    )
     p.add_argument("--mode", default="hybrid_cpu", choices=_MODES)
     p.add_argument("--json", action="store_true", dest="json")
 
@@ -183,11 +189,62 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("--path", dest="opt_path", default=".")
     p.add_argument("--json", action="store_true", dest="json")
 
+    p = sub.add_parser("logs", help="Agentic Log Internalizer: ingest, search, and inspect AI agent logs")
+    lsub = p.add_subparsers(dest="logs_cmd", required=True)
+    li = lsub.add_parser("ingest", help="Incrementally distill agent logs into secret-scrubbed EpisodeCards")
+    li.add_argument("--sources", default=None, help="Comma-separated sources (pi,claude,agy,codex,colab)")
+    li.add_argument("--path", action="extend", nargs="+", dest="extra_paths", default=None, metavar="PATH",
+                    help="Explicit log file(s) or directory(ies) to ingest")
+    li.add_argument("--out-dir", default=None, dest="out_dir", help="Store directory (default: KVHAWK_HOME/agent_logs)")
+    li.add_argument("--limit-files", type=int, default=200, dest="limit_files",
+                    help="Maximum new/changed log files to process (default: 200)")
+    li.add_argument("--json", action="store_true", dest="json")
+
+    ls = lsub.add_parser("search", help="Fast BM25 log-to-log search over distilled EpisodeCards")
+    ls.add_argument("query", help="Error signature, symbol, file path, command, or natural-language query")
+    ls.add_argument("--agent", default=None, help="Filter by agent (pi, claude, agy, codex, colab_queue, generic)")
+    ls.add_argument("--verdict", default=None, help="Filter by verdict (PASS, FAIL, ERROR, INFO)")
+    ls.add_argument("--host", default=None, help="Filter by host name")
+    ls.add_argument("--repo", default=None, help="Filter by repository path or name")
+    ls.add_argument("--top-k", type=int, default=8, dest="top_k", help="Maximum hits to return (default: 8)")
+    ls.add_argument("--store-dir", default=None, dest="store_dir", help="Store directory override")
+    ls.add_argument("--json", action="store_true", dest="json")
+
+    lst = lsub.add_parser("status", help="Show EpisodeCard counts, watermarks, and raw-vs-distilled compression ratio")
+    lst.add_argument("--store-dir", default=None, dest="store_dir", help="Store directory override")
+    lst.add_argument("--json", action="store_true", dest="json")
+
+
+def _ascii_print(line: str) -> None:
+    safe = str(line).encode("ascii", errors="replace").decode("ascii")
+    print(safe)
+
 
 def _ws(path: str, mode: str):
     from .facade import open_workspace
 
     return open_workspace(path, mode=mode, profile="daily")
+
+
+def _detect_warm_repo_cache(repo_path: str | Path) -> tuple[bool, str | None]:
+    """Return (is_warm, cached_mode) when .kvhawk/manifest.json or .kvhawk/cache_manifest.json exists."""
+    try:
+        p = Path(repo_path).expanduser().resolve()
+    except (OSError, RuntimeError):
+        return False, None
+    if p.is_file():
+        if p.name == "image_manifest.json" or p.suffix.lower() == ".kvimage":
+            return True, None
+        return False, None
+    for cand in (p / ".kvhawk" / "manifest.json", p / ".kvhawk" / "cache_manifest.json", p / "image_manifest.json"):
+        if cand.is_file():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                cm = data.get("mode") if isinstance(data, dict) else None
+                return True, (str(cm) if isinstance(cm, str) and cm else None)
+            except Exception:
+                return True, None
+    return False, None
 
 
 def _footer(out: dict[str, Any]) -> str:
@@ -287,6 +344,95 @@ def _run_v270(args: Any) -> int | None:
         else:
             print(res["modelfile"] if not res.get("out_path") else f"wrote {res['out_path']}")
         return 0
+    if cmd == "logs":
+        from .episode_ingest import agent_logs_status, ingest_agent_logs, search_episode_logs
+
+        sub_cmd = getattr(args, "logs_cmd", "")
+        if sub_cmd == "ingest":
+            res = ingest_agent_logs(
+                out_dir=args.out_dir,
+                sources=args.sources,
+                extra_paths=args.extra_paths,
+                limit_files=args.limit_files,
+            )
+            if args.json:
+                _jprint(res)
+            else:
+                _ascii_print(f"kvhawk logs ingest: {res['store_dir']}")
+                _ascii_print(
+                    f"  files: processed={res['files_processed']} "
+                    f"skipped_watermark={res['files_skipped_watermark']} "
+                    f"discovered={res['files_discovered']}"
+                )
+                _ascii_print(
+                    f"  episodes: +{res['episodes_added']} added "
+                    f"(~{res['episodes_updated']} updated) | total={res['total_episodes']}"
+                )
+                _ascii_print(
+                    f"  compression: raw={res['total_raw_bytes']} B -> "
+                    f"distilled={res['total_distilled_bytes']} B "
+                    f"({res['compression_ratio']}x, {res['compression_pct_saved']}% saved) | "
+                    f"{res['elapsed_ms']} ms"
+                )
+            return 0
+        if sub_cmd == "search":
+            res = search_episode_logs(
+                args.query,
+                store_dir=args.store_dir,
+                agent=args.agent,
+                verdict=args.verdict,
+                host=args.host,
+                repo=args.repo,
+                top_k=args.top_k,
+            )
+            if args.json:
+                _jprint(res)
+            else:
+                hits = res.get("hits") or []
+                _ascii_print(
+                    f"kvhawk logs search: \"{res['query']}\" -> {len(hits)} hit(s) / "
+                    f"{res['total_episodes']} episodes "
+                    f"(compression={res['compression_ratio']}x, {res['elapsed_ms']} ms)"
+                )
+                for h in hits:
+                    _ascii_print(
+                        f"  {h['rank']}. [{h['agent']}|{h['verdict']}] score={h['score']} "
+                        f"id={h['episode_id']} host={h['host']} repo={h['repo'] or '-'}"
+                    )
+                    if h.get("goal"):
+                        _ascii_print(f"     goal: {h['goal']}")
+                    if h.get("error_sig"):
+                        _ascii_print(f"     error: {h['error_sig']}")
+                    if h.get("files_touched"):
+                        _ascii_print(f"     files: {', '.join(h['files_touched'][:6])}")
+                    if h.get("commands_run"):
+                        _ascii_print(f"     cmds: {'; '.join(h['commands_run'][:3])}")
+                    if h.get("summary"):
+                        _ascii_print(f"     summary: {h['summary']}")
+                    if h.get("source_ref"):
+                        _ascii_print(f"     ref: {h['source_ref']}")
+            return 0
+        if sub_cmd == "status":
+            res = agent_logs_status(store_dir=args.store_dir)
+            if args.json:
+                _jprint(res)
+            else:
+                _ascii_print(f"kvhawk logs status: {res['store_dir']}")
+                _ascii_print(
+                    f"  episodes: {res['total_episodes']} | watermarks: {res['watermark_count']}"
+                )
+                ag_s = ", ".join(f"{k}={v}" for k, v in (res.get("by_agent") or {}).items()) or "none"
+                vd_s = ", ".join(f"{k}={v}" for k, v in (res.get("by_verdict") or {}).items()) or "none"
+                hs_s = ", ".join(f"{k}={v}" for k, v in (res.get("by_host") or {}).items()) or "none"
+                _ascii_print(f"  by_agent: {ag_s}")
+                _ascii_print(f"  by_verdict: {vd_s}")
+                _ascii_print(f"  by_host: {hs_s}")
+                _ascii_print(
+                    f"  compression: raw={res['total_raw_bytes']} B -> "
+                    f"distilled={res['total_distilled_bytes']} B "
+                    f"({res['compression_ratio']}x, {res['compression_pct_saved']}% saved)"
+                )
+            return 0
     return None
 
 
@@ -409,10 +555,138 @@ def run_daily(args: Any) -> int:
                     print(f"  - {s.get('path')} ({s.get('reason')})")
         return 0
 
+    # ---- pure-ledger fast path for `stats` outside a repo ($HOME / non-repo guard) or cold repos ----
+    stats_effective_mode = getattr(args, "mode", "hybrid_cpu")
+    if cmd == "stats":
+        from .dogfood import (
+            get_repo_calibration,
+            is_indexable_repo_dir,
+            maybe_star_prompt,
+            summarize_dogfood,
+        )
+        from .updater import format_inline_update_notice
+
+        explicit_path = getattr(args, "path", None) is not None
+        raw_root = getattr(args, "path", None) or "."
+        if not is_indexable_repo_dir(raw_root, explicit=explicit_path):
+            ledger = summarize_dogfood()
+            notice = format_inline_update_notice()
+            star = maybe_star_prompt(ledger.get("calibrated_tokens_saved", 0)) if args.savings else None
+            res: dict[str, Any] = {
+                "ok": True,
+                "in_repo": False,
+                "scope": "global_ledger",
+                "repo_path": None,
+                "mode": "ledger_only",
+                "n_files": 0,
+                "n_blocks": 0,
+                "dense_backend": None,
+                "savings_probe": None,
+                "session_savings": None,
+                "dogfood_ledger": ledger,
+                "calibration": None,
+                "update_notice": notice,
+                "star_prompt": star,
+            }
+            if args.json:
+                _jprint(res)
+            else:
+                print(f"kvhawk stats: global ledger ({ledger['log_path']}) [outside repo; workspace not indexed]")
+                if ledger.get("total_calls", 0) > 0:
+                    usd = ledger.get("simulated_usd_saved") or {}
+                    print(
+                        f"  dogfood ledger: {ledger['total_calls']} calls | "
+                        f"raw saved ~{ledger['raw_tokens_saved']:,} tok | "
+                        f"calibrated ({ledger['calibration_factor']}x) ~{ledger['calibrated_tokens_saved']:,} tok | "
+                        f"p50={ledger['p50_ms']}ms p95={ledger['p95_ms']}ms"
+                    )
+                    print(
+                        f"  simulated $ saved: Claude Sonnet ${usd.get('claude_sonnet_3usd_per_1m', 0.0):.4f} | "
+                        f"Claude Opus ${usd.get('claude_opus_15usd_per_1m', 0.0):.4f} | "
+                        f"Gemini Pro ${usd.get('gemini_pro_2.5usd_per_1m', 0.0):.4f} | "
+                        f"GPT-5/Codex ${usd.get('gpt5_codex_2.5usd_per_1m', 0.0):.4f}"
+                    )
+                else:
+                    print("  dogfood ledger: 0 calls recorded yet (run inside a repo or pass a repo path)")
+                if notice:
+                    print(f"  {notice}")
+                if star:
+                    print(f"\n{star}")
+            return 0
+
+        is_warm, cached_mode = _detect_warm_repo_cache(raw_root)
+        force_probe = bool(getattr(args, "probe", False))
+        if args.savings and not is_warm and not force_probe:
+            repo_dir = Path(raw_root).expanduser().resolve()
+            ledger = summarize_dogfood()
+            cal = get_repo_calibration(repo_dir)
+            notice = format_inline_update_notice()
+            star = maybe_star_prompt(ledger.get("calibrated_tokens_saved", 0))
+            res = {
+                "ok": True,
+                "in_repo": True,
+                "warm_cache": False,
+                "probed": False,
+                "repo_path": str(repo_dir),
+                "mode": "cold_ledger",
+                "n_files": int(cal["code_files"]) if isinstance(cal, dict) and cal.get("code_files") is not None else 0,
+                "n_blocks": 0,
+                "dense_backend": None,
+                "savings_probe": None,
+                "session_savings": None,
+                "dogfood_ledger": ledger,
+                "calibration": cal,
+                "update_notice": notice,
+                "star_prompt": star,
+            }
+            if args.json:
+                _jprint(res)
+            else:
+                print(f"kvhawk stats: {res['repo_path']} [cold cache; live probe skipped - pass --probe to index]")
+                if ledger.get("total_calls", 0) > 0:
+                    usd = ledger.get("simulated_usd_saved") or {}
+                    print(
+                        f"  dogfood ledger: {ledger['total_calls']} calls | "
+                        f"raw saved ~{ledger['raw_tokens_saved']:,} tok | "
+                        f"calibrated ({ledger['calibration_factor']}x) ~{ledger['calibrated_tokens_saved']:,} tok | "
+                        f"p50={ledger['p50_ms']}ms p95={ledger['p95_ms']}ms"
+                    )
+                    print(
+                        f"  simulated $ saved: "
+                        f"Sonnet ${usd.get('claude_sonnet_3usd_per_1m', 0.0):.4f} | "
+                        f"Opus ${usd.get('claude_opus_15usd_per_1m', 0.0):.4f} | "
+                        f"Gemini Pro ${usd.get('gemini_pro_2.5usd_per_1m', 0.0):.4f} | "
+                        f"GPT-5 Codex ${usd.get('gpt5_codex_2.5usd_per_1m', 0.0):.4f}"
+                    )
+                else:
+                    print("  dogfood ledger: 0 calls recorded yet")
+                if isinstance(cal, dict):
+                    print(
+                        f"  calibration: {cal.get('verdict')} "
+                        f"({cal.get('code_files')} code files, {cal.get('measured_pct_saved')}% measured saved, "
+                        f"factor={cal.get('calibration_factor')}) - {cal.get('advice')}"
+                    )
+                else:
+                    print("  calibration: not calibrated (Run 'kvhawk calibrate' to measure GO/NO-GO on this repo)")
+                if notice:
+                    print(f"  {notice}")
+                if star:
+                    print(f"  * {star}")
+            return 0
+
+        if (
+            is_warm
+            and not force_probe
+            and cached_mode == "lexical"
+            and stats_effective_mode == "hybrid_cpu"
+            and not (Path(raw_root).expanduser().resolve() / ".kvhawk" / "dense_i8.bin").is_file()
+        ):
+            stats_effective_mode = "lexical"
+
     # ---- engine-backed commands ----
     root = getattr(args, "path", None) if cmd in ("brief", "test", "stats") else None
     root = root or getattr(args, "opt_path", None) or "."
-    ws = _ws(root, args.mode)
+    ws = _ws(root, stats_effective_mode if cmd == "stats" else args.mode)
     try:
         if cmd == "brief":
             out = ws.brief(args.query, max_tokens=args.max_tokens)
@@ -529,6 +803,8 @@ def run_daily(args: Any) -> int:
                 from .dogfood import get_repo_calibration, maybe_star_prompt, summarize_dogfood
                 from .updater import format_inline_update_notice
 
+                res["warm_cache"] = bool(st.get("loaded_from_mmap")) or _detect_warm_repo_cache(ws.path)[0]
+                res["probed"] = True
                 prev_log = ws.log_dogfood
                 ws.log_dogfood = False
                 try:

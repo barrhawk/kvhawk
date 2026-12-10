@@ -15,10 +15,45 @@ from urllib.parse import unquote, urlsplit
 
 from . import __version__
 from .agent_kits import MCP_INSTRUCTIONS
+from .git_layers import read_git_head_sha_pure
 from .layers import compact_layer_dict
 from .workspace import collect_text_files
 
 PROTOCOL_VERSION = "2024-11-05"
+MAX_READ_MANY_SPANS = 20
+SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+)
+
+MUTATING_MCP_TOOLS: frozenset[str] = frozenset({
+    "kvhawk_index",
+    "kvhawk_patch",
+    "kvhawk_mount",
+    "kvhawk_mount_image",
+    "kvhawk_unmount",
+    "kvhawk_layer_commit",
+    "kvhawk_layer_load",
+    "kvhawk_layer_pop",
+    "kvhawk_remember",
+    "kvhawk_forget",
+    "kvhawk_handoff",
+    "kvhawk_mount_kvlayer",
+    "kvhawk_pin_block",
+    "kvhawk_drop_kvlayer",
+    "kvhawk_rollback_kvlayer",
+    "kvhawk_page_from_kvimage",
+})
+
+
+def is_mutating_mcp_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> bool:
+    """Return True if an MCP tool call mutates daemon/workspace/store state."""
+    if tool_name in MUTATING_MCP_TOOLS:
+        return True
+    if tool_name == "kvhawk_pickup":
+        return bool((arguments or {}).get("consume", True))
+    return False
 
 AGENT_TOOLS_SPEC = [
     {
@@ -29,7 +64,7 @@ AGENT_TOOLS_SPEC = [
             "properties": {
                 "query": {"type": "string", "description": "Symbol, identifier, error string, or natural-language query."},
                 "top_k": {"type": "integer", "default": 8},
-                "namespace": {"type": "string", "description": "Optional single repo/image namespace filter."},
+                "namespace": {"type": "string", "description": "Optional single repo/image namespace filter (pass 'agent-logs' to search distilled AI agent episode logs)."},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
                 "expand_graph": {"type": "boolean", "default": True, "description": "Expand top hits across 1-hop AST dependency edges."},
                 "strategy": {"type": "string", "default": "auto", "enum": ["auto", "locate", "brief", "select"]},
@@ -39,6 +74,16 @@ AGENT_TOOLS_SPEC = [
                 "ast_kind": {"type": "string", "description": "Optional AST node kind or category filter (e.g. 'function', 'class', 'struct', 'function_definition')."},
                 "max_tokens": {"type": "integer", "description": "Optional hard token budget cap on the returned context_packet."},
                 "rerank": {"type": "boolean", "description": "Override Stage-2 ONNX cross-encoder reranking when configured."},
+                "include_text": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Include verbatim context_packet text (set false for ~150-token symbol/line outline).",
+                },
+                "compact": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Alias for include_text=false: omit context_packet and return compact hit outlines.",
+                },
             },
             "required": ["query"],
         },
@@ -230,6 +275,34 @@ TOOLS_SPEC = [
                 "expand_graph": {"type": "boolean", "default": False},
             },
             "required": [],
+        },
+    },
+    {
+        "name": "kvhawk_read_many",
+        "description": "Batch-read up to 20 verbatim file line spans in one call from mmap / .kvimage / .kvlayer blocks, returning git_head_sha and aggregated token savings.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spans": {
+                    "type": "array",
+                    "maxItems": MAX_READ_MANY_SPANS,
+                    "description": "List of 1..20 span requests ({rel_path, line_start?, line_end?, namespace?, namespaces?}).",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "rel_path": {"type": "string", "description": "Relative file path to read."},
+                            "line_start": {"type": "integer", "default": 1, "description": "1-based starting line number."},
+                            "line_end": {"type": "integer", "description": "Optional 1-based inclusive ending line number."},
+                            "namespace": {"type": "string", "description": "Optional repo/cartridge namespace filter."},
+                            "namespaces": {"type": "array", "items": {"type": "string"}},
+                        },
+                        "required": ["rel_path"],
+                    },
+                },
+                "namespace": {"type": "string", "description": "Optional default namespace when omitted on a span item."},
+                "namespaces": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["spans"],
         },
     },
     {
@@ -494,6 +567,7 @@ DAILY_TOOL_NAMES: tuple[str, ...] = (
     "kvhawk_search",
     "kvhawk_graph",
     "kvhawk_read",
+    "kvhawk_read_many",
     "kvhawk_brief",
     "kvhawk_impact",
     "kvhawk_select_tests",
@@ -736,6 +810,11 @@ class _RemoteKVHawkClient:
         self.workspace_root = workspace_root
         self.repo_path: str | None = workspace_root
         self._persist_dir: Path | None = (Path(workspace_root) / ".kvhawk") if workspace_root else None
+        self.server_version: str | None = None
+        self.server_commit_sha: str | None = None
+        self.server_git_head_sha: str | None = None
+        self.server_started_at: str | None = None
+        self._hydrated_identity: bool = False
         parsed = urlsplit(self.base_url)
         self._scheme = (parsed.scheme or "http").lower()
         self._host = parsed.hostname or "127.0.0.1"
@@ -850,7 +929,18 @@ class _RemoteKVHawkClient:
         return out
 
     def stats(self) -> dict:
-        return self._req("GET", "/health")
+        out = self._req("GET", "/health")
+        if isinstance(out, dict):
+            self._hydrated_identity = True
+            if out.get("version") is not None:
+                self.server_version = str(out["version"])
+            if out.get("commit_sha") is not None:
+                self.server_commit_sha = str(out["commit_sha"])
+            if out.get("git_head_sha"):
+                self.server_git_head_sha = str(out["git_head_sha"])
+            if out.get("started_at") is not None:
+                self.server_started_at = str(out["started_at"])
+        return out
 
     def index_repo(self, repo_path: str, max_blocks: int = 50000) -> dict:
         return self._req("POST", "/v1/index", {"repo_path": repo_path, "max_blocks": int(max_blocks)})
@@ -1075,6 +1165,8 @@ class _RemoteKVHawkClient:
         ast_kind: str | list[str] | None = None,
         max_tokens: int | None = None,
         rerank: bool | None = None,
+        include_text: bool | None = None,
+        compact: bool | None = None,
     ) -> dict:
         payload: dict = {
             "query": query,
@@ -1098,6 +1190,10 @@ class _RemoteKVHawkClient:
             payload["max_tokens"] = int(max_tokens)
         if rerank is not None:
             payload["rerank"] = rerank
+        if include_text is not None:
+            payload["include_text"] = bool(include_text)
+        if compact is not None:
+            payload["compact"] = bool(compact)
         return self._req("POST", "/v1/search", payload)
 
     def impact_analysis(
@@ -1200,6 +1296,11 @@ class _UnixMCPClient(_RemoteKVHawkClient):
         self.workspace_root = workspace_root
         self.repo_path: str | None = workspace_root
         self._persist_dir: Path | None = (Path(workspace_root) / ".kvhawk") if workspace_root else None
+        self.server_version: str | None = None
+        self.server_commit_sha: str | None = None
+        self.server_git_head_sha: str | None = None
+        self.server_started_at: str | None = None
+        self._hydrated_identity: bool = False
         self._uds = UnixSocketKVHawkClient(self.socket_path, token=api_token, timeout_s=self.timeout_s)
 
     def close(self) -> None:
@@ -1216,20 +1317,53 @@ class _UnixMCPClient(_RemoteKVHawkClient):
 
 
 def _hydrate_proxy_repo_identity(backend: Any) -> None:
-    """Fetch /health on a proxy backend to populate repo_path and _persist_dir for ChiefOfStaffEngine."""
+    """Fetch /health on a proxy backend to populate repo_path, _persist_dir, and server skew fields."""
     if not isinstance(backend, _RemoteKVHawkClient):
         return
+    backend._hydrated_identity = True
     try:
         health = backend.stats()
-        if isinstance(health, dict) and health.get("repo_path"):
-            backend.repo_path = str(health["repo_path"])
-            backend._persist_dir = Path(backend.repo_path) / ".kvhawk"
+        if isinstance(health, dict):
+            if health.get("version") is not None:
+                backend.server_version = str(health["version"])
+            if health.get("commit_sha") is not None:
+                backend.server_commit_sha = str(health["commit_sha"])
+            if health.get("git_head_sha"):
+                backend.server_git_head_sha = str(health["git_head_sha"])
+            if health.get("started_at") is not None:
+                backend.server_started_at = str(health["started_at"])
+            if health.get("repo_path"):
+                rp = str(health["repo_path"])
+                backend.repo_path = rp
+                rp_path = Path(rp)
+                backend._persist_dir = (rp_path / ".kvhawk") if rp_path.exists() else None
     except Exception:
         pass
 
 
+def _shas_differ(local_sha: str | None, remote_sha: str | None) -> bool:
+    if not local_sha or not remote_sha:
+        return False
+    a = str(local_sha).strip().lower()
+    b = str(remote_sha).strip().lower()
+    if not a or not b or a == "unknown" or b == "unknown":
+        return False
+    if a == b:
+        return False
+    if min(len(a), len(b)) >= 7 and (a.startswith(b) or b.startswith(a)):
+        return False
+    return True
+
+
+def _format_skew_warning(local_sha: str, remote_sha: str) -> str:
+    return (
+        f"git HEAD skew: local={local_sha[:12]} != daemon={remote_sha[:12]}; "
+        "line spans are recon-only - verify local file before edit."
+    )
+
+
 _DOGFOOD_MCP_TOOLS = frozenset({
-    "kvhawk_search", "kvhawk_brief", "kvhawk_read", "kvhawk_graph", "kvhawk_impact",
+    "kvhawk_search", "kvhawk_brief", "kvhawk_read", "kvhawk_read_many", "kvhawk_graph", "kvhawk_impact",
     "kvhawk_preflight", "kvhawk_select_tests", "kvhawk_remember", "kvhawk_recall",
     "kvhawk_forget", "kvhawk_handoff", "kvhawk_pickup",
 })
@@ -1254,11 +1388,16 @@ class MCPServer:
         log_dogfood: bool = True,
         dogfood_source: str = "mcp",
         session_id: str | None = None,
+        read_only: bool = False,
+        client_cwd: str | Path | None = None,
     ):
         self.backend = backend
         self._log_dogfood = bool(log_dogfood)
         self._dogfood_source = str(dogfood_source or "mcp")
         self._session_id = str(session_id) if session_id else os.urandom(4).hex()
+        self._read_only = bool(read_only)
+        self._client_cwd: Path | None = Path(client_cwd).expanduser() if client_cwd is not None else None
+        self.negotiated_protocol_version: str = PROTOCOL_VERSION
         prof = str(profile or "full").strip().lower()
         self.profile = prof if prof in ("agent", "daily") else "full"
         self._savings_totals = {"calls": 0, "returned_tokens_est": 0, "baseline_tokens_est": 0}
@@ -1300,7 +1439,12 @@ class MCPServer:
                     ftoks = int(sv.get("baseline_tokens_est") or 0)
                 hl = out.get("hits")
                 if not isinstance(hl, list):
-                    hl = out.get("results") if isinstance(out.get("results"), list) else None
+                    if isinstance(out.get("results"), list):
+                        hl = out.get("results")
+                    elif isinstance(out.get("spans"), list):
+                        hl = out.get("spans")
+                    else:
+                        hl = None
                 paths: list[str] = []
                 scores: list[float] = []
                 if hl is not None:
@@ -1447,7 +1591,224 @@ class MCPServer:
                     self.backend.workspace_root = resolved
                 break
 
+    def _attach_git_skew(self, tname: str, out: Any) -> Any:
+        """Attach `git_head_sha` and concise `skew_warning` when client CWD git HEAD differs from daemon."""
+        if tname not in ("kvhawk_search", "kvhawk_read", "kvhawk_read_many") or not isinstance(out, dict):
+            return out
+        res = dict(out)
+        raw_sha = res.get("git_head_sha")
+        daemon_sha: str | None = str(raw_sha) if (isinstance(raw_sha, str) and raw_sha and raw_sha != "unknown") else None
+
+        if daemon_sha is None:
+            if isinstance(self.backend, _RemoteKVHawkClient):
+                if (
+                    not getattr(self.backend, "_hydrated_identity", False)
+                    and not getattr(self.backend, "server_git_head_sha", None)
+                    and not getattr(self.backend, "server_commit_sha", None)
+                ):
+                    _hydrate_proxy_repo_identity(self.backend)
+                cand = getattr(self.backend, "server_git_head_sha", None) or getattr(self.backend, "server_commit_sha", None)
+                if isinstance(cand, str) and cand and cand != "unknown":
+                    daemon_sha = cand
+            else:
+                if hasattr(self.backend, "current_git_head_sha"):
+                    try:
+                        c_sha = self.backend.current_git_head_sha()
+                        if isinstance(c_sha, str) and c_sha and c_sha != "unknown":
+                            daemon_sha = c_sha
+                    except Exception:
+                        pass
+                if daemon_sha is None and getattr(self.backend, "repo_path", None):
+                    daemon_sha = read_git_head_sha_pure(Path(str(self.backend.repo_path)))
+
+        res["git_head_sha"] = daemon_sha
+
+        compare_sha = daemon_sha
+        if compare_sha is None and isinstance(self.backend, _RemoteKVHawkClient):
+            sc = getattr(self.backend, "server_commit_sha", None)
+            if isinstance(sc, str) and sc and sc != "unknown":
+                compare_sha = sc
+
+        local_dir: Path | None = None
+        if self._client_cwd is not None:
+            local_dir = self._client_cwd
+        elif self._active_root:
+            local_dir = Path(self._active_root)
+        elif isinstance(self.backend, _RemoteKVHawkClient):
+            try:
+                local_dir = Path.cwd()
+            except OSError:
+                local_dir = None
+        elif getattr(self.backend, "repo_path", None):
+            local_dir = Path(str(self.backend.repo_path))
+
+        local_sha = read_git_head_sha_pure(local_dir) if local_dir is not None else None
+        if _shas_differ(local_sha, compare_sha):
+            res["skew_warning"] = _format_skew_warning(str(local_sha), str(compare_sha))
+        return res
+
+    def _has_mounted_namespace(self, ns_name: str) -> bool:
+        try:
+            if hasattr(self.backend, "list_namespaces"):
+                nss = self.backend.list_namespaces()
+                if isinstance(nss, (list, tuple, set)):
+                    return ns_name in nss
+            if hasattr(self.backend, "stats"):
+                st = self.backend.stats()
+                if isinstance(st, dict) and isinstance(st.get("namespaces"), list):
+                    return ns_name in st["namespaces"]
+        except Exception:
+            return False
+        return False
+
+    def _resolve_agent_logs_dir(self) -> Path:
+        from .episode_ingest import default_agent_logs_dir
+
+        env_dir = os.environ.get("KVHAWK_AGENT_LOGS_DIR", "").strip()
+        if env_dir:
+            return Path(env_dir).expanduser()
+        if self._store_dir is not None:
+            if (self._store_dir / "episodes.jsonl").is_file() or (self._store_dir / "watermarks.json").is_file():
+                return self._store_dir
+            sub = self._store_dir / "agent_logs"
+            if (sub / "episodes.jsonl").is_file() or (sub / "watermarks.json").is_file():
+                return sub
+        return default_agent_logs_dir()
+
+    def _search_agent_logs_mcp(self, args: dict, *, compact_mode: bool) -> dict[str, Any]:
+        import re as _re
+        from .episode_ingest import search_episode_logs
+
+        ep_res = search_episode_logs(
+            args["query"],
+            store_dir=self._resolve_agent_logs_dir(),
+            agent=args.get("agent"),
+            verdict=args.get("verdict"),
+            host=args.get("host"),
+            repo=args.get("repo"),
+            top_k=int(args.get("top_k", 8)),
+        )
+        raw_hits = ep_res.get("hits") or []
+        span_re = _re.compile(r"#L(\d+)(?:-L?(\d+))?$")
+
+        def _parse_lines(sref: str) -> tuple[int, int]:
+            m = span_re.search(sref or "")
+            if not m:
+                return 1, 1
+            ls = int(m.group(1))
+            le = int(m.group(2)) if m.group(2) else ls
+            return ls, max(ls, le)
+
+        if compact_mode:
+            compact_hits = []
+            for idx, h in enumerate(raw_hits):
+                ls, le = _parse_lines(str(h.get("source_ref") or ""))
+                ag = str(h.get("agent") or "generic")
+                vd = str(h.get("verdict") or "INFO")
+                eid = str(h.get("episode_id") or "")
+                compact_hits.append({
+                    "rank": int(h.get("rank", idx + 1)),
+                    "block_id": idx + 1,
+                    "episode_id": eid,
+                    "agent": ag,
+                    "verdict": vd,
+                    "host": h.get("host", ""),
+                    "repo": h.get("repo", ""),
+                    "ts": h.get("ts", ""),
+                    "goal": h.get("goal", ""),
+                    "error_sig": h.get("error_sig", ""),
+                    "source_ref": h.get("source_ref", ""),
+                    "rel_path": f"cards/{ag}/{eid}.md",
+                    "line_start": ls,
+                    "line_end": le,
+                    "symbol_name": f"{ag}:{vd}:{eid}",
+                    "enclosing_scope": h.get("session_id", ""),
+                    "ast_kind": "episode_card",
+                    "score": h.get("score", 0.0),
+                    "namespace": "agent-logs",
+                })
+            return {
+                "query": ep_res["query"],
+                "namespace": "agent-logs",
+                "mode": "episode_bm25",
+                "hits": compact_hits,
+                "graph_dependencies": [],
+                "total_episodes": ep_res["total_episodes"],
+                "compression_ratio": ep_res["compression_ratio"],
+                "elapsed_ms": ep_res["elapsed_ms"],
+            }
+
+        full_hits: list[dict[str, Any]] = []
+        pkt_blocks: list[str] = [
+            f'<kvhawk_context namespace="agent-logs" hits="{len(raw_hits)}" compression_ratio="{ep_res["compression_ratio"]}x">'
+        ]
+        max_toks = int(args["max_tokens"]) if args.get("max_tokens") is not None else None
+        used_chars = len(pkt_blocks[0])
+
+        for idx, h in enumerate(raw_hits):
+            ls, le = _parse_lines(str(h.get("source_ref") or ""))
+            ag = str(h.get("agent") or "generic")
+            vd = str(h.get("verdict") or "INFO")
+            eid = str(h.get("episode_id") or "")
+            h_out = dict(h)
+            h_out.update({
+                "rank": int(h.get("rank", idx + 1)),
+                "block_id": idx + 1,
+                "rel_path": f"cards/{ag}/{eid}.md",
+                "line_start": ls,
+                "line_end": le,
+                "symbol_name": f"{ag}:{vd}:{eid}",
+                "enclosing_scope": h.get("session_id", ""),
+                "ast_kind": "episode_card",
+                "namespace": "agent-logs",
+            })
+            full_hits.append(h_out)
+
+            lines = [
+                f"[{h_out['rank']}] [{ag}|{vd}] id={eid} host={h.get('host', '')} repo={h.get('repo') or '-'} ts={h.get('ts', '')}",
+                f"goal: {h.get('goal', '')}",
+            ]
+            if h.get("error_sig"):
+                lines.append(f"error_sig: {h['error_sig']}")
+            if h.get("files_touched"):
+                lines.append(f"files: {', '.join(h['files_touched'][:8])}")
+            if h.get("commands_run"):
+                lines.append(f"commands: {'; '.join(h['commands_run'][:4])}")
+            if h.get("summary"):
+                lines.append(f"summary: {h['summary']}")
+            if h.get("source_ref"):
+                lines.append(f"source_ref: {h['source_ref']}")
+            block_txt = "\n".join(lines)
+            if max_toks is not None and idx > 0 and (used_chars + len(block_txt)) // 4 > max_toks:
+                continue
+            pkt_blocks.append(block_txt)
+            used_chars += len(block_txt) + 1
+
+        pkt_blocks.append("</kvhawk_context>")
+        out_res: dict[str, Any] = {
+            "query": ep_res["query"],
+            "namespace": "agent-logs",
+            "mode": "episode_bm25",
+            "hits": full_hits,
+            "context_packet": "\n".join(pkt_blocks),
+            "graph_dependencies": [],
+            "total_episodes": ep_res["total_episodes"],
+            "filtered_episodes": ep_res["filtered_episodes"],
+            "compression_ratio": ep_res["compression_ratio"],
+            "elapsed_ms": ep_res["elapsed_ms"],
+        }
+        raw_b = int(ep_res.get("total_raw_bytes") or 0)
+        tot_ep = max(1, int(ep_res.get("total_episodes") or 1))
+        if raw_b > 0 and full_hits:
+            est_raw_per_ep = max(1, (raw_b // tot_ep) // 4)
+            out_res["baseline_tokens_est"] = est_raw_per_ep * len(full_hits)
+        return out_res
+
     def _call_tool(self, name: str, args: dict) -> dict:
+        out = self._call_tool_raw(name, args)
+        return self._attach_git_skew(name, out)
+
+    def _call_tool_raw(self, name: str, args: dict) -> dict:
         if name in ("kvhawk_stats", "kvhawk_status"):
             verbose = bool(args.get("verbose", False))
             try:
@@ -1462,24 +1823,71 @@ class MCPServer:
                 ]
             return out
         if name == "kvhawk_search":
-            res = self.backend.search(
-                args["query"],
-                top_k=int(args.get("top_k", 8)),
-                namespace=args.get("namespace"),
-                namespaces=args.get("namespaces"),
-                expand_graph=bool(args.get("expand_graph", True)),
-                strategy=str(args.get("strategy", "auto")),
-                path_glob=args.get("path_glob"),
-                exclude_glob=args.get("exclude_glob"),
-                include_tests=args.get("include_tests"),
-                ast_kind=args.get("ast_kind"),
-                max_tokens=args.get("max_tokens"),
-                rerank=args.get("rerank"),
+            compact_mode = bool(args.get("compact", False)) or not bool(args.get("include_text", True))
+            req_ns = args.get("namespace")
+            req_nss = args.get("namespaces")
+            wants_agent_logs = (
+                req_ns == "agent-logs"
+                or (not req_ns and isinstance(req_nss, list) and req_nss == ["agent-logs"])
             )
+            if wants_agent_logs and not self._has_mounted_namespace("agent-logs"):
+                return self._search_agent_logs_mcp(args, compact_mode=compact_mode)
+            search_kw: dict[str, Any] = {
+                "top_k": int(args.get("top_k", 8)),
+                "namespace": args.get("namespace"),
+                "namespaces": args.get("namespaces"),
+                "expand_graph": bool(args.get("expand_graph", True)),
+                "strategy": str(args.get("strategy", "auto")),
+                "path_glob": args.get("path_glob"),
+                "exclude_glob": args.get("exclude_glob"),
+                "include_tests": args.get("include_tests"),
+                "ast_kind": args.get("ast_kind"),
+                "max_tokens": args.get("max_tokens"),
+                "rerank": args.get("rerank"),
+            }
+            if compact_mode:
+                try:
+                    res = self.backend.search(args["query"], include_text=False, **search_kw)
+                except TypeError:
+                    res = self.backend.search(args["query"], **search_kw)
+            else:
+                res = self.backend.search(args["query"], **search_kw)
+            if compact_mode and isinstance(res, dict):
+                raw_hits = res.get("hits") if isinstance(res.get("hits"), list) else []
+                compact_hits = [
+                    {
+                        "rank": int(h.get("rank", idx + 1)),
+                        "block_id": h.get("block_id"),
+                        "rel_path": h.get("rel_path", ""),
+                        "line_start": h.get("line_start"),
+                        "line_end": h.get("line_end"),
+                        "symbol_name": h.get("symbol_name") or "",
+                        "enclosing_scope": h.get("enclosing_scope") or "",
+                        "ast_kind": h.get("ast_kind") or "",
+                        "score": h.get("score"),
+                        "namespace": h.get("namespace") or "default",
+                    }
+                    if isinstance(h, dict)
+                    else h
+                    for idx, h in enumerate(raw_hits)
+                ]
+                out_compact: dict[str, Any] = {
+                    "query": res.get("query", args["query"]),
+                    "hits": compact_hits,
+                    "graph_dependencies": list(res.get("graph_dependencies") or res.get("dependencies") or []),
+                    "git_head_sha": res.get("git_head_sha"),
+                }
+                if "baseline_tokens_est" in res:
+                    out_compact["_srv_baseline_tokens_est"] = res["baseline_tokens_est"]
+                if "file_baseline_tokens_est" in res:
+                    out_compact["_srv_file_baseline_tokens_est"] = res["file_baseline_tokens_est"]
+                return out_compact
             if isinstance(res, dict) and "context_packet" in res and isinstance(res.get("hits"), list):
                 slim = dict(res)
                 slim["hits"] = [
-                    {k: v for k, v in h.items() if k != "text"} if isinstance(h, dict) else h
+                    {k: v for k, v in h.items() if k not in ("text", "file_baseline_tokens_est")}
+                    if isinstance(h, dict)
+                    else h
                     for h in res["hits"]
                 ]
                 return slim
@@ -1492,6 +1900,44 @@ class MCPServer:
                 namespace=args.get("namespace"),
                 namespaces=args.get("namespaces"),
             )
+        if name == "kvhawk_read_many":
+            raw_spans = args.get("spans")
+            if not isinstance(raw_spans, list) or not raw_spans:
+                raise ValueError("kvhawk_read_many requires a non-empty 'spans' list.")
+            default_ns = args.get("namespace")
+            default_nss = args.get("namespaces")
+            truncated = len(raw_spans) > MAX_READ_MANY_SPANS
+            work_spans = raw_spans[:MAX_READ_MANY_SPANS]
+            span_results: list[dict[str, Any]] = []
+            for idx, item in enumerate(work_spans):
+                if not isinstance(item, dict) or not str(item.get("rel_path") or "").strip():
+                    raise ValueError(f"kvhawk_read_many spans[{idx}] must be an object with a non-empty 'rel_path'.")
+                ls = int(item["line_start"]) if item.get("line_start") is not None else 1
+                le = int(item["line_end"]) if item.get("line_end") is not None else None
+                ns = item["namespace"] if item.get("namespace") is not None else default_ns
+                nss = item["namespaces"] if item.get("namespaces") is not None else default_nss
+                span_out = self.backend.read_file_span(
+                    str(item["rel_path"]),
+                    line_start=ls,
+                    line_end=le,
+                    namespace=ns,
+                    namespaces=nss,
+                )
+                span_results.append(dict(span_out) if isinstance(span_out, dict) else {"result": span_out})
+            first_sha = next(
+                (s.get("git_head_sha") for s in span_results if isinstance(s, dict) and s.get("git_head_sha")),
+                None,
+            )
+            out_many: dict[str, Any] = {
+                "spans": span_results,
+                "n_spans": len(span_results),
+                "git_head_sha": first_sha,
+            }
+            if truncated:
+                out_many["truncated"] = True
+                out_many["requested_spans"] = len(raw_spans)
+                out_many["max_spans"] = MAX_READ_MANY_SPANS
+            return out_many
         if name == "kvhawk_index":
             max_b = int(args.get("max_blocks", 50000))
             if isinstance(self.backend, _RemoteKVHawkClient):
@@ -1801,40 +2247,147 @@ class MCPServer:
                     continue
         return roots
 
-    def _baseline_tokens_for_hits(self, hits: Any) -> int:
-        """Estimated tokens of reading every hit's whole file (stat only; 0 when files cannot be resolved)."""
+    def _baseline_tokens_for_hits(self, hits: Any, out: dict[str, Any] | None = None) -> int:
+        """Estimated tokens of reading every hit's whole file (consumes server baseline_tokens_est or disk/workspace)."""
+        if isinstance(out, dict):
+            srv_base = int(out.get("baseline_tokens_est") or out.get("_srv_baseline_tokens_est") or 0)
+            if srv_base > 0:
+                return srv_base
+            fb_map = out.get("file_baseline_tokens_est") or out.get("_srv_file_baseline_tokens_est")
+            if isinstance(fb_map, dict) and fb_map:
+                if isinstance(hits, list) and hits:
+                    seen_fb: set[str] = set()
+                    acc_fb = 0
+                    for h in hits:
+                        rp = str(h.get("rel_path") or "") if isinstance(h, dict) else ""
+                        if rp and rp not in seen_fb:
+                            seen_fb.add(rp)
+                            acc_fb += max(0, int(fb_map.get(rp) or 0))
+                        if len(seen_fb) >= 32:
+                            break
+                    if acc_fb > 0:
+                        return acc_fb
+                else:
+                    acc_all = sum(max(0, int(v or 0)) for v in fb_map.values())
+                    if acc_all > 0:
+                        return acc_all
+
         if not isinstance(hits, list):
             return 0
-        rels: list[str] = []
+        rels: list[tuple[str, str | None, int]] = []
+        seen_rels: set[str] = set()
         for h in hits:
-            rp = h.get("rel_path") if isinstance(h, dict) else None
-            if rp and rp not in rels:
-                rels.append(str(rp))
+            if not isinstance(h, dict):
+                continue
+            rp = h.get("rel_path")
+            if rp and str(rp) not in seen_rels:
+                seen_rels.add(str(rp))
+                h_ns = str(h["namespace"]) if h.get("namespace") else None
+                h_fb = max(0, int(h.get("file_baseline_tokens_est") or 0))
+                rels.append((str(rp), h_ns, h_fb))
             if len(rels) >= 32:
                 break
+
+        hit_fb_sum = sum(h_fb for (_rp, _ns, h_fb) in rels)
+        if hit_fb_sum > 0:
+            return hit_fb_sum
+
+        has_est_fn = hasattr(self.backend, "estimate_file_baseline_tokens")
+        has_layers = bool(getattr(self.backend, "_layer_stack", None))
         roots = self._repo_roots()
-        total_bytes = 0
-        for rp in rels:
+        total_toks = 0
+        for rp, h_ns, _h_fb in rels:
+            if has_est_fn and (has_layers or not roots):
+                try:
+                    est_t = int(self.backend.estimate_file_baseline_tokens(rp, namespace=h_ns) or 0)
+                    if est_t > 0:
+                        total_toks += est_t
+                        continue
+                except Exception:
+                    pass
+            found_disk = False
             for root in roots:
                 try:
                     fp = root / rp
                     if fp.is_file():
-                        total_bytes += fp.stat().st_size
+                        total_toks += (fp.stat().st_size + 3) // 4
+                        found_disk = True
                         break
                 except OSError:
                     continue
-        return (total_bytes + 3) // 4
+            if not found_disk and has_est_fn:
+                try:
+                    total_toks += max(0, int(self.backend.estimate_file_baseline_tokens(rp, namespace=h_ns) or 0))
+                except Exception:
+                    continue
+        return total_toks
 
     def _attach_savings(self, tname: str, out: Any) -> Any:
-        """Add `_kvhawk_savings` to search/brief/read results (copy; never mutates backend objects)."""
-        if tname not in ("kvhawk_search", "kvhawk_brief", "kvhawk_read") or not isinstance(out, dict):
+        """Add `_kvhawk_savings` to search/brief/read/read_many/locate/select results (copy; never mutates backend objects)."""
+        if (
+            tname not in ("kvhawk_search", "kvhawk_brief", "kvhawk_read", "kvhawk_read_many", "kvhawk_locate", "kvhawk_select")
+            or not isinstance(out, dict)
+        ):
             return out
+        cleaned_spans: list[Any] | None = None
         try:
             if tname == "kvhawk_read" and isinstance(out.get("text"), str):
                 n_lines = max(1, int(out.get("n_lines") or 0))
                 total = int(out.get("total_indexed_lines") or 0)
                 returned = _est_tokens(out["text"])
-                baseline = returned * total // n_lines if total > n_lines else returned
+                srv_base = int(out.get("baseline_tokens_est") or 0)
+                if srv_base > 0:
+                    baseline = srv_base
+                elif hasattr(self.backend, "estimate_file_baseline_tokens") and out.get("rel_path"):
+                    est_b = int(
+                        self.backend.estimate_file_baseline_tokens(
+                            str(out["rel_path"]),
+                            namespace=out.get("namespace"),
+                        )
+                        or 0
+                    )
+                    baseline = est_b if est_b > 0 else (returned * total // n_lines if total > n_lines else returned)
+                else:
+                    baseline = returned * total // n_lines if total > n_lines else returned
+            elif tname == "kvhawk_read_many" and isinstance(out.get("spans"), list):
+                returned = 0
+                file_baselines: dict[tuple[str, str], int] = {}
+                file_returned: dict[tuple[str, str], int] = {}
+                cleaned_spans = []
+                has_est_fn = hasattr(self.backend, "estimate_file_baseline_tokens")
+                for sp in out["spans"]:
+                    if not isinstance(sp, dict):
+                        cleaned_spans.append(sp)
+                        continue
+                    txt = sp.get("text") if isinstance(sp.get("text"), str) else ""
+                    ret_i = _est_tokens(txt)
+                    returned += ret_i
+                    rp_s = str(sp.get("rel_path") or "")
+                    ns_s = str(sp.get("namespace") or "")
+                    fkey = (ns_s, rp_s)
+                    file_returned[fkey] = file_returned.get(fkey, 0) + ret_i
+                    if fkey not in file_baselines:
+                        n_lines = max(1, int(sp.get("n_lines") or 0))
+                        total = int(sp.get("total_indexed_lines") or 0)
+                        srv_b = int(sp.get("baseline_tokens_est") or 0)
+                        if srv_b > 0:
+                            base_i = srv_b
+                        elif has_est_fn and rp_s:
+                            est_b = int(
+                                self.backend.estimate_file_baseline_tokens(rp_s, namespace=sp.get("namespace")) or 0
+                            )
+                            base_i = est_b if est_b > 0 else (ret_i * total // n_lines if total > n_lines else ret_i)
+                        else:
+                            base_i = ret_i * total // n_lines if total > n_lines else ret_i
+                        file_baselines[fkey] = max(ret_i, base_i)
+                    cleaned_spans.append(
+                        {
+                            k: v
+                            for k, v in sp.items()
+                            if k not in ("baseline_tokens_est", "file_baseline_tokens_est", "git_head_sha")
+                        }
+                    )
+                baseline = sum(max(file_baselines[fk], file_returned.get(fk, 0)) for fk in file_baselines)
             elif tname == "kvhawk_brief" and "tokens_full_files" in out and "tokens_brief" in out:
                 returned = int(out["tokens_brief"])
                 baseline = int(out["tokens_full_files"])
@@ -1848,8 +2401,19 @@ class MCPServer:
                     }
                     return res
             else:
-                returned = _est_tokens(json.dumps(out, separators=(",", ":"), default=str))
-                baseline = self._baseline_tokens_for_hits(out.get("hits"))
+                out_for_ret = {
+                    k: v
+                    for k, v in out.items()
+                    if k
+                    not in (
+                        "baseline_tokens_est",
+                        "file_baseline_tokens_est",
+                        "_srv_baseline_tokens_est",
+                        "_srv_file_baseline_tokens_est",
+                    )
+                }
+                returned = _est_tokens(json.dumps(out_for_ret, separators=(",", ":"), default=str))
+                baseline = self._baseline_tokens_for_hits(out.get("hits"), out=out)
             sv = _savings_dict(returned, baseline)
         except Exception:
             return out
@@ -1858,6 +2422,10 @@ class MCPServer:
         tot["returned_tokens_est"] += sv["returned_tokens_est"]
         tot["baseline_tokens_est"] += sv["baseline_tokens_est"]
         res = dict(out)
+        res.pop("_srv_baseline_tokens_est", None)
+        res.pop("_srv_file_baseline_tokens_est", None)
+        if cleaned_spans is not None:
+            res["spans"] = cleaned_spans
         res["_kvhawk_savings"] = sv
         return res
 
@@ -1867,22 +2435,51 @@ class MCPServer:
         sv["calls"] = int(tot["calls"])
         return sv
 
-    def handle_message(self, msg: dict) -> dict | None:
+    def handle_message(self, msg: dict, *, read_only: bool = False) -> dict | None:
+        if not isinstance(msg, dict):
+            return {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32600, "message": "Invalid Request: expected JSON object"},
+            }
         method = msg.get("method")
         req_id = msg.get("id")
         params = msg.get("params") or {}
 
         # Notifications carry no id and expect no reply
-        if req_id is None:
+        if "id" not in msg or req_id is None:
+            if not isinstance(method, str) or not method.strip():
+                if "id" not in msg and ("result" in msg or "error" in msg):
+                    return None
+                return {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "Invalid Request: missing method"},
+                }
             if method in ("notifications/roots/list_changed", "roots/list_changed"):
                 self._apply_roots_from_params(params)
             return None
 
+        if not isinstance(method, str) or not method.strip():
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32600, "message": "Invalid Request: missing method"},
+            }
+
         try:
             if method == "initialize":
                 self._apply_roots_from_params(params)
+                req_pv = str(params.get("protocolVersion") or "").strip() if isinstance(params, dict) else ""
+                if req_pv in SUPPORTED_PROTOCOL_VERSIONS:
+                    neg_pv = req_pv
+                elif req_pv:
+                    neg_pv = SUPPORTED_PROTOCOL_VERSIONS[0]
+                else:
+                    neg_pv = PROTOCOL_VERSION
+                self.negotiated_protocol_version = neg_pv
                 result = {
-                    "protocolVersion": PROTOCOL_VERSION,
+                    "protocolVersion": neg_pv,
                     "capabilities": {"tools": {}, "prompts": {}},
                     "serverInfo": {"name": "kvhawk-mcp", "version": __version__},
                     "instructions": MCP_INSTRUCTIONS,
@@ -1897,9 +2494,9 @@ class MCPServer:
                     if self.enable_chief_of_staff:
                         seen_names = {t["name"] for t in tools}
                         for t in TOOLS_SPEC:
-                            if t["name"] == "kvhawk_brief" and "kvhawk_brief" not in seen_names:
+                            if t["name"] in ("kvhawk_brief", "kvhawk_read_many") and t["name"] not in seen_names:
                                 tools.append(t)
-                                seen_names.add("kvhawk_brief")
+                                seen_names.add(t["name"])
                         for t in CHIEF_OF_STAFF_TOOLS_SPEC:
                             if t["name"] not in seen_names:
                                 tools.append(t)
@@ -1926,8 +2523,15 @@ class MCPServer:
                     raise _RPCError(-32602, "prompts/get 'arguments' must be an object")
                 result = _build_prompt(pname, pargs)
             elif method == "tools/call":
-                tname = params.get("name", "")
+                tname = str(params.get("name", ""))
                 targs = params.get("arguments") or {}
+                if (read_only or self._read_only) and is_mutating_mcp_tool(
+                    tname, targs if isinstance(targs, dict) else None
+                ):
+                    raise _RPCError(
+                        -32003,
+                        f"Forbidden: read-only token cannot invoke mutating tool '{tname}'",
+                    )
                 _t0 = time.perf_counter()
                 try:
                     out = self._call_tool(tname, targs)
@@ -1948,9 +2552,13 @@ class MCPServer:
                             compact_layer_dict(lyr) if isinstance(lyr, dict) else lyr
                             for lyr in out["layers"]
                         ]
+                    search_compact = tname == "kvhawk_search" and (
+                        bool(targs.get("compact", False)) or not bool(targs.get("include_text", True))
+                    )
                     use_compact = (
                         (tname in ("kvhawk_graph", "kvhawk_impact") and not bool(targs.get("include_text", False)))
                         or tname == "kvhawk_preflight"
+                        or search_compact
                     )
                     serialized = (
                         json.dumps(out, separators=(",", ":"))

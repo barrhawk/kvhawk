@@ -49,6 +49,148 @@ def git_lock_active(repo_root: Path) -> bool:
     return any((gdir / lf).exists() for lf in ("index.lock", "HEAD.lock", "shallow.lock", "MERGE_HEAD.lock"))
 
 
+def _is_hex_sha(val: str) -> bool:
+    return 7 <= len(val) <= 64 and all(ch in "0123456789abcdefABCDEF" for ch in val)
+
+
+_GIT_PURE_LOCK = threading.RLock()
+_GIT_DIR_CACHE: dict[str, tuple[Path, Path]] = {}
+_PACKED_REFS_CACHE: dict[str, tuple[int, int, dict[str, str]]] = {}
+
+
+def _resolve_git_dirs_pure(start_path: Path) -> tuple[Path, Path] | None:
+    """Locate `(git_dir, common_dir)` purely via filesystem inspection (cached, zero subprocesses)."""
+    try:
+        cur = start_path.resolve()
+    except OSError:
+        return None
+    if cur.is_file():
+        cur = cur.parent
+
+    key = str(cur)
+    with _GIT_PURE_LOCK:
+        cached = _GIT_DIR_CACHE.get(key)
+    if cached is not None:
+        gdir_c, cdir_c = cached
+        if (gdir_c / "HEAD").is_file():
+            return gdir_c, cdir_c
+
+    gdir: Path | None = None
+    for cand in (cur, *cur.parents):
+        dot_git = cand / ".git"
+        try:
+            if dot_git.is_dir():
+                gdir = dot_git
+                break
+            if dot_git.is_file():
+                raw_ptr = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+                if raw_ptr.startswith("gitdir:"):
+                    ptr_str = raw_ptr.split(":", 1)[1].strip()
+                    ptr_p = Path(ptr_str)
+                    gdir = ptr_p if ptr_p.is_absolute() else (cand / ptr_p).resolve()
+                    break
+        except OSError:
+            continue
+
+    if gdir is None or not gdir.is_dir():
+        return None
+
+    common_dir = gdir
+    commondir_file = gdir / "commondir"
+    try:
+        if commondir_file.is_file():
+            rel_cd = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
+            if rel_cd:
+                cd_p = Path(rel_cd)
+                common_dir = cd_p if cd_p.is_absolute() else (gdir / cd_p).resolve()
+    except OSError:
+        common_dir = gdir
+
+    with _GIT_PURE_LOCK:
+        if len(_GIT_DIR_CACHE) > 256:
+            _GIT_DIR_CACHE.clear()
+        _GIT_DIR_CACHE[key] = (gdir, common_dir)
+    return gdir, common_dir
+
+
+def _lookup_packed_ref_pure(packed: Path, ref_rel: str) -> str | None:
+    """Lookup `ref_rel` in `packed-refs` using an `(mtime_ns, size)` in-memory cache."""
+    try:
+        st = packed.stat()
+    except OSError:
+        return None
+    pkey = str(packed)
+    with _GIT_PURE_LOCK:
+        cached = _PACKED_REFS_CACHE.get(pkey)
+        if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+            return cached[2].get(ref_rel)
+
+    refs_map: dict[str, str] = {}
+    try:
+        for line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
+            s_ln = line.strip()
+            if not s_ln or s_ln.startswith(("#", "^")):
+                continue
+            parts = s_ln.split(None, 1)
+            if len(parts) == 2 and _is_hex_sha(parts[0]):
+                refs_map[parts[1].strip()] = parts[0].lower()
+    except OSError:
+        return None
+
+    with _GIT_PURE_LOCK:
+        if len(_PACKED_REFS_CACHE) > 64:
+            _PACKED_REFS_CACHE.clear()
+        _PACKED_REFS_CACHE[pkey] = (st.st_mtime_ns, st.st_size, refs_map)
+    return refs_map.get(ref_rel)
+
+
+def read_git_head_sha_pure(start_path: str | Path | None) -> str | None:
+    """Resolve git HEAD commit SHA purely from `.git` files without spawning any `git` subprocess."""
+    if start_path is None:
+        return None
+    try:
+        p = Path(start_path)
+    except (TypeError, ValueError):
+        return None
+    dirs = _resolve_git_dirs_pure(p)
+    if dirs is None:
+        return None
+    gdir, common_dir = dirs
+
+    head_file = gdir / "HEAD"
+    try:
+        if not head_file.is_file():
+            return None
+        head_txt = head_file.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+
+    if not head_txt:
+        return None
+    if not head_txt.startswith("ref:"):
+        return head_txt.lower() if _is_hex_sha(head_txt) else None
+
+    ref_rel = head_txt.split(":", 1)[1].strip()
+    if not ref_rel:
+        return None
+    for base_d in (gdir, common_dir):
+        ref_file = base_d / ref_rel
+        try:
+            if ref_file.is_file():
+                sha_txt = ref_file.read_text(encoding="utf-8", errors="replace").strip()
+                if _is_hex_sha(sha_txt):
+                    return sha_txt.lower()
+        except OSError:
+            continue
+
+    for base_d in (common_dir, gdir):
+        packed = base_d / "packed-refs"
+        sha = _lookup_packed_ref_pure(packed, ref_rel)
+        if sha:
+            return sha
+    return None
+
+
 def git_head_sha(repo_root: Path) -> str | None:
     proc = _run_git(repo_root, ["rev-parse", "--verify", "HEAD"], timeout_s=5.0)
     if proc.returncode != 0:

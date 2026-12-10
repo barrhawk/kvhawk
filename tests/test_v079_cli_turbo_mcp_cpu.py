@@ -197,11 +197,12 @@ def test_agent_profile_default_chief_of_staff_and_terse_descriptions(tmp_path: P
             "kvhawk_remember",
             "kvhawk_recall",
             "kvhawk_forget",
+            "kvhawk_read_many",
             "kvhawk_handoff",
             "kvhawk_pickup",
         }
         assert expected_cos <= names_default, f"Missing default Chief-of-Staff tools: {expected_cos - names_default}"
-        assert len(tools_default) == 13
+        assert len(tools_default) == 14
         assert len(tools_default) == len(names_default)
 
         # Every tool description in profile="agent" must be terse (<= 35 words)

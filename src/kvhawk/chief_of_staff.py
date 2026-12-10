@@ -325,7 +325,7 @@ class ChiefOfStaffEngine:
             ws_persist = getattr(workspace, "_persist_dir", None)
             if ws_persist is not None:
                 resolved_store = Path(ws_persist).expanduser().resolve()
-            elif self.repo_root is not None:
+            elif self.repo_root is not None and self.repo_root.exists():
                 resolved_store = (self.repo_root / ".kvhawk").resolve()
             else:
                 resolved_store = (Path(tempfile.gettempdir()) / "kvhawk_chief_of_staff").resolve()
@@ -806,10 +806,29 @@ class ChiefOfStaffEngine:
             item["_rank_score"] = float(h.get("score") or 0.0) + bonus
             raw_hits.append(item)
 
+        server_file_baselines: dict[str, int] = {}
+
+        def _record_server_baselines(resp_obj: Any) -> None:
+            if not isinstance(resp_obj, dict):
+                return
+            fb = resp_obj.get("file_baseline_tokens_est")
+            if isinstance(fb, dict):
+                for k, v in fb.items():
+                    nk = _normalize_rel_path(str(k))
+                    if nk and isinstance(v, (int, float)) and int(v) > 0:
+                        server_file_baselines[nk] = max(server_file_baselines.get(nk, 0), int(v))
+            for h_item in (resp_obj.get("hits") or ()):
+                if isinstance(h_item, dict):
+                    hrp = _normalize_rel_path(h_item.get("rel_path") or h_item.get("file") or "")
+                    hfb = h_item.get("file_baseline_tokens_est")
+                    if hrp and isinstance(hfb, (int, float)) and int(hfb) > 0:
+                        server_file_baselines[hrp] = max(server_file_baselines.get(hrp, 0), int(hfb))
+
         if hasattr(self.workspace, "find_symbol"):
             for sym in cand_syms[:6]:
                 try:
                     fs_res = self.workspace.find_symbol(sym, top_k=3)
+                    _record_server_baselines(fs_res)
                     for h in (fs_res.get("hits") or []):
                         _add_hit(h, bonus=5.0)
                 except Exception:
@@ -820,6 +839,7 @@ class ChiefOfStaffEngine:
                 sr = self.workspace.search(task_str, top_k=k_cap, expand_graph=True)
             else:
                 sr = self.workspace.locate(task_str, top_k=k_cap, expand_graph=True)
+            _record_server_baselines(sr)
             for h in (sr.get("hits") or []):
                 _add_hit(h, bonus=1.0)
         except Exception:
@@ -931,6 +951,17 @@ class ChiefOfStaffEngine:
             lines = self._read_disk_lines(fp, disk_cache)
             if lines is not None:
                 tokens_full_files += _estimate_tokens("\n".join(lines))
+            elif fp in server_file_baselines:
+                tokens_full_files += server_file_baselines[fp]
+            elif hasattr(self.workspace, "_req") and hasattr(self.workspace, "read_file_span"):
+                try:
+                    rd_probe = self.workspace.read_file_span(fp, line_start=1, line_end=1)
+                    probe_base = int((rd_probe or {}).get("baseline_tokens_est") or 0)
+                    if probe_base > 0:
+                        server_file_baselines[fp] = probe_base
+                        tokens_full_files += probe_base
+                except Exception:
+                    pass
 
         # Build structured, budget-capped architectural brief
         # Put TASK and recalled INVARIANTS first so durable repo rules are never truncated under tight max_tokens

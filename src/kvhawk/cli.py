@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None):
         raw_argv[0] = "update"
     argv = raw_argv
 
-    ap = argparse.ArgumentParser(prog="kvhawk", description="KVHawk — The Docker of AI Memory")
+    ap = argparse.ArgumentParser(prog="kvhawk", description="KVHawk - The Docker of AI Memory")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--skipcutscene", action="store_true", dest="top_skip", help="Zero-prompt diagnostics card (never reads stdin)")
     ap.add_argument("--democutscene", action="store_true", dest="top_demo", help="Launch the full interactive onboarding cutscene (Step 0 -> Step 3)")
@@ -688,17 +688,22 @@ def main(argv: list[str] | None = None):
             from .dogfood import log_dogfood_event
 
             _t0 = _time.perf_counter()
-            sres = ws.search(
-                args.query,
-                top_k=args.top_k,
-                namespace=args.namespace,
-                expand_graph=not args.no_expand_graph,
-                path_glob=args.path_glob,
-                exclude_glob=args.exclude_glob,
-                include_tests=inc_tests,
-                ast_kind=args.ast_kind,
-                max_tokens=args.max_tokens,
-            )
+            if args.namespace == "agent-logs" and "agent-logs" not in ws.list_namespaces():
+                from .episode_ingest import search_episode_logs
+
+                sres = search_episode_logs(args.query, store_dir=args.store, top_k=args.top_k)
+            else:
+                sres = ws.search(
+                    args.query,
+                    top_k=args.top_k,
+                    namespace=args.namespace,
+                    expand_graph=not args.no_expand_graph,
+                    path_glob=args.path_glob,
+                    exclude_glob=args.exclude_glob,
+                    include_tests=inc_tests,
+                    ast_kind=args.ast_kind,
+                    max_tokens=args.max_tokens,
+                )
             _hits = sres.get("hits") or [] if isinstance(sres, dict) else []
             _exts = sorted({Path(str(h.get("file") or h.get("rel_path"))).suffix.lower() for h in _hits if isinstance(h, dict) and (h.get("file") or h.get("rel_path"))})
             if _is_repo_dir(args.target):
