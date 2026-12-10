@@ -826,3 +826,97 @@ def test_top_imports_without_termios_tty():
     )
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert r.returncode == 0 and "OK" in r.stdout, r.stderr
+
+
+def test_demo3_kv_grep_irq_bridge_trace_and_rendering(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Verify Demo 3 (KV_GREP <1.5ms + KV_WAIT/CoW Spec Fork + Zone-1 0.075ms IRQ_ACK -> t=33 resume)."""
+    from kvhawk.top import KV_GREP_OPCODES, generate_demo3_trace
+
+    assert KV_GREP_OPCODES == ("KV_GREP", "KV_WAIT", "IRQ_ACK")
+    frames = generate_demo3_trace()
+    assert len(frames) >= 44
+    assert all(f.schema == SCHEMA_VERSION for f in frames)
+
+    # Compact JSONL roundtrip (< 2 KB/step) and checked-in example parity
+    out = tmp_path / "demo3.jsonl"
+    save_trace_jsonl(out, frames, compact=True)
+    raw_lines = out.read_text(encoding="utf-8").strip().splitlines()
+    assert len(raw_lines) == len(frames)
+    assert max(len(ln.encode("utf-8")) for ln in raw_lines) < 2048
+    reloaded = load_trace_jsonl(out)
+    assert reloaded[32].zone1_irq_state == "GREP"
+    assert reloaded[32].critical_pause_ms < 1.5
+    assert reloaded[37].zone1_irq_state == "IRQ_ACK"
+    assert 0.0 < reloaded[37].critical_pause_ms < 5.0
+    assert reloaded[37].bg_micro_encode_ms > 10.0
+
+    # Benchmark invariants
+    report = benchmark_trace(reloaded)
+    assert report["overall_gate"] == "PASS"
+    assert report["max_leak_mib"] == 0.0
+    assert report["peak_sonar_snr"] >= 20764.0
+    assert report["cow_forks"] >= 1
+    assert report["invariants"]["zero_torch_ok"] is True
+
+    # Render KV_GREP (step 32), KV_WAIT (step 33), and IRQ_ACK (step 37) + Zone-1 IRQ badge & latencies
+    ctrl = KVTopController(frames, mode="utility")
+    for step, expected_op, expected_badge in (
+        (32, "KV_GREP", "Z1-IRQ:GREP"),
+        (33, "KV_WAIT", "Z1-IRQ:WAIT"),
+        (37, "IRQ_ACK", "Z1-IRQ:IRQ_ACK"),
+    ):
+        ctrl.seek(step)
+        rendered = render_once(ctrl, width=140, height=40)
+        assert expected_op in rendered
+        assert expected_badge in rendered
+        assert "<5ms" in rendered
+
+    # Interactive Tri-Control commands KV_GREP / KV_WAIT / IRQ_ACK
+    r_grep = ctrl.apply_command({"op": "KV_GREP", "target": "p1", "fn_id": "run_pytest", "pause_ms": 1.25})
+    assert r_grep["critical_pause_ms"] == 1.25
+    r_wait = ctrl.apply_command({"op": "KV_WAIT", "bg_ms": 31.4})
+    assert r_wait["zone1_irq_state"] == "WAIT"
+    r_irq = ctrl.apply_command({"op": "IRQ_ACK", "label": "pytest_pass_16t", "splice_ms": 3.8, "irq_ms": 0.075})
+    assert r_irq["critical_pause_ms"] == 3.875
+
+    # Demo menu includes Demo 3
+    menu_ids = [item["id"] for item in ctrl.demo_menu_items()]
+    assert "demo3" in menu_ids
+
+    # CLI --demo3 --snapshot & checked-in example JSONL
+    capsys.readouterr()
+    assert cli_main(["--demo3", "--step", "37", "--snapshot"]) == 0
+    snap = json.loads(capsys.readouterr().out)
+    assert snap["step"] == 37
+    assert snap["irq"] == "IRQ_ACK"
+    assert snap["cp_ms"] < 5.0
+
+    repo_example = Path(__file__).resolve().parents[1] / "examples" / "kvhawk_top" / "demo3_kv_grep_irq_bridge.jsonl"
+    assert repo_example.is_file()
+    ex_frames = load_trace_jsonl(repo_example)
+    assert len(ex_frames) == len(frames)
+    assert_zero_torch()
+
+
+def test_demo3_cp1252_and_zero_torch_subprocess() -> None:
+    """Windows cp1252 + Zero-PyTorch purity check for `top --demo3 --snapshot` and `--help`."""
+    import os
+    import subprocess
+    import sys
+
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "cp1252"
+    src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    env["PYTHONPATH"] = src_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+
+    for args in (
+        ["-m", "kvhawk", "top", "--help"],
+        ["-m", "kvhawk", "top", "--demo3", "--step", "37", "--snapshot"],
+    ):
+        r = subprocess.run([sys.executable, *args], capture_output=True, text=True, env=env, encoding="cp1252")
+        assert r.returncode == 0, r.stderr
+        if "--snapshot" in args:
+            snap = json.loads(r.stdout)
+            assert snap["irq"] == "IRQ_ACK"
+            assert snap["cp_ms"] < 5.0
+

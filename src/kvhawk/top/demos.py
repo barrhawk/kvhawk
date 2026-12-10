@@ -709,10 +709,300 @@ def generate_demo2_trace() -> List[KVFrame]:
     return frames
 
 
+_DEMO3_PAGES: Dict[str, Dict[str, object]] = {
+    "p0": {
+        "slab": "mod_auth.py",
+        "flags": ["PIN", "RO"],
+        "tokens": 1840,
+        "x": 0.20,
+        "y": 0.28,
+        "color": "#38bdf8",
+        "file_path": "src/auth/mod_auth.py",
+        "line_range": "L42-L98",
+        "snippet": "def verify_session(tok: bytes) -> bool: return hmac_eq(tok, expected)",
+        "highlight": ["verify_session", "hmac_eq"],
+        "logit_lens": [("verify", 0.42), ("session", 0.31), ("hmac", 0.16), ("ok", 0.07), ("err", 0.04)],
+    },
+    "p1": {
+        "slab": "test_auth.py",
+        "flags": ["RO", "SUB"],
+        "tokens": 1120,
+        "x": 0.72,
+        "y": 0.34,
+        "color": "#34d399",
+        "file_path": "tests/test_auth.py",
+        "line_range": "L18-L64",
+        "snippet": "def test_verify_session_expiry(): assert verify_session(expired) is False",
+        "highlight": ["test_verify_session_expiry", "assert"],
+        "logit_lens": [("pytest", 0.62), ("PASS", 0.24), ("test_auth", 0.09), ("0", 0.03), ("ok", 0.02)],
+    },
+    "p2": {
+        "slab": "kv_isa_runtime.py",
+        "flags": ["PIN", "RO"],
+        "tokens": 960,
+        "x": 0.46,
+        "y": 0.66,
+        "color": "#a78bfa",
+        "file_path": "src/kvhawk/kv_isa_runtime.py",
+        "line_range": "L110-L168",
+        "snippet": "dispatch_async(fn_id='run_pytest', slot='p1', zone1_irq=True)",
+        "highlight": ["dispatch_async", "zone1_irq"],
+        "logit_lens": [("KV_GREP", 0.54), ("KV_WAIT", 0.26), ("IRQ_ACK", 0.14), ("t33", 0.04), ("ok", 0.02)],
+    },
+    "p3": {
+        "slab": "headmem_sonar.py",
+        "flags": ["RO"],
+        "tokens": 640,
+        "x": 0.80,
+        "y": 0.76,
+        "color": "#fbbf24",
+        "file_path": "src/kvhawk/headmem_sonar.py",
+        "line_range": "L55-L92",
+        "snippet": "snr = qk_peak / noise_floor  # 20,764x HeadMem Sonar lock on p1",
+        "highlight": ["qk_peak", "20,764x"],
+        "logit_lens": [("20764x", 0.58), ("p1", 0.23), ("L_mid", 0.11), ("DEREF", 0.05), ("ok", 0.03)],
+    },
+    "p4": {
+        "slab": "zone1_irq.py",
+        "flags": ["SCRATCH"],
+        "tokens": 256,
+        "x": 0.30,
+        "y": 0.80,
+        "color": "#f472b6",
+        "file_path": "src/kvhawk/zone1_irq.py",
+        "line_range": "L12-L48",
+        "snippet": "splice_kvlight_4bit(zone1, 16) ; trip_irq_ack(0.075) # resume t=33",
+        "highlight": ["splice_kvlight_4bit", "trip_irq_ack"],
+        "logit_lens": [("IRQ_ACK", 0.66), ("resume", 0.21), ("pass", 0.08), ("0.075ms", 0.03), ("ok", 0.02)],
+    },
+}
+
+
+def generate_demo3_trace() -> List[KVFrame]:
+    """Demo 3: KV_GREP (<1.5ms, 20,764x HeadMem Sonar) + KV_WAIT/CoW Spec Fork + Zone-1 IRQ_ACK -> t=33 resume."""
+    frames: List[KVFrame] = []
+    strace_log: List[StraceEvent] = []
+    tokens_acc: List[TokenAttribution] = []
+
+    token_script: List[Tuple[str, str]] = [
+        ("Patched", "p0"), (" verify", "p0"), ("_session", "p0"), (" expiry", "p0"),
+        (" check", "p0"), (" using", "p0"), (" constant", "p0"), ("-time", "p0"),
+        (" hmac", "p0"), ("_eq", "p0"), (".", "p0"), (" Ready", "p1"),
+        (" to", "p1"), (" verify", "p1"), (" against", "p1"), (" tests", "p1"),
+        ("/test", "p1"), ("_auth", "p1"), (".py", "p1"), (" without", "p2"),
+        (" emitting", "p2"), (" a", "p2"), (" slow", "p2"), (" JSON", "p2"),
+        (" tool", "p2"), (" call", "p2"), (".", "p2"), (" Arming", "p2"),
+        (" latent", "p2"), (" HeadMem", "p3"), (" Sonar", "p3"), ("...", "p3"),
+        # step 32: t=32 <KV_EXEC_ASYNC> -> KV_GREP (<1.5ms, 20,764x Sonar)
+        ("<KV_EXEC>", "p2"),
+        # step 33..36: silent KV_WAIT + CoWKVTree speculative fork
+        ("[WAIT]", "p2"), ("[FORK:P]", "p1"), ("[FORK:F]", "p4"), ("[ENC:4b]", "p4"),
+        # step 37: Zone-1 3.8ms splice + 0.075ms IRQ_ACK
+        ("<IRQ_ACK>", "p4"),
+        # step 38..43: t=33 zero-restart resume
+        (" All", "p1"), (" 14/14", "p1"), (" auth", "p1"), (" tests", "p1"),
+        (" passed", "p1"), ("!", "p4"),
+    ]
+
+    for step in range(len(token_script)):
+        ts_us = step * 35_000 + 1_200
+        if step < 32:
+            tier = "REFLEX" if step < 24 else "CARTRIDGE"
+            g1_pct = 14.5 + (step % 5) * 0.8 if step < 24 else 38.0 + (step - 24) * 2.1
+            irq_state = ""
+            cp_ms = 0.0
+            bg_ms = 0.0
+            peak_sonar = 0.28 if step < 24 else 0.56
+            peak_layer = 9 if step < 24 else 11
+            focus_id = "p0" if step < 11 else ("p1" if step < 19 else ("p2" if step < 29 else "p3"))
+            attns = {"p0": 34.0, "p1": 28.0, "p2": 18.0, "p3": 12.0, "p4": 8.0}
+            deltas = {"p0": 0.06, "p1": 0.05, "p2": 0.04, "p3": 0.03, "p4": 0.01}
+            snrs = {"p0": 420.0, "p1": 890.0, "p2": 540.0, "p3": 1280.0, "p4": 210.0}
+        elif step == 32:
+            # t=32 <KV_EXEC_ASYNC> -> KV_GREP (<1.5ms, 20,764x HeadMem Sonar)
+            tier = "PROCEDURAL"
+            g1_pct = 78.4
+            irq_state = "GREP"
+            cp_ms = 1.38
+            bg_ms = 0.0
+            peak_sonar = 0.99
+            peak_layer = 14
+            focus_id = "p1"
+            attns = {"p0": 10.0, "p1": 54.0, "p2": 18.0, "p3": 12.0, "p4": 6.0}
+            deltas = {"p0": 0.04, "p1": 0.36, "p2": 0.14, "p3": 0.11, "p4": 0.03}
+            snrs = {"p0": 480.0, "p1": 20764.0, "p2": 4200.0, "p3": 16400.0, "p4": 620.0}
+        elif step <= 36:
+            # Silent KV_WAIT + 25 us CoWKVTree speculative fork while background micro-encode runs
+            tier = "CARTRIDGE"
+            g1_pct = 24.0 if step == 33 else 41.2
+            irq_state = "WAIT" if step == 33 else "SPEC_FORK"
+            cp_ms = 1.38
+            bg_ms = round(14.0 + (step - 33) * 9.5, 1)
+            peak_sonar = 0.62
+            peak_layer = 12
+            focus_id = "p2" if step == 33 else "p4"
+            attns = {"p0": 12.0, "p1": 30.0, "p2": 26.0, "p3": 12.0, "p4": 20.0}
+            deltas = {"p0": 0.03, "p1": 0.18, "p2": 0.12, "p3": 0.06, "p4": 0.19}
+            snrs = {"p0": 320.0, "p1": 11400.0, "p2": 3100.0, "p3": 6800.0, "p4": 5400.0}
+        elif step == 37:
+            # Zone-1 3.8ms 4-bit .kvlight splice + 0.075ms hardware IRQ_ACK
+            tier = "PROCEDURAL"
+            g1_pct = 82.6
+            irq_state = "IRQ_ACK"
+            cp_ms = 3.875
+            bg_ms = 42.5
+            peak_sonar = 0.96
+            peak_layer = 14
+            focus_id = "p4"
+            attns = {"p0": 10.0, "p1": 34.0, "p2": 14.0, "p3": 8.0, "p4": 34.0}
+            deltas = {"p0": 0.03, "p1": 0.22, "p2": 0.08, "p3": 0.04, "p4": 0.41}
+            snrs = {"p0": 390.0, "p1": 14900.0, "p2": 2600.0, "p3": 4200.0, "p4": 18240.0}
+        else:
+            # t=33 zero-restart resume (0 JSON tokens, 0 re-prefill)
+            tier = "REFLEX"
+            g1_pct = 13.8
+            irq_state = "RESUMED"
+            cp_ms = 3.875
+            bg_ms = 42.5
+            peak_sonar = 0.24
+            peak_layer = 6
+            focus_id = "p1"
+            attns = {"p0": 18.0, "p1": 46.0, "p2": 12.0, "p3": 8.0, "p4": 16.0}
+            deltas = {"p0": 0.04, "p1": 0.16, "p2": 0.03, "p3": 0.02, "p4": 0.09}
+            snrs = {"p0": 340.0, "p1": 6400.0, "p2": 620.0, "p3": 410.0, "p4": 3100.0}
+
+        pages: List[KVPage] = []
+        for pid, meta in _DEMO3_PAGES.items():
+            pages.append(
+                KVPage(
+                    id=pid,
+                    slab=str(meta["slab"]),
+                    tier="L1-VRAM",
+                    flags=list(meta["flags"]),
+                    tokens=int(meta["tokens"]),
+                    attn_pct=attns[pid],
+                    bisect_delta=deltas[pid],
+                    x=float(meta["x"]),
+                    y=float(meta["y"]),
+                    color=str(meta["color"]),
+                    live=True,
+                    file_path=str(meta["file_path"]),
+                    line_range=str(meta["line_range"]),
+                    sha256=_sha(str(meta["snippet"])),
+                    sonar_snr=snrs[pid],
+                    snippet=str(meta["snippet"]),
+                    highlight_tokens=list(meta["highlight"]),
+                    logit_lens=list(meta["logit_lens"]),
+                )
+            )
+
+        zone1: List[Zone1Chip] = []
+        if step >= 37:
+            zone1.append(Zone1Chip("+IRQ_ACK", "pytest_pass_16t", slots=16, strength=1.0, active=True))
+
+        w1_state = (
+            "COMMITTED" if step >= 37
+            else ("READY" if step == 36 else ("WAIT" if step >= 33 else "LISTEN"))
+        )
+        w1_flip = 75.0 if step >= 37 else 0.0  # 0.075 ms = 75 us
+        whiskers = [
+            WhiskerSlot(1, w1_state, "run_pytest", "zone1_irq", "14/14 PASS (16t 4b .kvlight)", w1_flip),
+            WhiskerSlot(2, "WAIT" if 34 <= step <= 36 else "IDLE", "spec_pass", "cow_merge", "Speculative PASS branch", 25.0 if step >= 34 else 0.0),
+            WhiskerSlot(3, "IDLE", "", "", "", 0.0),
+            WhiskerSlot(4, "IDLE", "", "", "", 0.0),
+        ]
+
+        branches = [CoWBranch("b0", None, "main:t32-decode", "ACTIVE", ["p0", "p1", "p2", "p3", "p4"])]
+        if 34 <= step <= 36:
+            branches.append(CoWBranch("b1", "b0", "spec:pytest-pass", "FORKED", ["p1", "p4"]))
+            branches.append(CoWBranch("b2", "b0", "spec:pytest-fail", "FORKED", ["p0", "p4"]))
+        elif step >= 37:
+            branches.append(CoWBranch("b1", "b0", "spec:pytest-pass", "MERGED", ["p1", "p4"]))
+            branches.append(CoWBranch("b2", "b0", "spec:pytest-fail", "ROLLED_BACK", []))
+
+        jev = SelfJevState(
+            s1=0.96 if step >= 37 else 0.91,
+            s2=0.95 if step >= 37 else 0.89,
+            s3=0.99,
+            decision="PROCEED",
+            threshold=0.72,
+        )
+
+        note = ""
+        if step == 0:
+            strace_log.append(StraceEvent(ts_us, "KV_MOUNT", "p0..p4", "Gemma-4-12B 4-bit + Zone-1 IRQ armed", "OK"))
+            note = "Armed KV_GREP + Zone-1 IRQ bridge on Gemma-4-12B"
+        elif step == 32:
+            strace_log.append(StraceEvent(ts_us, "KV_GREP", "p1", "1.38ms 20,764x Sonar -> run_pytest", "OK"))
+            note = "t=32 <KV_EXEC_ASYNC>: KV_GREP 1.38ms (20,764x Sonar)"
+        elif step == 33:
+            strace_log.append(StraceEvent(ts_us, "KV_WAIT", "bg:0", "0 GPU burn, 0 JSON tok (async thread)", "WARN"))
+            note = "Silent KV_WAIT: 0 GPU burn while run_pytest executes"
+        elif step == 34:
+            strace_log.append(StraceEvent(ts_us, "KV_FORK", "b1,b2", "25us spec fork (PASS vs FAIL)", "FORK"))
+            note = "25us CoWKVTree speculative fork while bg_enc runs"
+        elif step == 37:
+            strace_log.append(StraceEvent(ts_us, "IRQ_ACK", "zone1", "3.8ms splice + 0.075ms IRQ -> t=33", "OK"))
+            note = "Zone-1 3.8ms splice + 0.075ms IRQ_ACK -> resume t=33"
+        elif step == 38:
+            strace_log.append(StraceEvent(ts_us, "DECODE_STEP", "p1", "t=33 zero-restart resume (0 JSON)", "OK"))
+            note = "t=33 zero-restart resume (cp=3.875ms < 5ms gate)"
+        else:
+            strace_log.append(StraceEvent(ts_us, "DECODE_STEP", focus_id, f"G1={g1_pct:.1f}% irq={irq_state or 'IDLE'}", "OK"))
+
+        tok_text, tok_pid = token_script[step]
+        tok_color = str(_DEMO3_PAGES[tok_pid]["color"])
+        tokens_acc.append(TokenAttribution(tok_text, tok_pid, tok_color, 0.94))
+
+        fmeta = _DEMO3_PAGES[focus_id]
+        deref = DerefInfo(
+            page_id=focus_id,
+            file_path=str(fmeta["file_path"]),
+            line_range=str(fmeta["line_range"]),
+            sha256=_sha(str(fmeta["snippet"])),
+            snippet=str(fmeta["snippet"]),
+            highlight_tokens=list(fmeta["highlight"]),
+            sonar_snr=snrs[focus_id],
+            logit_lens=list(fmeta["logit_lens"]),
+        )
+
+        frames.append(
+            KVFrame(
+                step=step,
+                timestamp_ms=round(step * 35.0, 1),
+                model="Gemma-4-12B-KVHawk-4bit",
+                tier=tier,
+                g1_pct=round(g1_pct, 2),
+                vram_gib=7.42,
+                bf16_vram_gib=24.80,
+                leak_mib=0.0,
+                taint_status="CLEAN",
+                frozen=False,
+                pages=pages,
+                zone1=zone1,
+                whiskers=whiskers,
+                cow_branches=branches,
+                self_jev=jev,
+                strace=list(strace_log[-6:]),
+                sonar_layers=_make_sonar_layers(step, peak_layer, peak_sonar),
+                token_stream=list(tokens_acc[-16:]),
+                deref=deref,
+                event_note=note,
+                zone1_irq_state=irq_state,
+                critical_pause_ms=cp_ms,
+                bg_micro_encode_ms=bg_ms,
+            )
+        )
+
+    return frames
+
+
 def run_demo_trace(name: str) -> List[KVFrame]:
     key = name.strip().lower()
     if key in ("demo1", "1", "superthread"):
         return generate_demo1_trace()
     if key in ("demo2", "2", "whisker"):
         return generate_demo2_trace()
-    raise ValueError(f"Unknown demo name: {name!r} (expected 'demo1' or 'demo2')")
+    if key in ("demo3", "3", "kv_grep", "irq", "bridge"):
+        return generate_demo3_trace()
+    raise ValueError(f"Unknown demo name: {name!r} (expected 'demo1', 'demo2', or 'demo3')")

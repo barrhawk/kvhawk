@@ -4,6 +4,30 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## `v2.7.0` — `kvhawk top` KV-Space IDE (`--demo3` `KV_GREP` / `IRQ_ACK`), Daily-Driver Showstoppers, Dogfood Calibration & Public Silicon Receipts — 2026-12-09
+
+### Added
+- **`kvhawk top` / `kvhawk-top` v0.4.0 AI-Native KV-Space IDE (`src/kvhawk/top/`, `examples/kvhawk_top/`):**
+  - Unified zero-PyTorch dual-mode TUI (`utility` + 24-bit TrueColor Braille `max`), `--popthehood` zero-config discovery, CoW speculative preview, conditional latent breakpoints, cartridge explorer, workshop, RSI trends, and a 16-tool AI-Scientist stdio MCP server (`--mcp`).
+  - Added native `KV_GREP`, `KV_WAIT`, and `IRQ_ACK` strace opcodes, Zone-1 IRQ status badge, critical-path pause latency (`< 5 ms`) vs background micro-encode latency readout, and **Demo 3** (`--demo3` + `examples/kvhawk_top/demo3_kv_grep_irq_bridge.jsonl`) showcasing `t=32` `<KV_EXEC_ASYNC>` -> `KV_GREP` (`< 1.5 ms`, `20,764×` HeadMem Sonar) -> silent `KV_WAIT` / `25 µs` `CoWKVTree` spec fork -> Zone-1 `3.8 ms` splice + `0.075 ms` `IRQ_ACK` -> `t=33` zero-restart resume.
+  - Added `python -m kvhawk` entry point and Windows-safe `termios`/`tty`/`msvcrt` + `cp1252` guards.
+- **Daily-Driver Showstoppers, Dogfood Ledger & Integrations (`src/kvhawk/{scope_viz,bench_cli,precommit_check,kv_algebra,dogfood,updater}.py`, `integrations/`):**
+  - Added `kvhawk scope` (interactive HTML brain scan), `kvhawk bench`, `kvhawk check`, `kvhawk relay`, `kvhawk algebra`, `kvhawk audit`, `kvhawk ollama wrap`, `kvhawk calibrate` (`GO`/`CONDITIONAL`/`NO-GO` repo calibration), `kvhawk watch`, `kvhawk update`, and `kvhawk feedback`.
+  - Added live UDS-MCP dogfood logging (`~/.kvhawk/dogfood.jsonl`) with `flock` rotation, pytest silence guards, ASCII-safe CLI output, and Hermes / Open WebUI integrations.
+- **Verified Public Silicon Receipt Highlights:**
+  - `#17b`: **`82–95×`** fused Triton SRAM `Spoke+RoPE`.
+  - `#L1`: **`7.05×`** `DEREF` `<CODEWRITE>` + `K=6` Spec with **`100%`** greedy parity.
+  - `#S3`: **`100%`** 12B `.kvcritic` / `.kvcontrast` / `.kvexpert` SealKV 4-bit cartridges.
+  - `#M4b`: **`95.8%`** 12B SealKV 4-bit graft.
+  - `#K1c`: **`100%`** modular 4-bit hot-swap with **`20,764×`** HeadMem Sonar.
+  - `#W2-v2`: **`100%`** whitened `.kvnots` suppression with **`0/200`** false positives.
+  - `#W1c-v3`: **`13/13`** open-vocab closed-loop relay with **`0.074 ms`** `IRQ-ACK`.
+
+### Fixed
+- **Cross-Platform & CI Stability:** Restored `_UnixMCPClient.close/_req` indentation, fixed CLI token accounting, accepted `cp1252` ASCII box borders in TUI help tests, and de-flaked `ThreeStreamScheduler` turn-overlap on Windows.
+
+---
+
 ## `v2.6.0` — Daily Driver Walkthrough (`--skipcutscene`), Step 0 Persona Selector, Agent Skills & Native MCP Instructions — 2026-12-08
 
 ### Added

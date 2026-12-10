@@ -2,7 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/kvhawk?color=0ea5e9&label=PyPI)](https://pypi.org/project/kvhawk/)
 [![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v2.6.0%20Daily%20Driver%20%2B%20Agent%20Skills%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.7.0%20KV--Space%20IDE%20%2B%20Daily%20Driver%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
@@ -13,7 +13,7 @@ Mount, patch, fork, inhibit, and hand off live AI working memory, from zero-GPU 
 
 ---
 
-**v2.6.0 — Daily Driver + Agent Skills + Plato's Light**
+**v2.7.0 — `kvhawk top` KV-Space IDE (`--demo3` `KV_GREP` / `IRQ_ACK`) + Daily Driver & Dogfood Suite + Plato's Light**
 
 ## 30-Second Daily Driver (0 GPU — Cloud CLIs & Local AIs)
 
@@ -61,13 +61,21 @@ handoff kvp_fc86630b114a: agent -> codex (hmac ok, 153 B)
 ### Daily Commands & Python API
 
 ```bash
+kvhawk top --demo3                     # AI-native KV-Space IDE (--demo1, --demo2, --demo3, --popthehood)
 kvhawk brief "fix login timeout"        # compact, disk-verified context pack + token-savings footer
+kvhawk scope . --out brain.html         # interactive HTML brain scan & symbol-graph map
+kvhawk bench .                          # local context-savings & latency benchmark
+kvhawk check --base main                # pre-commit impact, secret-wall & contract check
 kvhawk handoff "auth half done" --to codex   # signed handoff to another agent
 kvhawk pickup --agent codex             # ...picked up on the other side
+kvhawk relay                            # multi-agent KV/context relay & algebra (`kvhawk algebra`, `kvhawk audit`)
 kvhawk impact --base main               # blast radius of your diff
 kvhawk test --base main --run           # run only the affected tests
 kvhawk remember "tokens expire in 15m"  # durable repo invariant (survives /compact)
 kvhawk recall tokens
+kvhawk calibrate                        # measure GO/CONDITIONAL/NO-GO savings on your repo
+kvhawk watch                            # live background dogfood & watcher telemetry
+kvhawk ollama wrap                      # wrap local Ollama / Hermes / Open WebUI workflows
 kvhawk install-skills --dry-run         # preview target paths + create/update/unchanged actions (0 writes)
 kvhawk install-skills                   # write SKILL.md / Cursor rule / AGENTS.md for your clients
 kvhawk prompt --local                   # <350-tok system prompt for Ollama / LM Studio / llama.cpp
@@ -94,10 +102,20 @@ Every time you switch models, restart a coding session, or hand off a task betwe
 - **Fork and roll back in microseconds:** Spawn isolated copy-on-write agent branches in `25–44 µs` without duplicating VRAM.
 - **Zero-GPU local runtime + skeptic auditor included:** `pip install kvhawk` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`) and MCP server with zero PyTorch dependency; cloning the repo also includes the zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
 
-### What is new in `v2.6.0` & Plato's Light (`v2.4.5`–`v2.6.0`)
+### What is new in `v2.7.0` & Plato's Light (`v2.4.5`–`v2.7.0`)
 
-`v2.6.0` turns KVHawk into a zero-GPU daily driver with a guided Step 0–3 TUI, agent skills, and native MCP workflows, building directly on `v2.4.5`'s bidirectional cross-family Plato's Light breakthroughs and one-command skeptic auditor:
+`v2.7.0` unifies the `kvhawk-top` v0.4.0 AI-native KV-Space IDE, full daily-driver & dogfood tooling, and new public silicon receipts on top of `v2.6.0`'s zero-GPU daily driver and `v2.4.5`'s Plato's Light breakthroughs:
 
+- **`kvhawk top` / `kvhawk-top` v0.4.0 AI-Native KV-Space IDE (`src/kvhawk/top/`):** Zero-PyTorch dual-mode TUI (`utility` + 24-bit TrueColor Braille `max`), interactive demos (`--demo1` Superthread + HeadMem Sonar, `--demo2` Async Whisker + Taint Firewall + `.kvnots`, `--demo3` `KV_GREP` `< 1.5 ms` / `20,764×` HeadMem Sonar → silent `KV_WAIT` / `25 µs` `CoWKVTree` spec fork → Zone-1 `3.8 ms` splice + `0.075 ms` `IRQ_ACK` → `t=33` zero-restart resume), `--popthehood` zero-config discovery, Zone-1 IRQ badge & `< 5 ms` critical-path pause readout, and a 16-tool AI-Scientist MCP server (`--mcp`).
+- **Daily-Driver, Showstoppers & Dogfood Suite (`src/kvhawk/{cli_daily,dogfood,scope_viz,bench_cli,precommit_check,kv_algebra,updater}.py`, `integrations/`):** `kvhawk scope` interactive HTML brain scan, `kvhawk bench`, `kvhawk check`, `kvhawk relay`, `kvhawk algebra`, `kvhawk audit`, `kvhawk ollama wrap`, `kvhawk calibrate` (`GO`/`CONDITIONAL`/`NO-GO` savings calibration), `kvhawk watch`, `kvhawk update`, `kvhawk feedback`, live UDS-MCP dogfood logging (`~/.kvhawk/dogfood.jsonl` with flock rotation), and Hermes / Open WebUI integrations.
+- **Verified Public Silicon Receipt Highlights (`v2.7.0`):**
+  - **`#17b` Fused Triton SRAM `Spoke+RoPE`:** **`82–95×`** fused SRAM speedup vs unfused eager baseline.
+  - **`#L1` `DEREF` `<CODEWRITE>` + `K=6` Spec:** **`7.05×`** speedup with **`100%`** greedy parity.
+  - **`#S3` 12B Cartridge Stdlib (`.kvcritic` / `.kvcontrast` / `.kvexpert`):** **`100%`** pass on 12B SealKV 4-bit cartridges.
+  - **`#M4b` 12B Byte-Exact Graft:** **`95.8%`** exact graft fidelity on 12B SealKV 4-bit (remaining misses logged honestly on edge-case boundary spans).
+  - **`#K1c` Modular 4-Bit Hot-Swap:** **`100%`** modular 4-bit cartridge hot-swap with **`20,764×`** HeadMem Sonar peak SNR.
+  - **`#W2-v2` Whitened `.kvnots`:** **`100%`** suppression with **`0/200`** false positives on clean prompts.
+  - **`#W1c-v3` Closed-Loop Whisker Relay:** **`13/13`** open-vocabulary closed-loop relay passes with **`0.074 ms`** hardware `IRQ-ACK` wakeup.
 - **`v2.6.0` Daily Driver TUI (`kvhawk`, `--skipcutscene`), Agent Skills & Daily CLI (`src/kvhawk/tui.py`, `src/kvhawk/agent_kits/`, `src/kvhawk/cli_daily.py`, `src/kvhawk/facade.py`):** Step 0 persona selector (`Coding Agents (0 GPU)`, `Local LLM Builder`, `KV-Native / Research`) persisted in `~/.kvhawk/config.json`, exact ONNX tier download sizes (`~33 MB` / `~56 MB` / `0 MB`), tailored 3-command cheat sheets, `--dry-run` previews (`create`/`update`/`unchanged`) for `kvhawk install-skills`, native MCP `initialize` instructions + `prompts`, `kvhawk.open(".")`, and `Whisker-Live` reactive voice + world-state daemon preview (`src/kvhawk/live/`).
 
 - **Bidirectional Cross-Family 3-Bit KV Swap (`Google Gemma-4-E4B` [24] ↔ `Alibaba Qwen3-8B` [24], GREEN both ways on one hub-locked checkpoint):** Under locked `v2.2.8-eval-rev5` (`ZeroPrefixLeakageGuard` active; receiver never sees the `~7K`-char prefix text), a single `v2.4.5` hub-locked checkpoint (`A100-40GB`) hits **`64.0%` (`16/25`)** Track A SemCF (`56.0%` cf-swap, **`9/25` dual flips**, `Binom p = 7.52e-18`) on **`Qwen3-8B → 3-bit .kvlight → E4B`** AND **`56.0%` (`14/25`)** Track A SemCF (`28.0%` cf-swap, **`7/25` dual flips**, `Binom p = 2.82e-13`) on **`E4B → 3-bit .kvlight → Qwen3-8B`** simultaneously. On Qualia Blackwell (`v2.4.3b-fix`), `Qwen3-8B → 3-bit → E4B` also hits **`60.0%` (`15/25`, `8/25` dual flips)** and **`30.0%` (`6/20`, `p = 0.0101`)** on unseen-repo CodeQA.

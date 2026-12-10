@@ -69,6 +69,22 @@ def _render_header(ctrl: KVTopController, width: int) -> Text:
         hdr.append(f" {f.leak_mib:.4f}M", style="#34d399" if f.leak_mib == 0 else "bold #f43f5e")
     hdr.append(" · ", style="#64748b")
     hdr.append(f" {f.taint_status} ", style=taint_style)
+    if f.zone1_irq_state:
+        irq_col = (
+            "bold black on #22d3ee" if f.zone1_irq_state == "IRQ_ACK"
+            else ("bold black on #fbbf24" if f.zone1_irq_state in ("WAIT", "SPEC_FORK") else "bold black on #38bdf8")
+        )
+        hdr.append(" ")
+        hdr.append(f" Z1-IRQ:{f.zone1_irq_state} ", style=irq_col)
+        if f.critical_pause_ms > 0.0:
+            pause_col = "#34d399" if f.critical_pause_ms < 5.0 else "bold #f43f5e"
+            if not compact and f.bg_micro_encode_ms > 0.0:
+                hdr.append(
+                    f" cp:{f.critical_pause_ms:.2f}ms/bg:{f.bg_micro_encode_ms:.1f}ms",
+                    style=pause_col,
+                )
+            else:
+                hdr.append(f" cp:{f.critical_pause_ms:.2f}ms", style=pause_col)
     hdr.append(" ", style="")
     hdr.append(f" {state_label} ", style=state_style)
     hdr.append(f" {ctrl.speed:g}x", style="#94a3b8")
@@ -487,17 +503,35 @@ def _render_cow_and_whiskers(ctrl: KVTopController, width: int, height: int) -> 
         t.append(f" [{br.status}]", style=st_col)
         lines.append(t)
 
-    # Zone-1 chips (+KV_FIX, -KV_NOT)
+    # Zone-1 chips (+KV_FIX, -KV_NOT, +IRQ_ACK)
     chip_line = Text(no_wrap=True, overflow="ellipsis")
     chip_line.append("Zone1: ", style="bold #94a3b8")
     if not f.zone1:
         chip_line.append("(none)", style="#64748b")
     else:
         for z in f.zone1[:3]:
-            col = "bold black on #34d399" if z.kind == "+KV_FIX" else "bold white on #dc2626"
+            if z.kind == "+KV_FIX":
+                col = "bold black on #34d399"
+            elif z.kind == "+IRQ_ACK":
+                col = "bold black on #22d3ee"
+            else:
+                col = "bold white on #dc2626"
             chip_line.append(f" {z.kind}:{z.label} ", style=col)
             chip_line.append(" ")
     lines.append(chip_line)
+
+    if f.zone1_irq_state or f.critical_pause_ms > 0.0 or f.bg_micro_encode_ms > 0.0:
+        irq_line = Text(no_wrap=True, overflow="ellipsis")
+        irq_col = "#22d3ee" if f.zone1_irq_state == "IRQ_ACK" else ("#fbbf24" if f.zone1_irq_state in ("WAIT", "SPEC_FORK") else "#38bdf8")
+        pause_ok = f.critical_pause_ms < 5.0
+        irq_line.append("Z1-IRQ ", style=f"bold {irq_col}")
+        irq_line.append(f"[{f.zone1_irq_state or 'IDLE'}] ", style=f"bold {irq_col}")
+        irq_line.append(
+            f"pause={f.critical_pause_ms:.3f}ms ({'<5ms' if pause_ok else '>=5ms'}) ",
+            style="#34d399" if pause_ok else "bold #f43f5e",
+        )
+        irq_line.append(f"bg_enc={f.bg_micro_encode_ms:.1f}ms", style="#94a3b8")
+        lines.append(irq_line)
 
     # Whisker Slots 1..4
     max_w = max(2, height - len(lines) - 2)
@@ -549,10 +583,17 @@ def _render_strace_and_jev(ctrl: KVTopController, width: int, height: int) -> Pa
     # Microsecond MMU opcode stream
     max_events = max(2, height - 4)
     for ev in f.strace[-max_events:]:
-        st_col = (
-            "#f43f5e" if ev.status == "BLOCK"
-            else ("#fbbf24" if ev.status == "WARN" else ("#a78bfa" if ev.status == "FORK" else "#34d399"))
-        )
+        if ev.op == "KV_GREP":
+            st_col = "#38bdf8"
+        elif ev.op == "KV_WAIT":
+            st_col = "#fbbf24"
+        elif ev.op == "IRQ_ACK":
+            st_col = "#22d3ee"
+        else:
+            st_col = (
+                "#f43f5e" if ev.status == "BLOCK"
+                else ("#fbbf24" if ev.status == "WARN" else ("#a78bfa" if ev.status == "FORK" else "#34d399"))
+            )
         et = Text(no_wrap=True, overflow="ellipsis")
         et.append(f"{ev.ts_us:7d}µs ", style="#64748b")
         et.append(f"{ev.op:<14} ", style=f"bold {st_col}")

@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 ZERO_TORCH_OK: bool = True
 SCHEMA_VERSION: str = "kv_frame/v1"
+KV_GREP_OPCODES: Tuple[str, ...] = ("KV_GREP", "KV_WAIT", "IRQ_ACK")
 
 
 def assert_zero_torch() -> None:
@@ -125,7 +126,7 @@ class KVPage:
 
 @dataclass
 class Zone1Chip:
-    kind: str  # "+KV_FIX" | "-KV_NOT"
+    kind: str  # "+KV_FIX" | "-KV_NOT" | "+IRQ_ACK"
     label: str
     slots: int = 32
     strength: float = 1.0
@@ -369,6 +370,9 @@ class KVFrame:
     attn_temp: float = 1.0
     timestamp_ms: float = 0.0
     event_note: str = ""
+    zone1_irq_state: str = ""  # "" | "GREP" | "WAIT" | "SPEC_FORK" | "IRQ_ACK" | "RESUMED"
+    critical_pause_ms: float = 0.0
+    bg_micro_encode_ms: float = 0.0
     schema: str = SCHEMA_VERSION
 
     def live_page_count(self) -> int:
@@ -412,6 +416,12 @@ class KVFrame:
             d["attn_temp"] = round(self.attn_temp, 3)
         if self.event_note:
             d["event_note"] = self.event_note[:48] if compact else self.event_note
+        if self.zone1_irq_state or not compact:
+            d["irq" if compact else "zone1_irq_state"] = self.zone1_irq_state
+        if self.critical_pause_ms > 0.0 or not compact:
+            d["cp_ms" if compact else "critical_pause_ms"] = round(self.critical_pause_ms, 3)
+        if self.bg_micro_encode_ms > 0.0 or not compact:
+            d["bg_ms" if compact else "bg_micro_encode_ms"] = round(self.bg_micro_encode_ms, 2)
         return d
 
     def to_json(self, compact: bool = True) -> str:
@@ -452,6 +462,9 @@ class KVFrame:
             token_stream=tokens,
             deref=DerefInfo.from_dict(data.get("deref", {})),
             event_note=str(data.get("event_note", "")),
+            zone1_irq_state=str(data.get("zone1_irq_state", data.get("irq", ""))),
+            critical_pause_ms=float(data.get("critical_pause_ms", data.get("cp_ms", 0.0))),
+            bg_micro_encode_ms=float(data.get("bg_micro_encode_ms", data.get("bg_ms", 0.0))),
         )
 
     @classmethod

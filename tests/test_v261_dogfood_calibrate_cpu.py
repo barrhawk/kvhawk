@@ -418,3 +418,104 @@ def test_feedback_sanitized_zero_path_leak_and_star_prompt_once(tmp_path, monkey
     rc2, out2 = _main(capsys, "stats", str(secret_repo), "--savings", "--mode", "lexical")
     assert rc2 == 0
     assert "github.com/barrhawk/kvhawk" not in out2
+
+
+# ---- v2.7.0 MCP dogfood wiring ------------------------------------------------
+
+def _rows(home: Path) -> list[dict]:
+    p = home / "dogfood.jsonl"
+    if not p.is_file():
+        return []
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def _mcp_call(srv, name: str, args: dict) -> dict:
+    return srv.handle_message({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": name, "arguments": args},
+    })
+
+
+def _mcp_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for i in range(3):
+        (repo / f"mod{i}.py").write_text(
+            f"def handler_{i}(x):\n    return x * {i + 2}\n" + "# pad\n" * 60, encoding="utf-8")
+    return repo
+
+
+def test_mcp_tools_call_logs_and_status_does_not(tmp_path, monkeypatch):
+    from kvhawk.mcp_server import MCPServer
+    from kvhawk.workspace import KVHawkWorkspace
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("KVHAWK_HOME", str(home))
+    monkeypatch.delenv("KVHAWK_NO_LOG", raising=False)
+    repo = _mcp_repo(tmp_path)
+    ws = KVHawkWorkspace(repo_path=str(repo), mode="lexical", persist=False, watch=False, git_layers=False)
+    try:
+        srv = MCPServer(ws)
+        _mcp_call(srv, "kvhawk_status", {})
+        assert _rows(home) == []
+        _mcp_call(srv, "kvhawk_search", {"query": "handler"})
+        _mcp_call(srv, "kvhawk_brief", {"task": "handler multiply"})
+        _mcp_call(srv, "kvhawk_read", {"rel_path": "mod0.py"})
+        rows = _rows(home)
+        assert [r["cmd"] for r in rows] == ["search", "brief", "read"]
+        for r in rows:
+            assert r["source"] == "mcp"
+            assert r["backend"] == "local"
+            assert r["session_id"] == srv._session_id
+            assert "query" not in r and "handler" not in json.dumps(r)
+        assert rows[0]["n_files"] >= 1
+        assert any(r["brief_toks"] > 0 and r["full_toks"] > 0 for r in rows)
+    finally:
+        ws.close()
+
+
+def test_facade_does_not_double_log(tmp_path, monkeypatch):
+    from kvhawk.facade import DailyWorkspace
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("KVHAWK_HOME", str(home))
+    monkeypatch.delenv("KVHAWK_NO_LOG", raising=False)
+    repo = _mcp_repo(tmp_path)
+    dw = DailyWorkspace(str(repo), mode="lexical")
+    try:
+        assert dw.server._log_dogfood is False
+        dw.brief("handler multiply")
+        rows = _rows(home)
+        assert len([r for r in rows if r["cmd"] == "brief"]) == 1
+        assert rows[0].get("source") == "facade"
+    finally:
+        dw.close()
+
+
+def test_pytest_guard_no_pollution_without_kvhawk_home(tmp_path, monkeypatch):
+    monkeypatch.delenv("KVHAWK_HOME", raising=False)
+    monkeypatch.delenv("KVHAWK_NO_LOG", raising=False)
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "x")
+    monkeypatch.setattr(dogfood, "_dogfood_log_path", lambda: tmp_path / "dogfood.jsonl")
+    dogfood.log_dogfood_event("search", tmp_path, "lexical", 1.0)
+    assert not (tmp_path / "dogfood.jsonl").exists()
+    monkeypatch.setenv("KVHAWK_HOME", str(tmp_path))
+    dogfood.log_dogfood_event("search", tmp_path, "lexical", 1.0)
+    assert (tmp_path / "dogfood.jsonl").exists()
+
+
+def test_format_and_summarize_legacy_and_mcp_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("KVHAWK_HOME", str(tmp_path))
+    legacy = {"ts": "2026-01-01T00:00:00+00:00", "cmd": "brief", "repo": "r", "mode": "lexical",
+              "elapsed_ms": 12, "brief_toks": 10, "full_toks": 100, "hits": 2, "exts": [".py"]}
+    new = dict(legacy, cmd="search", source="mcp", backend="uds", session_id="ab12", n_files=2)
+    (tmp_path / "dogfood.jsonl").write_text(
+        json.dumps(legacy) + "\n" + json.dumps(new) + "\n", encoding="utf-8")
+    l1, l2 = dogfood.format_dogfood_line(legacy), dogfood.format_dogfood_line(new)
+    for line in (l1, l2):
+        line.encode("cp1252")
+        line.encode("ascii")
+    assert not l1.startswith("[uds]") and l2.startswith("[uds] ")
+    s = dogfood.summarize_dogfood()
+    assert s["total_calls"] == 2
+    assert s["by_source"] == {"mcp": 1} and s["by_backend"] == {"uds": 1}

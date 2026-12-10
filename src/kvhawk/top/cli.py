@@ -16,7 +16,7 @@ from .benchmark import benchmark_trace, diff_traces
 from .breakpoints import parse_breakpoint
 from .cartridges import scan_cartridges
 from .controller import KVTopController
-from .demos import generate_demo1_trace, generate_demo2_trace, run_demo_trace
+from .demos import generate_demo1_trace, generate_demo2_trace, generate_demo3_trace, run_demo_trace
 from .mcp_server import KVHawkMCPServer
 from .monitor import (
     get_profile,
@@ -56,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     src = p.add_mutually_exclusive_group()
     src.add_argument("--demo1", action="store_true", help="Run Demo 1 (Superthread + HeadMem Sonar + Surgical Pop-Out)")
     src.add_argument("--demo2", action="store_true", help="Run Demo 2 (Async Whisker + Taint Firewall + .kvnots + R1->R2)")
+    src.add_argument("--demo3", action="store_true", help="Run Demo 3 (KV_GREP <1.5ms + KV_WAIT/CoW Spec Fork + Zone-1 0.075ms IRQ_ACK)")
     src.add_argument("--demo-menu", action="store_true", help="Open Interactive Demo & Replay Player Menu on startup")
     src.add_argument("--replay", metavar="TRACE_JSONL", help="Replay a kv_frame/v1 JSONL trace file")
     src.add_argument("--connect", metavar="URL", help="Connect to a live KVStreamServer (e.g. http://127.0.0.1:8765)")
@@ -63,7 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p.add_argument("--host", default="127.0.0.1", help="Target host/IP for --popthehood (default: 127.0.0.1)")
     p.add_argument("--max", dest="max_mode", action="store_true", help="Start in 24-bit TrueColor Braille Max Mode")
-    p.add_argument("--export-demo", nargs=2, metavar=("DEMO", "OUT_JSONL"), help="Export demo1 or demo2 to JSONL and exit")
+    p.add_argument("--export-demo", nargs=2, metavar=("DEMO", "OUT_JSONL"), help="Export demo1, demo2, or demo3 to JSONL and exit")
     p.add_argument("--record", metavar="OUT_JSONL", help="Record displayed frames to a kv_frame/v1 JSONL file")
     p.add_argument("--override-log", metavar="PATH", help="JSONL log path for human/AI Tri-Control overrides (DreamCycle RLVR)")
 
@@ -78,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db-path", default=None, metavar="PATH", help="SQLite telemetry DB path (default: ~/.kvhawk/telemetry.db)")
     p.add_argument("--cartridge-dir", action="append", default=[], metavar="DIR", help="Additional cartridge directory to scan (repeatable)")
     p.add_argument("--kind", default="kvskill", metavar="KIND", help="Workshop cartridge kind (kvskill|kvnots|kv_fix)")
-    p.add_argument("--from-trace", default="demo2", metavar="TRACE", help="Workshop source trace (demo1|demo2|path.jsonl)")
+    p.add_argument("--from-trace", default="demo2", metavar="TRACE", help="Workshop source trace (demo1|demo2|demo3|path.jsonl)")
     p.add_argument("--model", default=None, metavar="MODEL", help="Optional model filter for trends")
 
     # Benchmark, Diff, Inject, Speculate, MCP
@@ -135,7 +136,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.subcmd == "workshop":
         src = args.from_trace
-        w_frames = run_demo_trace(src) if src in ("demo1", "demo2") else load_trace_jsonl(src)
+        w_frames = run_demo_trace(src) if src in ("demo1", "demo2", "demo3") else load_trace_jsonl(src)
         prof = get_profile(args.norm)
         res = run_workshop(w_frames, kind=args.kind, out_dir=args.out, profile=prof)
         if args.as_json:
@@ -191,7 +192,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # 2. --learn-norm
     if args.learn_norm:
-        src_frames = run_demo_trace(args.learn_norm) if args.learn_norm in ("demo1", "demo2") else load_trace_jsonl(args.learn_norm)
+        src_frames = run_demo_trace(args.learn_norm) if args.learn_norm in ("demo1", "demo2", "demo3") else load_trace_jsonl(args.learn_norm)
         learned = learn_norm_from_trace(src_frames, name=Path(args.learn_norm).stem)
         if args.out:
             saved = save_profile(args.out, learned)
@@ -206,8 +207,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     # 3. --diff
     if args.diff:
         a_path, b_path = args.diff
-        fa = run_demo_trace(a_path) if a_path in ("demo1", "demo2") else load_trace_jsonl(a_path)
-        fb = run_demo_trace(b_path) if b_path in ("demo1", "demo2") else load_trace_jsonl(b_path)
+        fa = run_demo_trace(a_path) if a_path in ("demo1", "demo2", "demo3") else load_trace_jsonl(a_path)
+        fb = run_demo_trace(b_path) if b_path in ("demo1", "demo2", "demo3") else load_trace_jsonl(b_path)
         prof = get_profile(args.norm)
         res = diff_traces(fa, fb, profile=prof)
         if args.as_json:
@@ -253,6 +254,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         source_mode = "REPLAY"
     elif args.demo2:
         frames = generate_demo2_trace()
+        source_mode = "DEMO"
+    elif args.demo3:
+        frames = generate_demo3_trace()
         source_mode = "DEMO"
     else:
         frames = generate_demo1_trace()

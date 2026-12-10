@@ -102,6 +102,36 @@ def _open_workspace(
     return ws
 
 
+def _search_dogfood_metrics(target: Any, hits: list) -> tuple[int, int, int, float | None]:
+    """Privacy-safe numbers only: (brief_toks, full_toks, n_files, top_score)."""
+    paths: list[str] = []
+    snippet_chars = 0
+    top: float | None = None
+    for h in hits:
+        if not isinstance(h, dict):
+            continue
+        p = h.get("file") or h.get("rel_path")
+        if p and str(p) not in paths:
+            paths.append(str(p))
+        snippet_chars += len(str(h.get("text") or h.get("snippet") or ""))
+        for k in ("score", "fused_score", "rerank_score"):
+            v = h.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                top = float(v) if top is None else max(top, float(v))
+                break
+    full_bytes = 0
+    try:
+        root = Path(str(target)).expanduser()
+        for p in paths:
+            try:
+                full_bytes += (root / p).stat().st_size
+            except OSError:
+                pass
+    except Exception:
+        pass
+    return snippet_chars // 4, full_bytes // 4, len(paths), top
+
+
 def main(argv: list[str] | None = None):
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "top":
@@ -672,7 +702,8 @@ def main(argv: list[str] | None = None):
             _hits = sres.get("hits") or [] if isinstance(sres, dict) else []
             _exts = sorted({Path(str(h.get("file") or h.get("rel_path"))).suffix.lower() for h in _hits if isinstance(h, dict) and (h.get("file") or h.get("rel_path"))})
             if _is_repo_dir(args.target):
-                log_dogfood_event("search", args.target, args.mode, (_time.perf_counter() - _t0) * 1000.0, hits=len(_hits), exts=[e for e in _exts if e])
+                _bt, _ft, _nf, _ts = _search_dogfood_metrics(args.target, _hits)
+                log_dogfood_event("search", args.target, args.mode, (_time.perf_counter() - _t0) * 1000.0, brief_toks=_bt, full_toks=_ft, hits=len(_hits), exts=[e for e in _exts if e], n_files=_nf, top_score=_ts, source="cli")
             _print_json(sres)
         finally:
             ws.close()

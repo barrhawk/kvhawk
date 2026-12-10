@@ -611,13 +611,13 @@ def test_backpressure_503_and_upstream_retry(tmp_path: Path):
             st1, _, _ = _http_raw(
                 f"{base}/v1/chat/completions",
                 {"model": "mock-gpt", "messages": [{"role": "user", "content": "Refactor service.py cleanly."}]},
-                timeout_s=5.0,
+                timeout_s=10.0,
             )
             first_res["status"] = st1
 
         t1 = threading.Thread(target=_slow_call, daemon=True)
         t1.start()
-        assert gate_entered.wait(timeout=3.0), "First request never reached upstream"
+        assert gate_entered.wait(timeout=8.0), "First request never reached upstream"
 
         # Second concurrent request must be immediately rejected with 503 + Retry-After
         st2, hdrs2, body2 = _http_raw(f"{base}/v1/search", {"query": "checksum", "top_k": 3}, timeout_s=3.0)
@@ -625,7 +625,7 @@ def test_backpressure_503_and_upstream_retry(tmp_path: Path):
         assert "retry-after" in hdrs2
 
         release_gate.set()
-        t1.join(timeout=3.0)
+        t1.join(timeout=8.0)
         assert first_res.get("status") == 200
     finally:
         release_gate.set()

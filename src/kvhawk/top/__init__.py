@@ -11,7 +11,7 @@ from .benchmark import BENCHMARK_SCHEMA, DIFF_SCHEMA, benchmark_trace, diff_trac
 from .breakpoints import BreakpointHit, LatentBreakpoint, evaluate_breakpoints, parse_breakpoint
 from .cartridges import CartridgeMeta, compare_cartridges, inspect_cartridge, scan_cartridges
 from .controller import KVTopController
-from .demos import generate_demo1_trace, generate_demo2_trace, run_demo_trace
+from .demos import generate_demo1_trace, generate_demo2_trace, generate_demo3_trace, run_demo_trace
 from .emitter import KVFrameRingEmitter
 from .mcp_server import MCP_PROTOCOL_VERSION, TOOLS_SPEC, KVHawkMCPServer
 from .telemetry_store import DEFAULT_DB_PATH, TelemetryStore, save_trace_compressed
@@ -38,6 +38,7 @@ from .popthehood import (
     probe_hood,
 )
 from .protocol import (
+    KV_GREP_OPCODES,
     SCHEMA_VERSION,
     ZERO_TORCH_OK,
     CoWBranch,
@@ -64,6 +65,7 @@ __all__ = [
     "__version__",
     "ZERO_TORCH_OK",
     "SCHEMA_VERSION",
+    "KV_GREP_OPCODES",
     "BENCHMARK_SCHEMA",
     "DIFF_SCHEMA",
     "MCP_PROTOCOL_VERSION",
@@ -125,6 +127,7 @@ __all__ = [
     "load_trace_jsonl",
     "generate_demo1_trace",
     "generate_demo2_trace",
+    "generate_demo3_trace",
     "run_demo_trace",
     "benchmark_trace",
     "diff_traces",

@@ -17,6 +17,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
+
 DEFAULT_CALIBRATION_FACTOR = 0.48  # Conservative empirical agent factor (~-47.5% A/B)
 MAX_LOG_BYTES = 20 * 1024 * 1024  # 20 MB rotation threshold
 
@@ -73,7 +78,13 @@ def _config_path() -> Path:
 
 
 def _logging_disabled() -> bool:
-    return os.environ.get("KVHAWK_NO_LOG", "").strip().lower() in ("1", "true", "yes")
+    if os.environ.get("KVHAWK_NO_LOG", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if os.environ.get("KVHAWK_NO_DOGFOOD_LOG", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("KVHAWK_HOME"):
+        return True
+    return False
 
 
 def _canon_repo(repo: str | Path | None) -> str:
@@ -178,6 +189,14 @@ def log_dogfood_event(
     hits: int = 0,
     exts: Iterable[str] = (),
     err: Any = None,
+    *,
+    source: str | None = None,
+    backend: str | None = None,
+    session_id: str | None = None,
+    top_score: float | None = None,
+    n_files: int | None = None,
+    reranker_active: bool | None = None,
+    cache_hit: bool | None = None,
 ) -> None:
     """Append a single compact JSON event to KVHAWK_HOME/dogfood.jsonl. Never raises."""
     if _logging_disabled():
@@ -185,12 +204,6 @@ def log_dogfood_event(
     try:
         log_path = _dogfood_log_path()
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            if log_path.is_file() and log_path.stat().st_size > MAX_LOG_BYTES:
-                backup = log_path.with_name(f"{log_path.name}.1")
-                os.replace(log_path, backup)
-        except OSError:
-            pass
 
         entry: dict[str, Any] = {
             "ts": datetime.now(timezone.utc).isoformat(),
@@ -203,12 +216,50 @@ def log_dogfood_event(
             "hits": max(0, int(hits or 0)),
             "exts": _sanitize_exts(exts),
         }
+        if source:
+            entry["source"] = re.sub(r"[^A-Za-z0-9_.-]", "", str(source))[:32]
+        if backend:
+            entry["backend"] = re.sub(r"[^A-Za-z0-9_.-]", "", str(backend))[:32]
+        if session_id:
+            sid = re.sub(r"[^A-Za-z0-9_.-]", "", str(session_id))[:32]
+            if sid:
+                entry["session_id"] = sid
+        if top_score is not None:
+            entry["top_score"] = round(float(top_score), 4)
+        if n_files is not None:
+            entry["n_files"] = max(0, int(n_files))
+        if reranker_active is not None:
+            entry["reranker_active"] = bool(reranker_active)
+        if cache_hit is not None:
+            entry["cache_hit"] = bool(cache_hit)
         err_s = _sanitize_err(err)
         if err_s is not None:
             entry["err"] = err_s
         line = json.dumps(entry, separators=(",", ":"), default=str) + "\n"
-        with open(log_path, "a", encoding="utf-8") as fh:
-            fh.write(line)
+
+        lock_fh = None
+        try:
+            if fcntl is not None:
+                try:
+                    lock_fh = open(log_path.with_name(".dogfood.lock"), "a", encoding="utf-8")
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+                except OSError:
+                    lock_fh = None
+            try:
+                if log_path.is_file() and log_path.stat().st_size > MAX_LOG_BYTES:
+                    backup = log_path.with_name(f"{log_path.name}.1")
+                    os.replace(log_path, backup)
+            except OSError:
+                pass
+            with open(log_path, "a", encoding="utf-8") as fh:
+                fh.write(line)
+        finally:
+            if lock_fh is not None:
+                try:
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)  # type: ignore[union-attr]
+                except OSError:
+                    pass
+                lock_fh.close()
     except Exception:
         pass
 
@@ -270,6 +321,8 @@ def summarize_dogfood(
 
     by_cmd: dict[str, int] = {}
     by_ext: dict[str, int] = {}
+    by_source: dict[str, int] = {}
+    by_backend: dict[str, int] = {}
     total_brief_toks = 0
     total_full_toks = 0
     zero_hit_calls = 0
@@ -278,6 +331,12 @@ def summarize_dogfood(
     for ev in events:
         cmd = str(ev.get("cmd") or "unknown")
         by_cmd[cmd] = by_cmd.get(cmd, 0) + 1
+        if ev.get("source"):
+            k = str(ev["source"])
+            by_source[k] = by_source.get(k, 0) + 1
+        if ev.get("backend"):
+            k = str(ev["backend"])
+            by_backend[k] = by_backend.get(k, 0) + 1
         total_brief_toks += max(0, int(ev.get("brief_toks") or 0))
         total_full_toks += max(0, int(ev.get("full_toks") or 0))
         if int(ev.get("hits") or 0) == 0:
@@ -313,6 +372,8 @@ def summarize_dogfood(
         "p95_ms": round(_percentile(latencies, 95.0), 2),
         "zero_hit_calls": zero_hit_calls,
         "by_ext": by_ext,
+        "by_source": by_source,
+        "by_backend": by_backend,
         "simulated_usd_saved": simulated_usd_saved,
     }
 
@@ -607,7 +668,12 @@ def format_dogfood_line(ev: dict[str, Any]) -> str:
         flags.append(f"[ERR: {ev['err']}]")
     flag_part = (" " + " ".join(flags)) if flags else ""
 
-    return f"[{hhmmss}] {cmd} | {ms_str} | {tok_part} | {hits} hits{ext_part}{flag_part}"
+    pfx = ""
+    if ev.get("backend") == "uds":
+        pfx = "[uds] "
+    elif ev.get("source"):
+        pfx = "[" + re.sub(r"[^A-Za-z0-9_.-]", "?", str(ev["source"])) + "] "
+    return f"{pfx}[{hhmmss}] {cmd} | {ms_str} | {tok_part} | {hits} hits{ext_part}{flag_part}"
 
 
 def read_recent_dogfood_events(limit: int = 20) -> list[dict[str, Any]]:

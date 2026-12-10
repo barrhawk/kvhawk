@@ -1228,6 +1228,13 @@ def _hydrate_proxy_repo_identity(backend: Any) -> None:
         pass
 
 
+_DOGFOOD_MCP_TOOLS = frozenset({
+    "kvhawk_search", "kvhawk_brief", "kvhawk_read", "kvhawk_graph", "kvhawk_impact",
+    "kvhawk_preflight", "kvhawk_select_tests", "kvhawk_remember", "kvhawk_recall",
+    "kvhawk_forget", "kvhawk_handoff", "kvhawk_pickup",
+})
+
+
 class MCPServer:
     """Minimal spec-compliant MCP JSON-RPC 2.0 handler over any local or remote KVHawk backend."""
 
@@ -1244,8 +1251,14 @@ class MCPServer:
         chief_of_staff: Any | None = None,
         store_dir: str | Path | None = None,
         agent_bus: Any | None = None,
+        log_dogfood: bool = True,
+        dogfood_source: str = "mcp",
+        session_id: str | None = None,
     ):
         self.backend = backend
+        self._log_dogfood = bool(log_dogfood)
+        self._dogfood_source = str(dogfood_source or "mcp")
+        self._session_id = str(session_id) if session_id else os.urandom(4).hex()
         prof = str(profile or "full").strip().lower()
         self.profile = prof if prof in ("agent", "daily") else "full"
         self._savings_totals = {"calls": 0, "returned_tokens_est": 0, "baseline_tokens_est": 0}
@@ -1259,6 +1272,90 @@ class MCPServer:
         self._agent_bus = agent_bus
         self._store_dir = Path(store_dir).expanduser().resolve() if store_dir is not None else None
         self._active_root: str | None = None
+
+    def _dogfood_log(self, tname: Any, targs: Any, out: Any, t0: float, err: Any) -> None:
+        """Privacy-safe dogfood row for real work tools. Never raises."""
+        try:
+            if not self._log_dogfood or tname not in _DOGFOOD_MCP_TOOLS:
+                return
+            from .dogfood import log_dogfood_event
+
+            ms = (time.perf_counter() - t0) * 1000.0
+            b = self.backend
+            backend_kind = "uds" if isinstance(b, _UnixMCPClient) else "remote_http" if isinstance(b, _RemoteKVHawkClient) else "local"
+            repo = self._active_root or getattr(b, "repo_path", None) or getattr(b, "workspace_root", None) or "unknown"
+            mode = getattr(b, "mode", None)
+            mode = mode if isinstance(mode, str) and mode else "mcp"
+            btoks = ftoks = hits = 0
+            exts: list[str] = []
+            nfiles = None
+            top = None
+            reranker = getattr(b, "reranker_active", None)
+            if not isinstance(reranker, bool):
+                reranker = None
+            if isinstance(out, dict):
+                sv = out.get("_kvhawk_savings")
+                if isinstance(sv, dict):
+                    btoks = int(sv.get("returned_tokens_est") or 0)
+                    ftoks = int(sv.get("baseline_tokens_est") or 0)
+                hl = out.get("hits")
+                if not isinstance(hl, list):
+                    hl = out.get("results") if isinstance(out.get("results"), list) else None
+                paths: list[str] = []
+                scores: list[float] = []
+                if hl is not None:
+                    hits = len(hl)
+                    for h in hl:
+                        if not isinstance(h, dict):
+                            continue
+                        p = h.get("file") or h.get("rel_path") or h.get("path")
+                        if p and str(p) not in paths:
+                            paths.append(str(p))
+                        for k in ("score", "fused_score", "rerank_score"):
+                            v = h.get(k)
+                            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                                scores.append(float(v))
+                                break
+                if not paths:
+                    for key in ("rel_path", "file", "path"):
+                        if isinstance(out.get(key), str) and out[key]:
+                            paths = [out[key]]
+                            break
+                    for key in ("files", "paths"):
+                        if isinstance(out.get(key), list):
+                            paths = [str(x) for x in out[key] if isinstance(x, str)]
+                            break
+                if paths:
+                    nfiles = len(paths)
+                    exts = sorted({Path(p).suffix.lower() for p in paths if Path(p).suffix})
+                if hl is None and paths:
+                    hits = len(paths)
+                if scores:
+                    top = scores[0]
+                if isinstance(out.get("reranker_active"), bool):
+                    reranker = out["reranker_active"]
+            sid = None
+            if isinstance(targs, dict) and targs.get("session_id"):
+                sid = str(targs.get("session_id"))
+            log_dogfood_event(
+                tname[len("kvhawk_"):],
+                repo,
+                mode,
+                ms,
+                brief_toks=btoks,
+                full_toks=ftoks,
+                hits=hits,
+                exts=exts,
+                err=err,
+                source=self._dogfood_source,
+                backend=backend_kind,
+                session_id=sid or self._session_id,
+                top_score=top,
+                n_files=nfiles,
+                reranker_active=reranker,
+            )
+        except Exception:
+            pass
 
     def _get_chief_of_staff(self) -> Any:
         if self._chief_of_staff is None:
@@ -1831,9 +1928,11 @@ class MCPServer:
             elif method == "tools/call":
                 tname = params.get("name", "")
                 targs = params.get("arguments") or {}
+                _t0 = time.perf_counter()
                 try:
                     out = self._call_tool(tname, targs)
                     out = self._attach_savings(tname, out)
+                    self._dogfood_log(tname, targs, out, _t0, None)
                     if tname in ("kvhawk_status", "kvhawk_stats") and isinstance(out, dict):
                         out = dict(out)
                         out["session_savings"] = self._session_savings()
@@ -1888,6 +1987,7 @@ class MCPServer:
                         "isError": False,
                     }
                 except Exception as exc:
+                    self._dogfood_log(tname, targs, None, _t0, exc)
                     result = {
                         "content": [{"type": "text", "text": f"Error: {exc}"}],
                         "isError": True,

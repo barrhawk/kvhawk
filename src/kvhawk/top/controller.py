@@ -18,7 +18,7 @@ from .breakpoints import (
     evaluate_breakpoints,
     parse_breakpoint,
 )
-from .demos import generate_demo1_trace, generate_demo2_trace
+from .demos import generate_demo1_trace, generate_demo2_trace, generate_demo3_trace
 from .monitor import (
     PRESET_PROFILES,
     DevianceReport,
@@ -466,6 +466,7 @@ class KVTopController:
         items: List[Dict[str, str]] = [
             {"id": "demo1", "label": "Demo 1: Superthread + HeadMem Sonar (19,416x) + Surgical Pop-Out", "kind": "demo"},
             {"id": "demo2", "label": "Demo 2: Async Whisker 1/2/3 + Taint Firewall + .kvnots + +KV_FIX", "kind": "demo"},
+            {"id": "demo3", "label": "Demo 3: KV_GREP (<1.5ms, 20,764x Sonar) + KV_WAIT/CoW + Zone-1 IRQ_ACK", "kind": "demo"},
         ]
         repo_root = Path(__file__).resolve().parents[3]
         search_dirs = [
@@ -494,6 +495,9 @@ class KVTopController:
             self.source_mode = "DEMO"
         elif item["id"] == "demo2":
             new_frames = generate_demo2_trace()
+            self.source_mode = "DEMO"
+        elif item["id"] == "demo3":
+            new_frames = generate_demo3_trace()
             self.source_mode = "DEMO"
         else:
             new_frames = load_trace_jsonl(item["id"])
@@ -552,6 +556,7 @@ class KVTopController:
             if seed_demos_if_empty and store.episode_count() == 0:
                 store.ingest_trace(generate_demo1_trace(), source="DEMO", checkpoint_tag="ckpt-demo1")
                 store.ingest_trace(generate_demo2_trace(), source="DEMO", checkpoint_tag="ckpt-demo2")
+                store.ingest_trace(generate_demo3_trace(), source="DEMO", checkpoint_tag="ckpt-demo3")
             return store.trend_summary()
         finally:
             store.close()
@@ -973,6 +978,47 @@ class KVTopController:
             self._log_override("ROLLBACK", rolled, detail)
             self.status_banner = detail
             return {"op": op, "branch": rolled}
+
+        if op == "KV_GREP":
+            page = self._find_page(target)
+            pid = page.id if page else str(target or "p1")
+            fn_id = str(cmd.get("fn_id", "run_pytest"))
+            pause_ms = float(cmd.get("pause_ms", 1.38))
+            frame.zone1_irq_state = "GREP"
+            frame.critical_pause_ms = round(pause_ms, 3)
+            detail = f"{pause_ms:.2f}ms 20,764x Sonar -> {fn_id}"
+            self._append_strace("KV_GREP", pid, detail, "OK")
+            self._log_override("KV_GREP", pid, detail)
+            self.status_banner = detail
+            return {"op": op, "target": pid, "fn_id": fn_id, "critical_pause_ms": frame.critical_pause_ms}
+
+        if op == "KV_WAIT":
+            bg_ms = float(cmd.get("bg_ms", 24.0))
+            frame.zone1_irq_state = "WAIT"
+            frame.bg_micro_encode_ms = round(bg_ms, 2)
+            detail = f"0 GPU burn, 0 JSON tok (bg={bg_ms:.1f}ms)"
+            self._append_strace("KV_WAIT", str(target or "bg:0"), detail, "WARN")
+            self._log_override("KV_WAIT", str(target or "bg:0"), detail)
+            self.status_banner = detail
+            return {"op": op, "zone1_irq_state": frame.zone1_irq_state, "bg_micro_encode_ms": frame.bg_micro_encode_ms}
+
+        if op == "IRQ_ACK":
+            label = str(cmd.get("label", "pytest_pass_16t"))
+            splice_ms = float(cmd.get("splice_ms", 3.8))
+            irq_ms = float(cmd.get("irq_ms", 0.075))
+            frame.zone1_irq_state = "IRQ_ACK"
+            frame.critical_pause_ms = round(splice_ms + irq_ms, 3)
+            frame.zone1.append(Zone1Chip("+IRQ_ACK", label, slots=16, strength=1.0, active=True))
+            detail = f"{splice_ms:.1f}ms splice + {irq_ms:.3f}ms IRQ -> resume"
+            self._append_strace("IRQ_ACK", "zone1", detail, "OK")
+            self._log_override("IRQ_ACK", "zone1", detail)
+            self.status_banner = detail
+            return {
+                "op": op,
+                "label": label,
+                "zone1_irq_state": frame.zone1_irq_state,
+                "critical_pause_ms": frame.critical_pause_ms,
+            }
 
         if op == "FIRE_WHISKER":
             slot_num = int(cmd.get("slot", target or 1))

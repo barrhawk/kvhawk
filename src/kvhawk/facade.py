@@ -120,7 +120,7 @@ class DailyWorkspace:
         if self._server is None:
             from .mcp_server import MCPServer
 
-            self._server = MCPServer(self.engine, profile=self.profile)
+            self._server = MCPServer(self.engine, profile=self.profile, log_dogfood=False)
         return self._server
 
     def call(self, tool: str, **args: Any) -> Any:
@@ -156,6 +156,7 @@ class DailyWorkspace:
                 full_toks=f_toks,
                 hits=hits,
                 exts=exts,
+                source="facade",
             )
         return res
 
