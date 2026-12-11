@@ -94,6 +94,28 @@ def _render_header(ctrl: KVTopController, width: int) -> Text:
     return hdr
 
 
+def _render_savings_ticker(ctrl: KVTopController, width: int) -> Text:
+    stats = ctrl.get_header_ticker_stats()
+    tok_s = stats["line"]
+    # Colorize each segment while keeping exact ASCII text:
+    # Saved: 142K tok ($0.43 Sonnet) | Tainted: 1 | Skew: OK
+    t = Text(no_wrap=True, overflow="ellipsis")
+    parts = tok_s.split(" | ")
+    saved_part = parts[0] if len(parts) > 0 else tok_s
+    taint_part = parts[1] if len(parts) > 1 else "Tainted: 0"
+    skew_part = parts[2] if len(parts) > 2 else "Skew: OK"
+
+    t.append(" ")
+    t.append(saved_part, style="bold #34d399 on #0f172a")
+    t.append(" | ", style="#64748b on #0f172a")
+    taint_col = "bold #f43f5e on #0f172a" if stats["tainted_count"] > 0 else "#94a3b8 on #0f172a"
+    t.append(taint_part, style=taint_col)
+    t.append(" | ", style="#64748b on #0f172a")
+    skew_col = "bold #fbbf24 on #0f172a" if stats["skew_status"] != "OK" else "#34d399 on #0f172a"
+    t.append(skew_part, style=skew_col)
+    return t
+
+
 def _render_footer(ctrl: KVTopController, width: int) -> Text:
     foot = Text(no_wrap=True, overflow="ellipsis")
     if ctrl.active_speculation is not None:
@@ -103,11 +125,11 @@ def _render_footer(ctrl: KVTopController, width: int) -> Text:
         )
         return foot
     if width < 100:
-        keys = "m:Mode SPC:Frz i:Inj w:Spec B:Brk x:Fix d:Demo a:Agt F1/?:Help q:Quit"
+        keys = "m:Mode SPC:Frz D:Delta E:Card w:Spec B:Brk d:Demo F1/?:Help q:Quit"
     else:
         keys = (
-            "m:Mode  SPC:Frz  j/k:Sel  i:Inj  w:Spec  B:Break  x:Fixture  d:Demo  a:Agent  "
-            "p/e/t/n:MMU  b:Bisect  c:Cmp  1-4:Whk  F1/?:Help  q:Quit"
+            "m:Mode  SPC:Frz  j/k:Sel  D:Delta  E:Card  i:Inj  w:Spec  B:Break  x:Fix  d:Demo  a:Agt  "
+            "p/e/t/n:MMU  F1/?:Help  q:Quit"
         )
     foot.append(" " + keys, style="#94a3b8 on #0f172a")
     if ctrl.status_banner and width >= 100:
@@ -326,6 +348,106 @@ def _render_trends_overlay(ctrl: KVTopController, width: int, height: int) -> La
     return root
 
 
+def _render_frame_delta_overlay(ctrl: KVTopController, width: int, height: int) -> Layout:
+    delta = ctrl.compute_frame_delta()
+    lines: List[Text] = []
+    if not delta["has_prev"]:
+        lines.append(
+            Text(
+                f"Step #{delta['curr_step']}: no t-1 frame yet (advance '.' or mutate state to see t-1 -> t delta).",
+                style="#94a3b8",
+                no_wrap=True,
+                overflow="ellipsis",
+            )
+        )
+    else:
+        hdr_info = Text(no_wrap=True, overflow="ellipsis")
+        hdr_info.append(f"Transition: step #{delta['prev_step']} -> #{delta['curr_step']}", style="bold #38bdf8")
+        if delta["tier_change"]:
+            hdr_info.append(f"  | Tier: {delta['tier_change']}", style="bold #fbbf24")
+        if abs(delta["g1_delta"]) >= 0.05:
+            hdr_info.append(f"  | G1: {delta['g1_delta']:+.1f}%", style="#34d399")
+        lines.append(hdr_info)
+
+        # +mounted pages
+        mnt = delta["mounted_pages"]
+        t_mnt = Text(no_wrap=True, overflow="ellipsis")
+        t_mnt.append("+mounted: ", style="bold #34d399")
+        if mnt:
+            t_mnt.append(", ".join(f"+{m['id']}:{m['slab']}({m['attn_pct']:.0f}%)" for m in mnt[:4]), style="#86efac")
+        else:
+            t_mnt.append("(none)", style="#64748b")
+        lines.append(t_mnt)
+
+        # -evicted pages
+        evc = delta["evicted_pages"]
+        t_evc = Text(no_wrap=True, overflow="ellipsis")
+        t_evc.append("-evicted: ", style="bold #f43f5e")
+        if evc:
+            t_evc.append(", ".join(f"-{e['id']}:{e['slab']}({e['prev_attn_pct']:.0f}%->0)" for e in evc[:4]), style="#fca5a5")
+        else:
+            t_evc.append("(none)", style="#64748b")
+        lines.append(t_evc)
+
+        # Top +/-dAttn spikes
+        lines.append(Text("Top +/-Δattn spikes:", style="bold #fbbf24", no_wrap=True, overflow="ellipsis"))
+        spikes = delta["attn_spikes"][:4]
+        if spikes:
+            for sp in spikes:
+                st = Text(no_wrap=True, overflow="ellipsis")
+                col = "#34d399" if sp["delta_attn"] > 0 else "#f43f5e"
+                st.append(f"  {sp['id']} ({sp['slab'][:18]}): ", style="#e2e8f0")
+                st.append(f"{sp['delta_attn']:+.1f}% ", style=f"bold {col}")
+                st.append(f"({sp['prev_attn']:.1f}% -> {sp['curr_attn']:.1f}%)", style="#94a3b8")
+                lines.append(st)
+        else:
+            lines.append(Text("  (no attention shifts >= 0.5%)", style="#64748b"))
+
+        # taint: 0->1 flips
+        tflips = delta["taint_flips"]
+        t_taint = Text(no_wrap=True, overflow="ellipsis")
+        t_taint.append("Taint flips: ", style="bold #f43f5e")
+        if tflips:
+            t_taint.append(
+                ", ".join(f"{fl['id']} taint: {fl['transition']} ({fl['slab']})" for fl in tflips[:3]),
+                style="bold #fca5a5",
+            )
+        else:
+            t_taint.append("(none)", style="#64748b")
+        lines.append(t_taint)
+
+        # Self-Jev delta
+        sj = delta["self_jev_delta"]
+        t_sj = Text(no_wrap=True, overflow="ellipsis")
+        t_sj.append("Self-Jev delta: ", style="bold #a78bfa")
+        t_sj.append(
+            f"S1:{sj['ds1']:+.2f} S2:{sj['ds2']:+.2f} S3:{sj['ds3']:+.2f} "
+            f"[{sj['prev_decision']} -> {sj['curr_decision']}]",
+            style="#e2e8f0",
+        )
+        lines.append(t_sj)
+
+    panel = Panel(
+        Group(*lines),
+        title="[bold #38bdf8]FRAME DELTA (t-1 -> t) (D / ESC to close)[/]",
+        border_style="#38bdf8",
+        box=box.DOUBLE,
+        padding=(0, 1),
+    )
+    root = Layout()
+    root.split_column(
+        Layout(name="header", size=1),
+        Layout(name="ticker", size=1),
+        Layout(name="delta", ratio=1),
+        Layout(name="footer", size=1),
+    )
+    root["header"].update(_render_header(ctrl, width))
+    root["ticker"].update(_render_savings_ticker(ctrl, width))
+    root["delta"].update(panel)
+    root["footer"].update(Text(" D/ESC:Close Frame Delta  ./,:Step  q:Quit", style="bold #94a3b8 on #0f172a"))
+    return root
+
+
 def _render_cheatsheet_overlay(ctrl: KVTopController, width: int, height: int) -> Layout:
     def _ln(txt: str, style: str = "#e2e8f0") -> Text:
         return Text(txt, style=style, no_wrap=True, overflow="ellipsis")
@@ -335,11 +457,12 @@ def _render_cheatsheet_overlay(ctrl: KVTopController, width: int, height: int) -
         _ln("  m:Mode  SPC:Freeze  j/k:Sel  s:Sort  p/e/t/n:PIN/EVICT/TAINT/KVNOT"),
         _ln("  b/c/r:Bisect/Compact/Rollback  i/I:Inject Bias/Temp  1..4:Whisker"),
         _ln("  w/ENT/ESC:CoW Speculate/Commit/Discard  B:Breakpoint  x:Fixture"),
-        _ln("  L:Cartridges  S:Workshop  T:RSI Trends  a:Agent  d:Demo  F1/?:Help"),
-        _ln("  ./,:Step  +-:Speed  0:Restart  q:Quit"),
+        _ln("  D:Frame Delta (t-1->t)  E:Export Dark-Mode Card  L:Carts  S:Workshop"),
+        _ln("  T:RSI Trends  a:Agent  d:Demo  F1/?:Help  ./,:Step  +-:Speed  q:Quit"),
         _ln("CLI SUBCOMMANDS & FLAGS", "bold #34d399"),
         _ln("  ls-cartridges | workshop | trends | test <dir> | demo", "#cbd5e1"),
-        _ln("  --popthehood --learn-norm --on-deviance --break-on --fleet --diff --mcp", "#cbd5e1"),
+        _ln("  --attach --export-card --popthehood --learn-norm --on-deviance", "#cbd5e1"),
+        _ln("  --break-on --fleet --diff --mcp", "#cbd5e1"),
         _ln("MCP TOOLS (kvhawk-top --mcp, 16 tools)", "bold #a78bfa"),
         _ln("  kv_pop_the_hood, kv_snapshot, kv_expectation_check, kv_inject,", "#cbd5e1"),
         _ln("  kv_speculate, kv_bisect, kv_benchmark, kv_diff, kv_replay_slice,", "#cbd5e1"),
@@ -657,8 +780,8 @@ def _render_utility_mode(ctrl: KVTopController, width: int, height: int) -> Layo
     fleet_bar = _render_fleet_ribbon(ctrl, width)
     bp_bar = _render_breakpoint_banner(ctrl, width)
 
-    rows: List[Layout] = [Layout(name="header", size=1)]
-    used_h = 2
+    rows: List[Layout] = [Layout(name="header", size=1), Layout(name="ticker", size=1)]
+    used_h = 3
     if fleet_bar is not None:
         rows.append(Layout(name="fleet", size=1))
         used_h += 1
@@ -696,6 +819,7 @@ def _render_utility_mode(ctrl: KVTopController, width: int, height: int) -> Layo
     )
 
     root["header"].update(_render_header(ctrl, width))
+    root["ticker"].update(_render_savings_ticker(ctrl, width))
     if fleet_bar is not None:
         root["fleet"].update(fleet_bar)
     root["deviance"].update(_render_deviance_strip(ctrl, width))
@@ -866,8 +990,8 @@ def _render_max_mode(ctrl: KVTopController, width: int, height: int) -> Layout:
     fleet_bar = _render_fleet_ribbon(ctrl, width)
     bp_bar = _render_breakpoint_banner(ctrl, width)
 
-    rows: List[Layout] = [Layout(name="header", size=1)]
-    used_h = 2
+    rows: List[Layout] = [Layout(name="header", size=1), Layout(name="ticker", size=1)]
+    used_h = 3
     if fleet_bar is not None:
         rows.append(Layout(name="fleet", size=1))
         used_h += 1
@@ -905,6 +1029,7 @@ def _render_max_mode(ctrl: KVTopController, width: int, height: int) -> Layout:
     )
 
     root["header"].update(_render_header(ctrl, width))
+    root["ticker"].update(_render_savings_ticker(ctrl, width))
     if fleet_bar is not None:
         root["fleet"].update(fleet_bar)
     root["deviance"].update(_render_deviance_strip(ctrl, width))
@@ -932,6 +1057,8 @@ def render_frame(ctrl: KVTopController, width: int = 120, height: int = 36) -> R
         return _render_workshop_overlay(ctrl, width, height)
     if ctrl.active_overlay == "trends":
         return _render_trends_overlay(ctrl, width, height)
+    if ctrl.active_overlay == "frame_delta":
+        return _render_frame_delta_overlay(ctrl, width, height)
     if ctrl.mode == "max":
         return _render_max_mode(ctrl, width, height)
     return _render_utility_mode(ctrl, width, height)

@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .attach import format_savings_ticker, read_dogfood_ticker_stats
 from .breakpoints import (
     BreakpointHit,
     LatentBreakpoint,
@@ -61,6 +62,8 @@ class KVTopController:
         cartridge_dirs: Optional[List[Path | str]] = None,
         server_url: Optional[str] = None,
         agent_cmd: Optional[str] = None,
+        attach_session: Any = None,
+        card_dir: Optional[Path | str] = None,
     ) -> None:
         if not frames:
             raise ValueError("KVTopController requires at least one KVFrame")
@@ -83,18 +86,21 @@ class KVTopController:
         self.cartridge_dirs: Optional[List[Path]] = [Path(d) for d in cartridge_dirs] if cartridge_dirs else None
         self.server_url: Optional[str] = server_url
         self.agent_cmd: Optional[str] = agent_cmd
+        self.attach_session: Any = attach_session
+        self.card_dir: Optional[Path] = Path(card_dir) if card_dir else None
         self.override_history: List[Dict[str, Any]] = []
         self.watchdog_history: List[Dict[str, Any]] = []
         self.breakpoint_hits: List[BreakpointHit] = []
         self.active_breakpoint_hit: Optional[BreakpointHit] = None
         self._bp_cycle_idx: int = 0
-        self.active_overlay: Optional[str] = None  # None | "demo_menu" | "cheatsheet" | "cartridges" | "workshop" | "trends"
+        self.active_overlay: Optional[str] = None  # None | "demo_menu" | "cheatsheet" | "cartridges" | "workshop" | "trends" | "frame_delta"
         self.demo_menu_idx: int = 0
         self.cartridge_menu_idx: int = 0
         self.last_workshop_result: Optional[Dict[str, Any]] = None
         self.status_banner: str = ""
         self.active_speculation: Optional[SpeculativePreview] = None
         self._spec_cycle_idx: int = 0
+        self._prev_frame: Optional[KVFrame] = None
         self._active_frame: KVFrame = copy.deepcopy(self.frames[0])
         self.g1_history: List[float] = [self._active_frame.g1_pct]
         self.sonar_history: List[List[float]] = [list(self._active_frame.sonar_layers)]
@@ -117,6 +123,7 @@ class KVTopController:
 
     def _sync_active_from_cursor(self) -> None:
         self.active_speculation = None
+        self._prev_frame = copy.deepcopy(self.frames[self.cursor - 1]) if self.cursor > 0 else None
         self._active_frame = copy.deepcopy(self.frames[self.cursor])
         self._active_frame.frozen = self.frozen or self._active_frame.frozen
         self.g1_history.append(self._active_frame.g1_pct)
@@ -174,11 +181,180 @@ class KVTopController:
         return fired
 
     def push_live_frame(self, frame: KVFrame) -> None:
-        """Append a newly streamed live frame (used in LIVE / --connect / --popthehood mode)."""
+        """Append a newly streamed live frame (used in LIVE / --connect / --popthehood / --attach mode)."""
         self.frames.append(copy.deepcopy(frame))
         if not self.frozen:
             self.cursor = len(self.frames) - 1
             self._sync_active_from_cursor()
+
+    def poll_attach(self) -> List[KVFrame]:
+        """Poll attached `dogfood.jsonl` / daemon session for newly arrived frames."""
+        if self.attach_session is None:
+            return []
+        new_frames = self.attach_session.poll_new_frames()
+        for fr in new_frames:
+            self.push_live_frame(fr)
+        return new_frames
+
+    def get_header_ticker_stats(self) -> Dict[str, Any]:
+        """Return live savings, tainted count, and skew status for the 1-line header ticker."""
+        f = self._active_frame
+        if self.attach_session is not None:
+            return self.attach_session.ticker_stats(f)
+
+        tainted_n = sum(1 for p in f.pages if p.live and "TAINTED" in p.flags)
+        if f.taint_status == "ALERT" and tainted_n == 0:
+            tainted_n = 1
+        skew = (f.skew_status or "OK").upper()
+
+        if f.tokens_saved > 0 or f.usd_saved_sonnet > 0.0:
+            tok_saved = int(f.tokens_saved)
+            usd_saved = float(f.usd_saved_sonnet)
+        else:
+            df = read_dogfood_ticker_stats()
+            if df["exists"]:
+                tok_saved = int(df["calibrated_tokens_saved"])
+                usd_saved = float(df["usd_saved_sonnet"])
+                if df["skew_status"] != "OK" and skew == "OK":
+                    skew = str(df["skew_status"])
+            else:
+                tok_saved = 0
+                usd_saved = 0.0
+
+        return {
+            "tokens_saved": tok_saved,
+            "usd_saved_sonnet": usd_saved,
+            "tainted_count": tainted_n,
+            "skew_status": skew,
+            "line": format_savings_ticker(tok_saved, usd_saved, tainted_n, skew),
+        }
+
+    def compute_frame_delta(self) -> Dict[str, Any]:
+        """Compute `t-1 -> t` structural & latent delta for the `D` Frame Delta overlay."""
+        curr = self._active_frame
+        prev = self._prev_frame
+        if prev is None:
+            return {
+                "has_prev": False,
+                "prev_step": None,
+                "curr_step": curr.step,
+                "mounted_pages": [],
+                "evicted_pages": [],
+                "attn_spikes": [],
+                "taint_flips": [],
+                "self_jev_delta": {
+                    "prev_s1": curr.self_jev.s1,
+                    "prev_s2": curr.self_jev.s2,
+                    "prev_s3": curr.self_jev.s3,
+                    "curr_s1": curr.self_jev.s1,
+                    "curr_s2": curr.self_jev.s2,
+                    "curr_s3": curr.self_jev.s3,
+                    "ds1": 0.0,
+                    "ds2": 0.0,
+                    "ds3": 0.0,
+                    "prev_decision": curr.self_jev.decision,
+                    "curr_decision": curr.self_jev.decision,
+                },
+                "tier_change": None,
+                "g1_delta": 0.0,
+                "strace_new": [],
+            }
+
+        prev_by_id = {p.id: p for p in prev.pages}
+        curr_by_id = {p.id: p for p in curr.pages}
+
+        def _is_active(p: KVPage) -> bool:
+            return bool(p.live and p.tier not in ("DEAD", "NVME-PARK"))
+
+        mounted_pages: List[Dict[str, Any]] = []
+        evicted_pages: List[Dict[str, Any]] = []
+        attn_spikes: List[Dict[str, Any]] = []
+        taint_flips: List[Dict[str, Any]] = []
+
+        all_ids = list(dict.fromkeys([*(p.id for p in prev.pages), *(p.id for p in curr.pages)]))
+        for pid in all_ids:
+            pp = prev_by_id.get(pid)
+            cp = curr_by_id.get(pid)
+            was_live = _is_active(pp) if pp is not None else False
+            now_live = _is_active(cp) if cp is not None else False
+
+            if not was_live and now_live and cp is not None:
+                mounted_pages.append({"id": pid, "slab": cp.slab, "attn_pct": round(cp.attn_pct, 1), "tokens": cp.tokens})
+            elif was_live and not now_live and pp is not None:
+                evicted_pages.append({"id": pid, "slab": pp.slab, "prev_attn_pct": round(pp.attn_pct, 1), "tier": cp.tier if cp else "REMOVED"})
+
+            pa = pp.attn_pct if pp is not None else 0.0
+            ca = cp.attn_pct if cp is not None else 0.0
+            da = round(ca - pa, 1)
+            if abs(da) >= 0.5:
+                attn_spikes.append({
+                    "id": pid,
+                    "slab": (cp or pp).slab,  # type: ignore[union-attr]
+                    "prev_attn": round(pa, 1),
+                    "curr_attn": round(ca, 1),
+                    "delta_attn": da,
+                })
+
+            pt = 1 if (pp is not None and "TAINTED" in pp.flags) else 0
+            ct = 1 if (cp is not None and "TAINTED" in cp.flags) else 0
+            if pt != ct:
+                taint_flips.append({
+                    "id": pid,
+                    "slab": (cp or pp).slab,  # type: ignore[union-attr]
+                    "transition": f"{pt}->{ct}",
+                    "prev": pt,
+                    "curr": ct,
+                })
+
+        if not taint_flips and prev.taint_status != curr.taint_status:
+            p_bit = 1 if prev.taint_status == "ALERT" else 0
+            c_bit = 1 if curr.taint_status == "ALERT" else 0
+            taint_flips.append({
+                "id": "sys",
+                "slab": f"{prev.taint_status}->{curr.taint_status}",
+                "transition": f"{p_bit}->{c_bit}",
+                "prev": p_bit,
+                "curr": c_bit,
+            })
+
+        attn_spikes.sort(key=lambda item: abs(item["delta_attn"]), reverse=True)
+
+        prev_strace_keys = {(e.ts_us, e.op, e.target, e.detail) for e in prev.strace}
+        strace_new = [e for e in curr.strace if (e.ts_us, e.op, e.target, e.detail) not in prev_strace_keys]
+
+        return {
+            "has_prev": True,
+            "prev_step": prev.step,
+            "curr_step": curr.step,
+            "mounted_pages": mounted_pages,
+            "evicted_pages": evicted_pages,
+            "attn_spikes": attn_spikes,
+            "taint_flips": taint_flips,
+            "self_jev_delta": {
+                "prev_s1": prev.self_jev.s1,
+                "prev_s2": prev.self_jev.s2,
+                "prev_s3": prev.self_jev.s3,
+                "curr_s1": curr.self_jev.s1,
+                "curr_s2": curr.self_jev.s2,
+                "curr_s3": curr.self_jev.s3,
+                "ds1": round(curr.self_jev.s1 - prev.self_jev.s1, 2),
+                "ds2": round(curr.self_jev.s2 - prev.self_jev.s2, 2),
+                "ds3": round(curr.self_jev.s3 - prev.self_jev.s3, 2),
+                "prev_decision": prev.self_jev.decision,
+                "curr_decision": curr.self_jev.decision,
+            },
+            "tier_change": f"{prev.tier} -> {curr.tier}" if prev.tier != curr.tier else None,
+            "g1_delta": round(curr.g1_pct - prev.g1_pct, 1),
+            "strace_new": strace_new,
+        }
+
+    def export_snapshot_card(self, out_path: Optional[Path | str] = None) -> Dict[str, Any]:
+        """Export a self-contained dark-mode HTML/SVG share card (`E` hotkey / `--export-card`)."""
+        from .snapshot_card import export_snapshot_card as _export_card
+
+        res = _export_card(self, out_path=out_path, card_dir=self.card_dir)
+        self.status_banner = f"Exported card -> {res['path']}"
+        return res
 
     def sorted_pages(self) -> List[KVPage]:
         pages = list(self._active_frame.pages)
@@ -601,6 +777,7 @@ class KVTopController:
         if self.active_speculation is None:
             return {"ok": False, "error": "No active speculation to commit"}
         preview = self.active_speculation
+        self._prev_frame = copy.deepcopy(self._active_frame)
         self._active_frame = copy.deepcopy(preview.shadow_frame)
         self.active_speculation = None
         ops_summary = ",".join(str(o.get("op", "?")) for o in preview.ops)
@@ -731,6 +908,25 @@ class KVTopController:
         target = cmd.get("target")
         frame = self._active_frame
 
+        if op in (
+            "PIN",
+            "EVICT",
+            "TAINT",
+            "MINT_KVNOT",
+            "INJECT_BIAS",
+            "INJECT_SLAB",
+            "INJECT_TEMP",
+            "INJECT_POPOUT",
+            "BISECT",
+            "COMPACT",
+            "ROLLBACK",
+            "KV_GREP",
+            "KV_WAIT",
+            "IRQ_ACK",
+            "FIRE_WHISKER",
+        ):
+            self._prev_frame = copy.deepcopy(frame)
+
         if op == "TOGGLE_MODE":
             mode = self.toggle_mode()
             return {"op": op, "mode": mode}
@@ -765,8 +961,14 @@ class KVTopController:
                 detail = f"Pinned {page.id} in L1-VRAM"
             self._append_strace("KV_PIN", page.id, detail, "OK")
             self._log_override("PIN", page.id, detail)
+            out: Dict[str, Any] = {"op": op, "target": page.id, "flags": list(page.flags)}
+            if self.attach_session is not None:
+                fwd = self.attach_session.forward_command("PIN", target=page.id, page=page)
+                out["kvhawkd_forward"] = fwd
+                if fwd.get("forwarded"):
+                    detail = f"{detail} [kvhawkd]"
             self.status_banner = detail
-            return {"op": op, "target": page.id, "flags": list(page.flags)}
+            return out
 
         if op == "EVICT":
             page = self._find_page(target)
@@ -782,8 +984,14 @@ class KVTopController:
             detail = f"Surgical pop-out {page.id} -> DEAD 0%"
             self._append_strace("KV_EVICT", page.id, detail, "WARN")
             self._log_override("EVICT", page.id, detail)
+            out = {"op": op, "target": page.id, "live": False}
+            if self.attach_session is not None:
+                fwd = self.attach_session.forward_command("EVICT", target=page.id, page=page)
+                out["kvhawkd_forward"] = fwd
+                if fwd.get("forwarded"):
+                    detail = f"{detail} [kvhawkd]"
             self.status_banner = detail
-            return {"op": op, "target": page.id, "live": False}
+            return out
 
         if op == "TAINT":
             page = self._find_page(target)
@@ -819,8 +1027,14 @@ class KVTopController:
             self._append_strace("MINT_KVNOT", pid, detail, "BLOCK")
             if not _from_watchdog:
                 self._log_override("MINT_KVNOT", pid, detail)
+            out = {"op": op, "target": pid, "chip": label}
+            if self.attach_session is not None:
+                fwd = self.attach_session.forward_command("MINT_KVNOT", target=pid, page=page)
+                out["kvhawkd_forward"] = fwd
+                if fwd.get("forwarded"):
+                    detail = f"{detail} [kvhawkd]"
             self.status_banner = detail
-            return {"op": op, "target": pid, "chip": label}
+            return out
 
         # ---- v0.2 Surgical Latent-State Injection Ops ----
 

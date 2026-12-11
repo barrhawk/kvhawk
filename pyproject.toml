@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kvhawk"
-version = "2.7.2"
+version = "2.7.3"
 description = "KVHawk — Pre-Compiled AST/Superfact Daily Driver, Agent Skills & MCP for Cloud/Local AIs, plus Portable 3-Bit KV-Cache Virtual Memory & Cross-Family KV Swapping (.kvlight)"
 readme = "README.md"
 requires-python = ">=3.11"

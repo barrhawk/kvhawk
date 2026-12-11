@@ -111,6 +111,15 @@ def handle_key(
             ctrl.active_overlay = None
         return True
 
+    if ctrl.active_overlay == "frame_delta":
+        if key in ("D", "\x1b"):
+            ctrl.active_overlay = None
+        elif key == ".":
+            ctrl.step_forward(loop=False)
+        elif key == ",":
+            ctrl.step_back()
+        return True
+
     def _dispatch(cmd: dict) -> None:
         ctrl.apply_command(cmd)
         if remote_client is not None:
@@ -168,6 +177,10 @@ def handle_key(
         ctrl.export_fixture()
     elif key == "d":
         ctrl.toggle_overlay("demo_menu")
+    elif key == "D":
+        ctrl.toggle_overlay("frame_delta")
+    elif key == "E":
+        ctrl.export_snapshot_card()
     elif key == "L":
         ctrl.toggle_overlay("cartridges")
     elif key == "S":
@@ -251,7 +264,12 @@ def run_tui(
 
                 now = time.monotonic()
                 interval = base_step_sec / max(0.1, ctrl.speed)
-                if not ctrl.frozen and remote_client is None and (now - last_step_time) >= interval:
+                if ctrl.attach_session is not None:
+                    if (now - last_step_time) >= min(0.25, interval):
+                        last_step_time = now
+                        if ctrl.poll_attach():
+                            dirty = True
+                elif not ctrl.frozen and remote_client is None and (now - last_step_time) >= interval:
                     moved = ctrl.step_forward(loop=loop_playback)
                     last_step_time = now
                     if moved:

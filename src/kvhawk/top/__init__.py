@@ -7,6 +7,13 @@ from .ai_tools import (
     kv_hypothesis_test,
     kv_query_history,
 )
+from .attach import (
+    AttachInventory,
+    LiveAttachSession,
+    format_savings_ticker,
+    probe_attach_sources,
+    read_dogfood_ticker_stats,
+)
 from .benchmark import BENCHMARK_SCHEMA, DIFF_SCHEMA, benchmark_trace, diff_traces
 from .breakpoints import BreakpointHit, LatentBreakpoint, evaluate_breakpoints, parse_breakpoint
 from .cartridges import CartridgeMeta, compare_cartridges, inspect_cartridge, scan_cartridges
@@ -57,6 +64,7 @@ from .protocol import (
     save_trace_jsonl,
 )
 from .renderer import render_frame
+from .snapshot_card import export_snapshot_card, render_snapshot_card_html
 from .speculate import SpeculativePreview, run_speculation
 
 __version__ = "0.4.0"
@@ -122,6 +130,13 @@ __all__ = [
     "HoodInventory",
     "PopTheHoodAdapter",
     "probe_hood",
+    "AttachInventory",
+    "LiveAttachSession",
+    "probe_attach_sources",
+    "read_dogfood_ticker_stats",
+    "format_savings_ticker",
+    "export_snapshot_card",
+    "render_snapshot_card_html",
     "KVHawkMCPServer",
     "save_trace_jsonl",
     "load_trace_jsonl",

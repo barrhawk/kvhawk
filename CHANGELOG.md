@@ -4,6 +4,13 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.7.3] - 2026-12-11
+
+- **`kvhawk top --attach`:** Zero-config live auto-discovery and tailing of `~/.kvhawk/dogfood.jsonl`, `kvhawkd` (UDS/`:8420`), `Whisker-Live` (`:8792`), `kvhawk up` (`:8742`), `llama-server` (`:8080`/`:8799`), Ollama, vLLM, and `--host`.
+- **Live Savings & Taint Header Ticker:** Real-time `Saved: ... | Tainted: ... | Skew: ...` readout across Utility and Max modes (`cp1252`-safe).
+- **`D` Frame Delta Overlay:** Live `t-1 -> t` diff view showing `+mounted`, `-evicted`, `+/-Δattn`, `taint` flips, and `Self-Jev` delta.
+- **`E` / `--export-card` Dark-Mode Share Card:** Self-contained dark-mode SVG/HTML snapshot card exporter (zero external CDN links) plus an updated `F1`/`?` cheatsheet.
+
 ## [2.7.2] - 2026-12-10
 
 - **`kvhawk bench --share`:** Zero-PyTorch GPU/CPU rig benchmark Markdown card linking to the Community Benchmarks Discussion (`#2`).

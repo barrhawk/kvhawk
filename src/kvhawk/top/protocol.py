@@ -373,6 +373,9 @@ class KVFrame:
     zone1_irq_state: str = ""  # "" | "GREP" | "WAIT" | "SPEC_FORK" | "IRQ_ACK" | "RESUMED"
     critical_pause_ms: float = 0.0
     bg_micro_encode_ms: float = 0.0
+    tokens_saved: int = 0
+    usd_saved_sonnet: float = 0.0
+    skew_status: str = "OK"
     schema: str = SCHEMA_VERSION
 
     def live_page_count(self) -> int:
@@ -422,6 +425,12 @@ class KVFrame:
             d["cp_ms" if compact else "critical_pause_ms"] = round(self.critical_pause_ms, 3)
         if self.bg_micro_encode_ms > 0.0 or not compact:
             d["bg_ms" if compact else "bg_micro_encode_ms"] = round(self.bg_micro_encode_ms, 2)
+        if self.tokens_saved > 0 or not compact:
+            d["tok_saved" if compact else "tokens_saved"] = int(self.tokens_saved)
+        if self.usd_saved_sonnet > 0.0 or not compact:
+            d["usd_saved" if compact else "usd_saved_sonnet"] = round(self.usd_saved_sonnet, 6)
+        if self.skew_status != "OK" or not compact:
+            d["skew" if compact else "skew_status"] = self.skew_status
         return d
 
     def to_json(self, compact: bool = True) -> str:
@@ -465,6 +474,9 @@ class KVFrame:
             zone1_irq_state=str(data.get("zone1_irq_state", data.get("irq", ""))),
             critical_pause_ms=float(data.get("critical_pause_ms", data.get("cp_ms", 0.0))),
             bg_micro_encode_ms=float(data.get("bg_micro_encode_ms", data.get("bg_ms", 0.0))),
+            tokens_saved=int(data.get("tokens_saved", data.get("tok_saved", 0))),
+            usd_saved_sonnet=float(data.get("usd_saved_sonnet", data.get("usd_saved", 0.0))),
+            skew_status=str(data.get("skew_status", data.get("skew", "OK"))),
         )
 
     @classmethod

@@ -12,6 +12,7 @@ from typing import List, Optional
 from rich.console import Console
 from rich.table import Table
 
+from .attach import LiveAttachSession, probe_attach_sources
 from .benchmark import benchmark_trace, diff_traces
 from .breakpoints import parse_breakpoint
 from .cartridges import scan_cartridges
@@ -61,10 +62,14 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--replay", metavar="TRACE_JSONL", help="Replay a kv_frame/v1 JSONL trace file")
     src.add_argument("--connect", metavar="URL", help="Connect to a live KVStreamServer (e.g. http://127.0.0.1:8765)")
     src.add_argument("--popthehood", action="store_true", help="Zero-config auto-discovery of KVHawk/Ollama/llama-server/vLLM + GPU")
+    src.add_argument("--attach", action="store_true", help="Zero-config live attach to dogfood.jsonl + kvhawkd/Whisker-Live/kvhawk up/llama-server")
 
-    p.add_argument("--host", default="127.0.0.1", help="Target host/IP for --popthehood (default: 127.0.0.1)")
+    p.add_argument("--host", default="127.0.0.1", help="Target host/IP for --popthehood / --attach (default: 127.0.0.1)")
+    p.add_argument("--dogfood", metavar="PATH", default=None, help="Optional dogfood.jsonl path for --attach")
     p.add_argument("--max", dest="max_mode", action="store_true", help="Start in 24-bit TrueColor Braille Max Mode")
     p.add_argument("--export-demo", nargs=2, metavar=("DEMO", "OUT_JSONL"), help="Export demo1, demo2, or demo3 to JSONL and exit")
+    p.add_argument("--export-card", metavar="OUT_HTML", help="Export self-contained dark-mode HTML/SVG share card and exit")
+    p.add_argument("--card-dir", default=None, metavar="DIR", help="Directory for 1-key dark-mode card export (default: /tmp/kvhawk_cards)")
     p.add_argument("--record", metavar="OUT_JSONL", help="Record displayed frames to a kv_frame/v1 JSONL file")
     p.add_argument("--override-log", metavar="PATH", help="JSONL log path for human/AI Tri-Control overrides (DreamCycle RLVR)")
 
@@ -217,9 +222,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             _print_table(f"KVHAWK-TOP Latent Diff [{res['verdict']}]", res)
         return 0
 
-    # 4. --popthehood --json (inventory report)
-    if args.popthehood and args.as_json and not args.once:
+    # 4. --popthehood / --attach --json (inventory report)
+    if args.popthehood and args.as_json and not args.once and not args.export_card:
         inv = probe_hood(host=args.host)
+        print(json.dumps(inv.to_dict(), indent=2))
+        return 0
+
+    if args.attach and args.as_json and not args.once and not args.export_card and not args.snapshot and not args.benchmark:
+        inv = probe_attach_sources(host=args.host, dogfood_path=args.dogfood)
         print(json.dumps(inv.to_dict(), indent=2))
         return 0
 
@@ -240,7 +250,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # 6. Load frames
     remote_client: Optional[KVStreamClient] = None
-    if args.popthehood:
+    attach_session: Optional[LiveAttachSession] = None
+    if args.attach:
+        attach_session = LiveAttachSession(host=args.host, dogfood_path=args.dogfood)
+        frames = attach_session.initial_frames()
+        source_mode = "LIVE"
+    elif args.popthehood:
         inv = probe_hood(host=args.host)
         adapter = PopTheHoodAdapter(inv)
         frames: List[KVFrame] = [adapter.next_frame()]
@@ -292,6 +307,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         db_path=args.db_path,
         cartridge_dirs=args.cartridge_dir or None,
         agent_cmd=args.agent_cmd,
+        attach_session=attach_session,
+        card_dir=args.card_dir,
     )
 
     if args.demo_menu or args.subcmd == "demo":
@@ -299,6 +316,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.step is not None:
         ctrl.seek(args.step)
+
+    if args.export_card:
+        card_res = ctrl.export_snapshot_card(out_path=args.export_card)
+        if args.as_json:
+            print(json.dumps(card_res, indent=2))
+        else:
+            print(f"Exported dark-mode share card (step #{card_res['step']}) -> {card_res['path']}")
+        return 0
 
     # 8. --mcp stdio server
     if args.mcp:

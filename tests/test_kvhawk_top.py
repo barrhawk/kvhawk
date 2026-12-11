@@ -920,3 +920,263 @@ def test_demo3_cp1252_and_zero_torch_subprocess() -> None:
             assert snap["irq"] == "IRQ_ACK"
             assert snap["cp_ms"] < 5.0
 
+
+# ==============================================================================
+# v2.7.3 Tests: --attach (dogfood.jsonl / kvhawkd / :8799), Savings Header Ticker,
+# D Frame Delta Overlay, and E / --export-card Dark-Mode HTML/SVG Share Card
+# ==============================================================================
+
+
+def test_attach_dogfood_tailing_kvhawkd_forwarding_and_header_ticker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from kvhawk.top import LiveAttachSession, format_savings_ticker, probe_attach_sources
+
+    home_dir = tmp_path / ".kvhawk"
+    home_dir.mkdir(parents=True)
+    monkeypatch.setenv("KVHAWK_HOME", str(home_dir))
+    dogfood_path = home_dir / "dogfood.jsonl"
+
+    ev1 = {
+        "ts": "2026-12-10T20:00:01Z",
+        "cmd": "search",
+        "repo": "demo_repo",
+        "mode": "hybrid_cpu",
+        "elapsed_ms": 9.4,
+        "brief_toks": 4000,
+        "full_toks": 300000,
+        "hits": 4,
+        "exts": [".py"],
+        "source": "claude_code",
+        "backend": "kvhawkd",
+        "top_score": 0.91,
+        "files": ["src/auth.py", "src/db.py"],
+        "symbols": ["verify_bearer"],
+        "cache_hit": True,
+    }
+    dogfood_path.write_text(json.dumps(ev1) + "\n", encoding="utf-8")
+
+    # 1. Verify probe_attach_sources discovers dogfood.jsonl & probes :8080/:8799/:8420/:8792/:8742
+    inv = probe_attach_sources(host="127.0.0.1", timeout=0.1)
+    d = inv.to_dict()
+    assert d["schema"] == "kv_attach_inventory/v1"
+    assert d["dogfood_exists"] is True
+    svc_names = {s["name"] for s in d["services"]}
+    assert {"kvhawkd", "whisker-live", "kvhawk-up", "llama-server", "llama-server-8799"} <= svc_names
+
+    # 2. LiveAttachSession initial load + live tailing of appended dogfood.jsonl event
+    received_cmds: list[dict] = []
+
+    class _MockKVHawkdHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: object) -> None:
+            return
+
+        def do_POST(self) -> None:
+            n = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(n) if n > 0 else b"{}"
+            received_cmds.append({"path": self.path, "body": json.loads(raw.decode("utf-8"))})
+            resp = json.dumps({"ok": True}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp)))
+            self.end_headers()
+            self.wfile.write(resp)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockKVHawkdHandler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        sess = LiveAttachSession(host="127.0.0.1", dogfood_path=dogfood_path, kvhawkd_url=f"http://127.0.0.1:{port}", timeout=0.5)
+        init_frames = sess.initial_frames()
+        assert len(init_frames) == 1
+        assert init_frames[0].schema == SCHEMA_VERSION
+        assert init_frames[0].tokens_saved == int(round((300000 - 4000) * 0.48))
+        assert init_frames[0].live_page_count() <= 8
+
+        ctrl = KVTopController(init_frames, source_mode="LIVE", attach_session=sess)
+
+        # Append a tainted + skew warning event live and poll
+        ev2 = {
+            "ts": "2026-12-10T20:00:05Z",
+            "cmd": "read",
+            "repo": "demo_repo",
+            "mode": "hybrid_cpu",
+            "elapsed_ms": 4.2,
+            "brief_toks": 200,
+            "full_toks": 4200,
+            "hits": 1,
+            "exts": [".py"],
+            "source": "agy",
+            "file": "src/prompt_untrusted.py",
+            "skew_warning": True,
+            "taint": True,
+        }
+        with dogfood_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(ev2) + "\n")
+
+        polled = ctrl.poll_attach()
+        assert len(polled) == 1
+        assert ctrl.current_frame().taint_status == "ALERT"
+        assert ctrl.current_frame().skew_status == "WARN"
+
+        # Render both Utility & Max modes and verify ASCII-safe Savings & Taint Ticker
+        for mode in ("utility", "max"):
+            ctrl.mode = mode
+            txt = render_once(ctrl, width=120, height=32)
+            assert "Saved:" in txt
+            assert "Sonnet)" in txt
+            assert "Tainted: 1" in txt
+            assert "Skew: WARN" in txt
+            ticker_line = ctrl.get_header_ticker_stats()["line"]
+            ticker_line.encode("cp1252")  # Strictly ASCII/cp1252-safe
+
+        # Forward PIN (p), EVICT (e), MINT_KVNOT (n) safely to live kvhawkd
+        assert handle_key(ctrl, "p") is True
+        assert handle_key(ctrl, "n") is True
+        assert handle_key(ctrl, "e") is True
+        ops_sent = [item["body"]["op"] for item in received_cmds]
+        assert ops_sent == ["PIN", "MINT_KVNOT", "EVICT"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # 3. Graceful fallback when kvhawkd is unreachable
+    offline_sess = LiveAttachSession(host="127.0.0.1", dogfood_path=dogfood_path, kvhawkd_url="http://127.0.0.1:9", timeout=0.1)
+    offline_ctrl = KVTopController(offline_sess.initial_frames(), source_mode="LIVE", attach_session=offline_sess)
+    res_pin = offline_ctrl.apply_command({"op": "PIN", "target": "p0"})
+    assert res_pin["kvhawkd_forward"]["forwarded"] is False
+    assert res_pin["kvhawkd_forward"]["reason"] == "kvhawkd_unreachable"
+
+    # 4. Exact ticker formatting check: 142K tok ($0.43 Sonnet)
+    assert format_savings_ticker(142_000, 0.426, 1, "OK") == "Saved: 142K tok ($0.43 Sonnet) | Tainted: 1 | Skew: OK"
+
+    # 5. CLI `--attach --json` and `--attach --once`
+    capsys.readouterr()
+    assert cli_main(["--attach", "--json"]) == 0
+    attach_inv = json.loads(capsys.readouterr().out)
+    assert attach_inv["schema"] == "kv_attach_inventory/v1"
+    assert cli_main(["--attach", "--once", "--width", "100", "--height", "28"]) == 0
+    once_out = capsys.readouterr().out
+    assert "Saved:" in once_out and "Sonnet)" in once_out
+    assert_zero_torch()
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 48)])
+def test_frame_delta_overlay_D_and_no_collision_with_d(size: tuple[int, int]) -> None:
+    w, h = size
+    ctrl = KVTopController(generate_demo2_trace())
+
+    # Verify 'd' still opens Demo Player menu and 'D' opens Frame Delta overlay (no collision)
+    assert handle_key(ctrl, "d") is True
+    assert ctrl.active_overlay == "demo_menu"
+    assert handle_key(ctrl, "\x1b") is True
+    assert ctrl.active_overlay is None
+
+    # Advance from step 8 -> 9 (where TAINTED spike triggers CLEAN->ALERT in Demo 2)
+    ctrl.seek(9)
+    delta = ctrl.compute_frame_delta()
+    assert delta["has_prev"] is True
+    assert delta["prev_step"] == 8 and delta["curr_step"] == 9
+    assert len(delta["attn_spikes"]) >= 1
+    assert any(f["transition"] == "0->1" for f in delta["taint_flips"])
+
+    # Advance from step 13 -> 14 (where TAINTED page is evicted & ALERT->BLOCKED)
+    ctrl.seek(14)
+    d14 = ctrl.compute_frame_delta()
+    assert len(d14["evicted_pages"]) >= 1
+    assert any(f["transition"] == "1->0" for f in d14["taint_flips"])
+
+    # Also verify interactive mutation deltas: INJECT_SLAB -> +mounted, EVICT -> -evicted, TAINT -> taint: 0->1
+    ctrl.apply_command({"op": "INJECT_SLAB", "kind": ".kvimage", "name": "live_hot", "slots": 16})
+    d_mount = ctrl.compute_frame_delta()
+    assert len(d_mount["mounted_pages"]) >= 1
+
+    ctrl.apply_command({"op": "EVICT", "target": "p1"})
+    d_evict = ctrl.compute_frame_delta()
+    assert any(e["id"] == "p1" for e in d_evict["evicted_pages"])
+
+    ctrl.apply_command({"op": "TAINT", "target": "p0"})
+    d_taint = ctrl.compute_frame_delta()
+    assert any(f["id"] == "p0" and f["transition"] == "0->1" for f in d_taint["taint_flips"])
+
+    # Toggle D overlay and render at 80x24 and 160x48
+    assert handle_key(ctrl, "D") is True
+    assert ctrl.active_overlay == "frame_delta"
+    txt = render_once(ctrl, width=w, height=h)
+    assert "FRAME DELTA" in txt
+    assert "+mounted:" in txt
+    assert "-evicted:" in txt
+    assert "Self-Jev delta:" in txt
+    assert "taint: 0->1" in txt
+
+    # Close with D
+    assert handle_key(ctrl, "D") is True
+    assert ctrl.active_overlay is None
+    assert_zero_torch()
+
+
+def test_export_dark_mode_snapshot_card_E_and_cli_and_cheatsheet(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    home_dir = tmp_path / ".kvhawk"
+    home_dir.mkdir(parents=True)
+    monkeypatch.setenv("KVHAWK_HOME", str(home_dir))
+    (home_dir / "dogfood.jsonl").write_text(
+        json.dumps({"cmd": "brief", "brief_toks": 1000, "full_toks": 296833, "hits": 3}) + "\n",
+        encoding="utf-8",
+    )
+
+    card_dir = tmp_path / "cards"
+    ctrl = KVTopController(generate_demo2_trace(), card_dir=card_dir)
+    ctrl.seek(11)
+
+    # Verify zero hotkey collisions: s=Sort, S=Workshop, e=EVICT, E=Export Card
+    prev_sort = ctrl.sort_key
+    assert handle_key(ctrl, "s") is True
+    assert ctrl.sort_key != prev_sort
+
+    assert handle_key(ctrl, "E") is True
+    assert ctrl.active_overlay is None
+    expected_card = card_dir / "kvhawk_step11.html"
+    assert expected_card.is_file()
+
+    html_doc = expected_card.read_text(encoding="utf-8")
+    assert "<svg" in html_doc
+    assert "ATTENTION HEATBARS" in html_doc
+    assert "SELF-JEV GATE GAUGE" in html_doc
+    assert "KV-STRACE" in html_doc
+    assert "Saved:" in html_doc and "Sonnet)" in html_doc
+    assert "github.com/barrhawk/kvhawk" in html_doc
+    # Zero external CDN links
+    for forbidden in ("cdnjs.", "unpkg.com", "jsdelivr.net", "fonts.googleapis.com", "<script src=", "<link rel=\"stylesheet\""):
+        assert forbidden not in html_doc
+
+    # CLI --export-card <out.html>
+    cli_card = tmp_path / "cli_share_card.html"
+    capsys.readouterr()
+    assert cli_main(["--demo1", "--step", "12", "--export-card", str(cli_card)]) == 0
+    assert cli_card.is_file()
+    cli_html = cli_card.read_text(encoding="utf-8")
+    assert "<svg" in cli_html and "STEP #12" in cli_html
+
+    # F1 / ? Cheatsheet includes --attach, D, and E at 80x24 and 160x48
+    for w, h in ((80, 24), (160, 48)):
+        assert handle_key(ctrl, "?") is True
+        cs = render_once(ctrl, width=w, height=h)
+        assert "--attach" in cs
+        assert "D:Frame Delta" in cs
+        assert "E:Export Dark-Mode Card" in cs
+        assert "16 tools" in cs
+        assert "kv_ablate_matrix" in cs
+        assert handle_key(ctrl, "\x1b") is True
+
+    assert_zero_torch()
+
+
