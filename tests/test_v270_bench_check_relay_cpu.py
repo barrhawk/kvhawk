@@ -1,9 +1,14 @@
+import os
+import platform
 import subprocess
 import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from kvhawk.bench_cli import render_bench_card, run_repo_bench
+from kvhawk import __version__
+from kvhawk.bench_cli import render_bench_card, render_bench_share, run_repo_bench
 from kvhawk.precommit_check import render_check_card, run_precommit_check, run_quota_relay
 
 FAKE = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
@@ -68,3 +73,60 @@ def test_relay(repo):
 def test_zero_torch():
     code = "import sys, kvhawk.bench_cli, kvhawk.precommit_check; assert 'torch' not in sys.modules"
     assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
+
+
+def test_bench_share_gpu_and_cpu_fallback(repo, monkeypatch):
+    r = run_repo_bench(repo, n_queries=2)
+
+    monkeypatch.setattr(
+        "kvhawk.bench_cli.subprocess.run",
+        lambda *a, **kw: SimpleNamespace(returncode=0, stdout="NVIDIA RTX 4090\n"),
+    )
+    gpu_md = render_bench_card(r, share=True)
+    assert gpu_md == render_bench_share(r)
+    assert f"kvhawk v{__version__}" in gpu_md
+    assert platform.system() in gpu_md and platform.machine() in gpu_md
+    assert platform.python_version() in gpu_md
+    assert "NVIDIA RTX 4090" in gpu_md
+    assert "| Metric | Value |" in gpu_md
+    assert "https://github.com/barrhawk/kvhawk/discussions/2" in gpu_md
+    assert str(repo) not in gpu_md
+
+    def _no_nvidia(*_a, **_kw):
+        raise FileNotFoundError("nvidia-smi not found")
+
+    monkeypatch.setattr("kvhawk.bench_cli.subprocess.run", _no_nvidia)
+    cpu_md = render_bench_card(r, share=True)
+    assert "CPU-only" in cpu_md
+    assert "https://github.com/barrhawk/kvhawk/discussions/2" in cpu_md
+
+
+def test_cli_bench_share(repo):
+    src = str(Path(__file__).resolve().parent.parent / "src")
+    py_path = os.pathsep.join([src, os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)
+    env = {**os.environ, "PYTHONPATH": py_path, "KVHAWK_NO_LOG": "1"}
+    proc = subprocess.run(
+        [sys.executable, "-m", "kvhawk.cli", "bench", str(repo), "-n", "2", "--share"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "| Metric | Value |" in proc.stdout
+    assert "https://github.com/barrhawk/kvhawk/discussions/2" in proc.stdout
+
+
+def test_feedback_includes_discussions_url(repo, tmp_path, monkeypatch, capsys):
+    from kvhawk.cli import main
+    from kvhawk.dogfood import build_sanitized_feedback_report
+
+    monkeypatch.setenv("KVHAWK_HOME", str(tmp_path / ".kvhawk_home"))
+    report = build_sanitized_feedback_report("nice speedup", repo_path=repo)
+    assert report["discussions_url"] == "https://github.com/barrhawk/kvhawk/discussions"
+
+    main(["feedback", "nice speedup", "--dry-run", "--path", str(repo)])
+    out = capsys.readouterr().out
+    assert "https://github.com/barrhawk/kvhawk/issues/new?" in out
+    assert "https://github.com/barrhawk/kvhawk/discussions" in out

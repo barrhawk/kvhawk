@@ -1,0 +1,36 @@
+name: Backend / Runtime Support Request
+description: Request KVHawk support or integration for an inference backend or runtime.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend / Runtime
+      options:
+        - Ollama
+        - llama.cpp
+        - vLLM
+        - SGLang
+        - MLX
+        - CPU
+    validations: {required: true}
+  - type: input
+    id: model_vram
+    attributes:
+      label: Model & VRAM / RAM
+      description: Target model ID(s) and available GPU VRAM or system RAM.
+      placeholder: "google/gemma-4-26B-A4B-it / 24 GiB VRAM (or 32 GiB RAM)"
+    validations: {required: true}
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`kvhawk doctor` output"
+      description: Paste the output of `kvhawk doctor` (redact any secrets or local paths if needed).
+      render: text
+    validations: {required: true}
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional context
+      description: Target workflow, endpoint, or constraints.
+    validations: {required: false}

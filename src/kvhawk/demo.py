@@ -948,6 +948,8 @@ def _run_demo_inner(args: argparse.Namespace, out: _Out, repo: Path, is_snapshot
             out.p(f"  Tier B: {gpu_res['model_id']} on {gpu_res['gpu']}: cold TTFT p50 {_fmt_ms(gpu_res['cold_ttft_p50_ms'])} "
                   f"-> warm {_fmt_ms(gpu_res['warm_ttft_p50_ms'])}")
     out.p(out.dim(f"total wall clock incl. imports/cleanup: {_fmt_ms(_ms(t0))}"))
+    if not getattr(args, "json_out", None) and not getattr(args, "json", False):
+        out.p(out.dim("Feedback or rig benchmarks? Run 'kvhawk feedback' or post at https://github.com/barrhawk/kvhawk/discussions"))
     if args.json_out:
         Path(args.json_out).write_text(json.dumps({"tier_a": res.to_dict(), "tier_b": gpu_res}, indent=2, default=str),
                                        encoding="utf-8")

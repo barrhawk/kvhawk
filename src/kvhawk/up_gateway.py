@@ -902,6 +902,11 @@ def run_up_gateway(args: argparse.Namespace) -> int:
         print("")
         print(format_v120_client_configs(info["configs"]))
         print("\nKVHawk gateway running. Press Ctrl-C to stop.", flush=True)
+        if not getattr(args, "json", False) and not getattr(args, "mcp_stdio", False):
+            print(
+                "Feedback or rig benchmarks? Run 'kvhawk feedback' or post at https://github.com/barrhawk/kvhawk/discussions",
+                flush=True,
+            )
 
         stop_evt = threading.Event()
 

@@ -4,6 +4,12 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.7.2] - 2026-12-10
+
+- **`kvhawk bench --share`:** Zero-PyTorch GPU/CPU rig benchmark Markdown card linking to the Community Benchmarks Discussion (`#2`).
+- **Community & Feedback Hooks (`kvhawk feedback`, `kvhawk demo`, `kvhawk up`):** Added GitHub Discussions links and `.github/ISSUE_TEMPLATE/backend_request.yml` for requesting inference backend support.
+- **Self-Hosted Docker Compose (`docker-compose.yml`):** 1-command self-hosted container setup for running `kvhawkd` / `kvhawk up` in front of Ollama, `llama.cpp`, Open WebUI, or vLLM.
+
 ## v2.7.1 — 2026-12-09
 
 - **Agentic Log Internalizer (`kvhawk logs`):** Incremental `kvhawk logs ingest|search|status` CLI and MCP `agent-logs` search with secret scrubbing (`src/kvhawk/episode_ingest.py`).

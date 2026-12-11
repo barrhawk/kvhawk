@@ -398,6 +398,14 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 }
 ```
 
+## Community & Discussions
+
+Share rig benchmarks, vote on backend priorities, or report rough edges on [GitHub Discussions](https://github.com/barrhawk/kvhawk/discussions):
+
+- [`[Benchmarks] Post Your Rig & Speedup (kvhawk bench --share)`](https://github.com/barrhawk/kvhawk/discussions/2)
+- [`[Poll] Which Backend / Model Should KVHawk Prioritize Next?`](https://github.com/barrhawk/kvhawk/discussions/3)
+- [`[Honest Bugs] Where Did KVHawk Break For You?`](https://github.com/barrhawk/kvhawk/discussions/4)
+
 ## License
 
 Apache License 2.0 ([`LICENSE`](LICENSE) · [`NOTICE`](NOTICE)).

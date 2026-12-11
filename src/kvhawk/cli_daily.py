@@ -121,6 +121,7 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("--mode", default="lexical", choices=_MODES)
     p.add_argument("--max-tokens", type=int, default=600)
     p.add_argument("--markdown", action="store_true")
+    p.add_argument("--share", action="store_true", help="Print copy-pasteable Markdown rig benchmark block for GitHub Discussions")
     p.add_argument("--json", action="store_true", dest="json")
 
     p = sub.add_parser("check", help="Pre-push bodyguard: secrets + critical .kvnot (exit 1 if blocked)")
@@ -285,7 +286,7 @@ def _run_v270(args: Any) -> int | None:
         if args.json:
             _jprint(res)
         else:
-            print(render_bench_card(res, markdown=args.markdown))
+            print(render_bench_card(res, markdown=args.markdown, share=getattr(args, "share", False)))
         return 0 if res.get("ok", True) else 1
     if cmd == "check":
         from .precommit_check import render_check_card, run_precommit_check
@@ -511,6 +512,7 @@ def run_daily(args: Any) -> int:
             print("Sanitized feedback preview (zero file paths, zero code, zero secrets):")
             print(json.dumps(res["payload"], indent=2))
             print(f"\nOpen GitHub issue URL:\n{res['issue_url']}")
+            print(f"\nGitHub Discussions:\n{res['discussions_url']}")
         return 0
 
     if cmd == "calibrate":

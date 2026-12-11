@@ -926,9 +926,11 @@ def build_sanitized_feedback_report(
         "body": body,
     })
     issue_url = f"https://github.com/barrhawk/kvhawk/issues/new?{params}"
+    discussions_url = "https://github.com/barrhawk/kvhawk/discussions"
 
     return {
         "ok": True,
         "payload": payload,
         "issue_url": issue_url,
+        "discussions_url": discussions_url,
     }

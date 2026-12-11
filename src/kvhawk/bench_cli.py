@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import ast
 import os
+import platform
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
 
 _SKIP = {".git", ".kvhawk", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".tox"}
 RATES = (("Claude", 3.0), ("GPT", 2.5), ("Gemini", 1.25))
+BENCH_SHARE_URL = "https://github.com/barrhawk/kvhawk/discussions/2"
 
 
 def _is_test(rel: str) -> bool:
@@ -88,18 +91,77 @@ def run_repo_bench(project_dir: str | Path = ".", *, n_queries: int = 5, mode: s
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1)}
 
 
-def render_bench_card(result: dict[str, Any], *, markdown: bool = False, color: bool | None = None) -> str:
+def _detect_gpu_name() -> str:
+    """Detect GPU name via nvidia-smi without importing torch; return CPU-only on fallback."""
+    try:
+        proc = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        if proc.returncode == 0:
+            names = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+            if names:
+                return names[0] if len(names) == 1 else ", ".join(names)
+    except Exception:
+        pass
+    return "CPU-only"
+
+
+def _render_markdown_table(result: dict[str, Any]) -> list[str]:
+    est = result.get("est_usd_saved_per_100_turns", {})
+    lines = [
+        "| Metric | Value |",
+        "|---|---|",
+        f"| Files / tests | {result['n_files']} / {result['n_test_files']} |",
+        f"| KVHawk tokens (measured) | {result['kvhawk_tokens']} |",
+        f"| Naive read tokens (measured) | {result['naive_tokens']} |",
+        f"| Saved | {result['saved_pct']}% |",
+        f"| Mean latency | {result['mean_ms']} ms |",
+    ]
+    for k, v in est.items():
+        lines.append(f"| Est. {k} $ saved / 100 turns (estimate) | ${v} |")
+    return lines
+
+
+def render_bench_share(result: dict[str, Any]) -> str:
+    """Render a copy-pasteable Markdown rig benchmark block for GitHub Discussions."""
+    from . import __version__
+
+    sys_name = platform.system() or "Unknown"
+    machine = platform.machine() or "Unknown"
+    py_ver = platform.python_version()
+    gpu = _detect_gpu_name()
+    mode = result.get("mode", "lexical")
+    lines = [
+        f"### KVHawk Rig Benchmark (kvhawk v{__version__})",
+        "",
+        f"- **OS / Arch**: {sys_name} ({machine})",
+        f"- **Python**: {py_ver}",
+        f"- **GPU**: {gpu}",
+        f"- **Mode**: {mode} ({result.get('n_queries', 0)} queries)",
+        "",
+        *_render_markdown_table(result),
+        "",
+        f"Post your rig benchmark at: {BENCH_SHARE_URL}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_bench_card(
+    result: dict[str, Any],
+    *,
+    markdown: bool = False,
+    share: bool = False,
+    color: bool | None = None,
+) -> str:
+    if share:
+        return render_bench_share(result)
     est = result.get("est_usd_saved_per_100_turns", {})
     if markdown:
-        L = ["| Metric | Value |", "|---|---|",
-             f"| Files / tests | {result['n_files']} / {result['n_test_files']} |",
-             f"| KVHawk tokens (measured) | {result['kvhawk_tokens']} |",
-             f"| Naive read tokens (measured) | {result['naive_tokens']} |",
-             f"| Saved | {result['saved_pct']}% |",
-             f"| Mean latency | {result['mean_ms']} ms |"]
-        for k, v in est.items():
-            L.append(f"| Est. {k} $ saved / 100 turns (estimate) | ${v} |")
-        return "\n".join(L) + "\n"
+        return "\n".join(_render_markdown_table(result)) + "\n"
     from . import tui
 
     pal = tui._Pal(tui._use_color() if color is None else color)

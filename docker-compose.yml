@@ -1,0 +1,28 @@
+# Self-hosted KVHawk daemon/gateway in front of Ollama, llama.cpp, Open WebUI, or vLLM.
+# Start: docker compose up -d --build  |  Logs: docker compose logs -f
+services:
+  kvhawk:
+    build: .
+    ports:
+      - "8420:8420"
+    volumes:
+      - kvhawk_data:/var/lib/kvhawk  # Persistent .kvhawk state, AST indexes, and dogfood ledger
+      # - .:/workspace:ro            # Optional: mount a repo when overriding CMD with `kvhawk up`
+    environment:
+      KVHAWK_HOME: /var/lib/kvhawk
+      # Point to host Ollama / llama.cpp / Open WebUI / vLLM (with `command: ["kvhawk", "up", "/workspace", ...]`)
+      # KVHAWK_UPSTREAM_URL: http://host.docker.internal:11434/v1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Override default `kvhawkd` CMD to run `kvhawk up` proxy mode if desired:
+    # command: ["kvhawk", "up", "/workspace", "--host", "0.0.0.0", "--port", "8420"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8420/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  kvhawk_data:
