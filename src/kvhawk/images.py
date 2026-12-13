@@ -6,7 +6,9 @@ import contextlib
 import hashlib
 import hmac
 import json
+import math
 import os
+import re
 import secrets
 import shutil
 import tarfile
@@ -62,6 +64,7 @@ _IMAGE_ARTIFACT_FILES: tuple[str, ...] = (
     "ann_ids.bin",
     "ann_vecs.bin",
     "ann_scales.bin",
+    "shortlist.json",
 )
 
 
@@ -464,6 +467,103 @@ def check_image_compatibility(
     }
 
 
+_SHORTLIST_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{1,63}")
+_SHORTLIST_STOPWORDS: frozenset[str] = frozenset({
+    "self", "cls", "this", "super", "true", "false", "none", "null", "void",
+    "def", "class", "return", "import", "from", "as", "if", "elif", "else",
+    "for", "while", "in", "not", "and", "or", "is", "try", "except", "finally",
+    "with", "raise", "pass", "break", "continue", "yield", "lambda", "async",
+    "await", "let", "const", "var", "fn", "pub", "struct", "enum", "impl",
+    "int", "str", "float", "bool", "dict", "list", "set", "tuple", "any",
+    "object", "type", "print", "len", "range", "isinstance", "none",
+})
+
+
+def extract_repo_token_shortlist(ws: Any, shortlist_k: int = 1024) -> dict[str, Any]:
+    """Extract top-K AST/TLB domain & symbol tokens and frequencies from an indexed workspace."""
+    k = max(1, int(shortlist_k))
+    blocks = getattr(ws, "blocks", {}) or {}
+    graph_meta = getattr(ws, "_last_graph_meta", None) or {}
+    tf: dict[str, int] = {}
+    df: dict[str, int] = {}
+    symbol_tokens: set[str] = set()
+
+    for bid, bm in blocks.items():
+        block_seen: set[str] = set()
+
+        def _add_tok(raw_tok: str, weight: int, is_sym: bool) -> None:
+            tok = str(raw_tok or "").strip()
+            if len(tok) < 2 or tok.lower() in _SHORTLIST_STOPWORDS:
+                return
+            tf[tok] = tf.get(tok, 0) + weight
+            if is_sym:
+                symbol_tokens.add(tok)
+            if tok not in block_seen:
+                block_seen.add(tok)
+                df[tok] = df.get(tok, 0) + 1
+
+        sym = str(getattr(bm, "symbol_name", "") or "").strip()
+        scope = str(getattr(bm, "enclosing_scope", "") or "").strip()
+        if sym:
+            _add_tok(sym, 3, True)
+        if scope:
+            _add_tok(scope, 2, True)
+        gm = graph_meta.get(bid)
+        if gm and len(gm) >= 1:
+            for d_sym in gm[0]:
+                _add_tok(d_sym, 2, True)
+            if len(gm) >= 3:
+                for ref_sym in gm[2]:
+                    _add_tok(ref_sym, 1, False)
+
+        txt = str(getattr(bm, "text", "") or "")
+        if txt.startswith("/* === FILE:"):
+            nl = txt.find("\n")
+            txt = txt[nl + 1 :] if nl >= 0 else ""
+        for m in _SHORTLIST_IDENT_RE.finditer(txt):
+            _add_tok(m.group(0), 1, False)
+
+    n_blocks = max(1, len(blocks))
+    ranked = sorted(
+        tf.keys(),
+        key=lambda tok: (
+            -(
+                float(tf[tok])
+                * (1.5 if tok in symbol_tokens else 1.0)
+                * math.log1p(float(n_blocks) / (1.0 + float(df.get(tok, 1))))
+            ),
+            -tf[tok],
+            tok,
+        ),
+    )
+    selected = ranked[:k]
+    top_tokens = [
+        {
+            "token": tok,
+            "freq": int(tf[tok]),
+            "df": int(df.get(tok, 1)),
+            "symbol": tok in symbol_tokens,
+        }
+        for tok in selected
+    ]
+    tlb = getattr(ws, "_lex_tlb", None)
+    tlb_active = 0
+    if tlb is not None and getattr(tlb, "offsets", None) is not None:
+        try:
+            tlb_active = int((tlb.offsets[1:] > tlb.offsets[:-1]).sum())
+        except Exception:
+            tlb_active = 0
+    return {
+        "schema": "kvhawk.shortlist/v1",
+        "shortlist_k": int(k),
+        "actual_k": len(top_tokens),
+        "total_unique_tokens": len(tf),
+        "n_blocks": len(blocks),
+        "tlb_active_tokens": tlb_active,
+        "top_tokens": top_tokens,
+    }
+
+
 def _parse_oci_ref(ref: str) -> tuple[str, str]:
     """Parse `<repo>[/subrepo][:tag]` OCI reference, rejecting path traversal or invalid separators."""
     raw = str(ref or "").strip()
@@ -526,6 +626,8 @@ class KVImageStore:
         max_blocks: int = 50000,
         format_version: str = KVIMAGE_FORMAT_VERSION,
         model_weight_sha: str | None = None,
+        shortlist: bool = False,
+        shortlist_k: int = 1024,
     ) -> dict[str, Any]:
         """Compile a repository on CPU / Intel Iris Xe / Apple CoreML into a portable `.kvimage` (zero PyTorch)."""
         from .workspace import KVHawkWorkspace
@@ -557,13 +659,18 @@ class KVImageStore:
                 openvino_device=openvino_device,
                 max_blocks=max_blocks,
             )
+            shortlist_doc: dict[str, Any] | None = None
             try:
                 st = ws.stats()
+                if shortlist:
+                    shortlist_doc = extract_repo_token_shortlist(ws, shortlist_k=shortlist_k)
             finally:
                 ws.close()
 
             # Drop transient rebuild blobs directory inside portable `.kvimage`; retain self-contained mmap snapshot
             shutil.rmtree(stage / "blobs", ignore_errors=True)
+            if shortlist_doc is not None:
+                (stage / "shortlist.json").write_text(json.dumps(shortlist_doc, indent=2), encoding="utf-8")
             man_cache = json.loads((stage / "cache_manifest.json").read_text(encoding="utf-8"))
             files_sha, agg_sha = compute_image_digest(stage)
             total_bytes = sum((stage / fn).stat().st_size for fn in files_sha)
@@ -595,6 +702,10 @@ class KVImageStore:
                 "files_sha256": files_sha,
                 "content_sha256": agg_sha,
             }
+            if shortlist_doc is not None:
+                img_manifest["shortlist_k"] = int(shortlist_doc["shortlist_k"])
+                img_manifest["shortlist_sha256"] = files_sha["shortlist.json"]
+                img_manifest["top_tokens"] = shortlist_doc["top_tokens"][: min(128, len(shortlist_doc["top_tokens"]))]
             (stage / "image_manifest.json").write_text(json.dumps(img_manifest, indent=2), encoding="utf-8")
 
             atomic_commit_dir(stage, dest)

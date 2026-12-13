@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import datetime
 import html
+import json
+import math
 import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+from .attach import (
+    DEFAULT_CALIBRATION_FACTOR,
+    SONNET_USD_PER_1M,
+    format_savings_ticker,
+    format_tokens_compact,
+    resolve_dogfood_path,
+)
 
 if TYPE_CHECKING:
     from .controller import KVTopController
@@ -374,4 +385,376 @@ def export_snapshot_card(
         "step": frame.step,
         "path": str(dest),
         "bytes": len(html_text.encode("utf-8")),
+    }
+
+
+def _parse_event_date(ts_val: Any) -> Optional[datetime.date]:
+    if not isinstance(ts_val, str):
+        return None
+    raw = ts_val.strip()
+    if len(raw) < 10:
+        return None
+    try:
+        return datetime.date.fromisoformat(raw[:10])
+    except ValueError:
+        return None
+
+
+def summarize_weekly_dogfood(
+    dogfood_path: Optional[Path | str] = None,
+    days: int = 7,
+    calibration_factor: float = DEFAULT_CALIBRATION_FACTOR,
+) -> Dict[str, Any]:
+    """Summarize last `days` days + lifetime savings from `dogfood.jsonl`."""
+    path = resolve_dogfood_path(dogfood_path)
+    factor = max(0.0, float(calibration_factor))
+    n_days = max(1, min(31, int(days)))
+    events: List[Dict[str, Any]] = []
+    if path.is_file():
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        obj = json.loads(s)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(obj, dict):
+                        events.append(obj)
+        except OSError:
+            events = []
+
+    parsed_dates = [d for d in (_parse_event_date(ev.get("ts")) for ev in events) if d is not None]
+    anchor_date = max(parsed_dates) if parsed_dates else datetime.datetime.now(datetime.timezone.utc).date()
+    window_dates = [anchor_date - datetime.timedelta(days=i) for i in range(n_days - 1, -1, -1)]
+    window_set = set(window_dates)
+    bucket_map: Dict[datetime.date, Dict[str, Any]] = {
+        d: {"date": d.isoformat(), "calls": 0, "raw_tokens_saved": 0, "calibrated_tokens_saved": 0}
+        for d in window_dates
+    }
+
+    total_calls = 0
+    weekly_calls = 0
+    total_raw = 0
+    total_explicit = 0
+    weekly_raw = 0
+    weekly_explicit = 0
+    latencies: List[float] = []
+    by_cmd: Dict[str, int] = {}
+    by_source: Dict[str, int] = {}
+    tainted_events = 0
+
+    for ev in events:
+        total_calls += 1
+        cmd = str(ev.get("cmd") or ev.get("tool") or "unknown")
+        by_cmd[cmd] = by_cmd.get(cmd, 0) + 1
+        src = str(ev.get("source") or "cli")
+        by_source[src] = by_source.get(src, 0) + 1
+        if bool(ev.get("taint") or ev.get("tainted") or ev.get("taint_flag")):
+            tainted_events += 1
+        if ev.get("elapsed_ms") is not None:
+            try:
+                latencies.append(max(0.0, float(ev["elapsed_ms"])))
+            except (TypeError, ValueError):
+                pass
+
+        brief_t = max(0, int(ev.get("brief_toks") or 0))
+        full_t = max(0, int(ev.get("full_toks") or 0))
+        ev_raw = max(0, full_t - brief_t) if (full_t > 0 or brief_t > 0) else 0
+        ev_exp = max(0, int(ev.get("tokens_saved") or 0)) if (full_t == 0 and brief_t == 0 and ev.get("tokens_saved") is not None) else 0
+        total_raw += ev_raw
+        total_explicit += ev_exp
+
+        ev_date = _parse_event_date(ev.get("ts")) or anchor_date
+        if ev_date in window_set:
+            weekly_calls += 1
+            weekly_raw += ev_raw
+            weekly_explicit += ev_exp
+            b = bucket_map[ev_date]
+            b["calls"] += 1
+            b["raw_tokens_saved"] += ev_raw + ev_exp
+            b["calibrated_tokens_saved"] += int(round(ev_raw * factor)) + ev_exp
+
+    cal_total = int(round(total_raw * factor)) + total_explicit
+    cal_weekly = int(round(weekly_raw * factor)) + weekly_explicit
+    latencies.sort()
+    p50_ms = round(latencies[int(0.50 * (len(latencies) - 1))], 2) if latencies else 0.0
+    p95_ms = round(latencies[min(len(latencies) - 1, int(math.ceil(0.95 * (len(latencies) - 1))))], 2) if latencies else 0.0
+
+    usd_sonnet = round((cal_weekly / 1_000_000.0) * SONNET_USD_PER_1M, 4)
+    usd_opus = round((cal_weekly / 1_000_000.0) * 15.0, 4)
+    usd_codex = round((cal_weekly / 1_000_000.0) * 2.5, 4)
+    usd_total_sonnet = round((cal_total / 1_000_000.0) * SONNET_USD_PER_1M, 4)
+
+    daily_list = [bucket_map[d] for d in window_dates]
+    for item in daily_list:
+        item["usd_saved_sonnet"] = round((item["calibrated_tokens_saved"] / 1_000_000.0) * SONNET_USD_PER_1M, 4)
+
+    return {
+        "schema": "kvhawk.weekly_savings_card/v1",
+        "log_path": str(path),
+        "window_start": window_dates[0].isoformat(),
+        "window_end": window_dates[-1].isoformat(),
+        "days": n_days,
+        "total_calls": total_calls,
+        "weekly_calls": weekly_calls,
+        "raw_tokens_saved": total_raw + total_explicit,
+        "calibrated_tokens_saved": cal_total,
+        "weekly_raw_tokens_saved": weekly_raw + weekly_explicit,
+        "weekly_calibrated_tokens_saved": cal_weekly,
+        "calibration_factor": factor,
+        "usd_saved_sonnet": usd_sonnet,
+        "usd_saved_opus": usd_opus,
+        "usd_saved_codex": usd_codex,
+        "total_usd_saved_sonnet": usd_total_sonnet,
+        "p50_ms": p50_ms,
+        "p95_ms": p95_ms,
+        "tainted_events": tainted_events,
+        "by_cmd": dict(sorted(by_cmd.items(), key=lambda kv: (-kv[1], kv[0]))[:6]),
+        "by_source": dict(sorted(by_source.items(), key=lambda kv: (-kv[1], kv[0]))[:6]),
+        "daily_buckets": daily_list,
+    }
+
+
+def _build_weekly_bars_svg(daily_buckets: List[Dict[str, Any]]) -> str:
+    width = 620
+    height = 190
+    pad_left = 44
+    pad_right = 20
+    pad_top = 34
+    pad_bottom = 36
+    plot_w = width - pad_left - pad_right
+    plot_h = height - pad_top - pad_bottom
+    n = max(1, len(daily_buckets))
+    max_tok = max([int(b.get("calibrated_tokens_saved", 0)) for b in daily_buckets] + [1])
+    slot_w = plot_w / float(n)
+    bar_w = max(18.0, min(52.0, slot_w * 0.56))
+
+    parts: List[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'width="100%" role="img" aria-label="Weekly Token Savings Chart">',
+        f'<rect x="0" y="0" width="{width}" height="{height}" rx="10" fill="#090e17" stroke="#1e293b"/>',
+        '<text x="16" y="21" fill="#94a3b8" font-size="11" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-weight="700">'
+        'WEEKLY TOKEN SAVINGS (7-DAY DAILY CALIBRATED TOKENS)</text>',
+        f'<line x1="{pad_left}" y1="{pad_top + plot_h}" x2="{width - pad_right}" y2="{pad_top + plot_h}" stroke="#1e293b" stroke-width="1"/>',
+    ]
+
+    for idx, b in enumerate(daily_buckets):
+        toks = max(0, int(b.get("calibrated_tokens_saved", 0)))
+        calls = max(0, int(b.get("calls", 0)))
+        frac = toks / float(max_tok) if max_tok > 0 else 0.0
+        bh = max(3.0 if toks > 0 else 1.5, frac * plot_h)
+        cx = pad_left + idx * slot_w + slot_w / 2.0
+        bx = cx - bar_w / 2.0
+        by = pad_top + plot_h - bh
+        fill = "#34d399" if toks > 0 else "#1e293b"
+        parts.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="4" fill="{fill}"/>')
+        lbl_top = format_tokens_compact(toks) if toks > 0 else "0"
+        parts.append(
+            f'<text x="{cx:.1f}" y="{max(pad_top + 8, by - 5):.1f}" text-anchor="middle" fill="#cbd5e1" '
+            f'font-size="10" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">{_esc(lbl_top)}</text>'
+        )
+        day_lbl = str(b.get("date", ""))[5:]  # MM-DD
+        parts.append(
+            f'<text x="{cx:.1f}" y="{pad_top + plot_h + 15}" text-anchor="middle" fill="#94a3b8" '
+            f'font-size="10" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">{_esc(day_lbl)}</text>'
+        )
+        parts.append(
+            f'<text x="{cx:.1f}" y="{pad_top + plot_h + 27}" text-anchor="middle" fill="#64748b" '
+            f'font-size="9" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">{calls}c</text>'
+        )
+
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def render_weekly_savings_card_html(
+    summary: Optional[Dict[str, Any]] = None,
+    *,
+    dogfood_path: Optional[Path | str] = None,
+    repo_label: Optional[str] = None,
+) -> str:
+    """Render a self-contained dark-mode HTML/SVG Weekly Savings Card with zero external CDN links."""
+    s = summary if summary is not None else summarize_weekly_dogfood(dogfood_path=dogfood_path)
+    svg_chart = _build_weekly_bars_svg(list(s.get("daily_buckets") or []))
+    wk_toks = int(s.get("weekly_calibrated_tokens_saved", 0))
+    tot_toks = int(s.get("calibrated_tokens_saved", 0))
+    usd_sonnet = float(s.get("usd_saved_sonnet", 0.0))
+    usd_opus = float(s.get("usd_saved_opus", 0.0))
+    usd_codex = float(s.get("usd_saved_codex", 0.0))
+    ticker_line = format_savings_ticker(wk_toks, usd_sonnet, int(s.get("tainted_events", 0)), "OK")
+    gen_ts = time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime())
+
+    cmd_rows = "".join(
+        f'<tr><td class="accent">{_esc(k)}</td><td style="text-align:right">{int(v)} calls</td></tr>'
+        for k, v in (s.get("by_cmd") or {}).items()
+    ) or '<tr><td colspan="2" class="muted">(no tool calls recorded yet)</td></tr>'
+
+    src_rows = "".join(
+        f'<tr><td class="st-ok">{_esc(k)}</td><td style="text-align:right">{int(v)} calls</td></tr>'
+        for k, v in (s.get("by_source") or {}).items()
+    ) or '<tr><td colspan="2" class="muted">(no client sources yet)</td></tr>'
+
+    scope_txt = f"Repo: {repo_label}" if repo_label else f"Window: {s.get('window_start')} .. {s.get('window_end')}"
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>KVHawk Weekly Savings Card ({_esc(s.get('window_start'))} .. {_esc(s.get('window_end'))})</title>
+<style>
+  :root {{
+    --bg: #070b14;
+    --card: #0f172a;
+    --panel: #090e17;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --purple: #a78bfa;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }}
+  .card {{
+    max-width: 920px;
+    margin: 0 auto;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  }}
+  .hdr {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 18px;
+    background: #0b1220;
+    border-bottom: 1px solid var(--border);
+  }}
+  .brand {{ display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; }}
+  .pill {{ padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; border: 1px solid var(--border); background: var(--panel); }}
+  .pill-brand {{ background: var(--cyan); color: #020617; border-color: var(--cyan); }}
+  .pill-green {{ color: var(--green); border-color: #14532d; background: #052e16; }}
+  .ticker {{ padding: 9px 18px; background: #08101c; border-bottom: 1px solid var(--border); color: var(--green); font-size: 12.5px; font-weight: 700; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 16px 18px 0 18px; }}
+  @media (max-width: 760px) {{ .kpis {{ grid-template-columns: repeat(2, 1fr); }} }}
+  .kpi {{ background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }}
+  .kpi .lbl {{ font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }}
+  .kpi .val {{ margin-top: 6px; font-size: 20px; font-weight: 700; color: var(--text); }}
+  .kpi .sub {{ margin-top: 4px; font-size: 11px; color: var(--muted); }}
+  .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 16px 18px; }}
+  @media (max-width: 760px) {{ .grid {{ grid-template-columns: 1fr; }} }}
+  .box {{ background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }}
+  .box h2 {{ margin: 0 0 10px 0; font-size: 11px; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 11.5px; }}
+  td {{ padding: 4px 6px; border-bottom: 1px dashed #162032; }}
+  .muted {{ color: var(--muted); }}
+  .accent {{ color: var(--cyan); }}
+  .st-ok {{ color: var(--green); }}
+  .ftr {{ display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 11px 18px; background: #0b1220; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); }}
+  .ftr a {{ color: var(--cyan); text-decoration: none; }}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="hdr">
+      <div class="brand">
+        <span class="pill pill-brand">KVHAWK WEEKLY SAVINGS CARD</span>
+        <span class="muted">{_esc(scope_txt)}</span>
+      </div>
+      <div class="brand">
+        <span class="pill pill-green">{int(s.get('weekly_calls', 0))} CALLS (7D)</span>
+        <span class="pill">p50: {float(s.get('p50_ms', 0.0)):.1f}ms | p95: {float(s.get('p95_ms', 0.0)):.1f}ms</span>
+      </div>
+    </div>
+
+    <div class="ticker">{_esc(ticker_line)}</div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="lbl">7D Tokens Saved</div>
+        <div class="val" style="color:var(--green)">{_esc(format_tokens_compact(wk_toks))}</div>
+        <div class="sub">Lifetime: {_esc(format_tokens_compact(tot_toks))} ({float(s.get('calibration_factor', 0.48)):.2f}x cal)</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Sonnet $3/1M Saved</div>
+        <div class="val" style="color:var(--cyan)">${usd_sonnet:.2f}</div>
+        <div class="sub">Opus $15/1M: ${usd_opus:.2f}</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Codex / Gemini $2.50/1M</div>
+        <div class="val" style="color:var(--amber)">${usd_codex:.2f}</div>
+        <div class="sub">Lifetime Sonnet: ${float(s.get('total_usd_saved_sonnet', 0.0)):.2f}</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Total KV Calls</div>
+        <div class="val" style="color:var(--purple)">{int(s.get('total_calls', 0))}</div>
+        <div class="sub">Tainted blocked: {int(s.get('tainted_events', 0))}</div>
+      </div>
+    </div>
+
+    <div style="padding:16px 18px 0 18px;">
+      {svg_chart}
+    </div>
+
+    <div class="grid">
+      <div class="box">
+        <h2>TOP KVHAWK COMMANDS</h2>
+        <table><tbody>{cmd_rows}</tbody></table>
+      </div>
+      <div class="box">
+        <h2>CLIENT &amp; AGENT BREAKDOWN</h2>
+        <table><tbody>{src_rows}</tbody></table>
+      </div>
+    </div>
+
+    <div class="ftr">
+      <span>Generated {gen_ts} | ZERO_TORCH_OK</span>
+      <span><a href="https://github.com/barrhawk/kvhawk">github.com/barrhawk/kvhawk</a></span>
+    </div>
+  </div>
+</body>
+</html>
+"""
+
+
+def export_weekly_savings_card(
+    out_path: Optional[Path | str] = None,
+    *,
+    dogfood_path: Optional[Path | str] = None,
+    card_dir: Optional[Path | str] = None,
+    repo_label: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Export a self-contained dark-mode HTML/SVG Weekly Savings Card from `dogfood.jsonl`."""
+    summary = summarize_weekly_dogfood(dogfood_path=dogfood_path)
+    if out_path is not None:
+        dest = Path(out_path)
+    else:
+        base_dir = Path(card_dir) if card_dir is not None else default_card_dir()
+        dest = base_dir / "kvhawk_weekly_savings.html"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    html_text = render_weekly_savings_card_html(summary, repo_label=repo_label)
+    dest.write_text(html_text, encoding="utf-8")
+    return {
+        "ok": True,
+        "path": str(dest),
+        "bytes": len(html_text.encode("utf-8")),
+        "weekly_calls": int(summary["weekly_calls"]),
+        "total_calls": int(summary["total_calls"]),
+        "calibrated_tokens_saved": int(summary["weekly_calibrated_tokens_saved"]),
+        "usd_saved_sonnet": float(summary["usd_saved_sonnet"]),
     }

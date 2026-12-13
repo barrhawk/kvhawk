@@ -182,7 +182,7 @@ def _probe_kvhawkd_http(host: str, port: int, timeout: float) -> ServiceProbe:
         "kvhawk",
         host,
         port,
-        ("/v1/stats", "/health", "/v1/health"),
+        ("/v1/stats", "/v1/kv/snapshot", "/health", "/v1/health"),
         timeout,
     )
     return multi if multi.alive else probe
@@ -484,6 +484,8 @@ class LiveAttachSession:
         self._tainted_events: int = 0
         self._skew_status: str = "OK"
         self._last_model: str = "attach:mcp-live"
+        self._last_remote_step: Optional[int] = None
+        self._snapshot_supported: Optional[bool] = None
 
     @property
     def tokens_saved(self) -> int:
@@ -508,10 +510,30 @@ class LiveAttachSession:
         self.inventory = inv
         if self.kvhawkd_url is None:
             for s in inv.alive_services():
-                if s.name == "kvhawkd" and s.endpoint.startswith("http"):
+                if s.kind == "kvhawk" and s.endpoint.startswith("http"):
                     self.kvhawkd_url = s.endpoint
                     break
         return inv
+
+    def _fetch_kvhawkd_snapshot(self) -> Optional[KVFrame]:
+        if not self.kvhawkd_url or self._snapshot_supported is False:
+            return None
+        alive, _lat, body = _http_get(f"{self.kvhawkd_url}/v1/kv/snapshot", timeout=self.timeout)
+        if not alive:
+            return None
+        try:
+            data = json.loads(body)
+        except json.JSONDecodeError:
+            self._snapshot_supported = False
+            return None
+        if not isinstance(data, dict) or data.get("schema") != "kv_frame/v1" or "step" not in data:
+            self._snapshot_supported = False
+            return None
+        self._snapshot_supported = True
+        frame = KVFrame.from_dict(data)
+        if frame.tokens_saved > self.tokens_saved:
+            self._explicit_saved = max(self._explicit_saved, int(frame.tokens_saved))
+        return frame
 
     def _extract_targets(self, ev: Dict[str, Any]) -> Tuple[List[str], List[str]]:
         files: List[str] = []
@@ -870,40 +892,51 @@ class LiveAttachSession:
                     frames.append(self.ingest_event(ev))
 
         if not frames:
-            frames = [self._service_fallback_frame(inv)]
+            remote_frame = self._fetch_kvhawkd_snapshot()
+            if remote_frame is not None:
+                self._last_remote_step = remote_frame.step
+                frames = [remote_frame]
+            else:
+                frames = [self._service_fallback_frame(inv)]
         return frames
 
     def poll_new_frames(self) -> List[KVFrame]:
-        """Non-blocking tail of newly appended `dogfood.jsonl` lines into `KVFrame`s."""
-        if not self.dogfood_path.is_file():
-            self._file_offset = 0
-            return []
-        try:
-            sz = self.dogfood_path.stat().st_size
-        except OSError:
-            return []
-        if sz < self._file_offset:
-            self._file_offset = 0
-        if sz == self._file_offset:
-            return []
+        """Non-blocking tail of newly appended `dogfood.jsonl` lines and live `kvhawkd` snapshots."""
         new_frames: List[KVFrame] = []
-        try:
-            with self.dogfood_path.open("r", encoding="utf-8", errors="replace") as fh:
-                fh.seek(self._file_offset)
-                chunk = fh.read()
-                self._file_offset = fh.tell()
-            for line in chunk.splitlines():
-                s = line.strip()
-                if not s:
-                    continue
-                try:
-                    ev = json.loads(s)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(ev, dict):
-                    new_frames.append(self.ingest_event(ev))
-        except OSError:
-            return []
+        if self.dogfood_path.is_file():
+            try:
+                sz = self.dogfood_path.stat().st_size
+            except OSError:
+                sz = -1
+            if sz >= 0:
+                if sz < self._file_offset:
+                    self._file_offset = 0
+                if sz > self._file_offset:
+                    try:
+                        with self.dogfood_path.open("r", encoding="utf-8", errors="replace") as fh:
+                            fh.seek(self._file_offset)
+                            chunk = fh.read()
+                            self._file_offset = fh.tell()
+                        for line in chunk.splitlines():
+                            s = line.strip()
+                            if not s:
+                                continue
+                            try:
+                                ev = json.loads(s)
+                            except json.JSONDecodeError:
+                                continue
+                            if isinstance(ev, dict):
+                                new_frames.append(self.ingest_event(ev))
+                    except OSError:
+                        pass
+        else:
+            self._file_offset = 0
+
+        if not new_frames and self.kvhawkd_url and self._snapshot_supported is not False:
+            remote_frame = self._fetch_kvhawkd_snapshot()
+            if remote_frame is not None and remote_frame.step != self._last_remote_step:
+                self._last_remote_step = remote_frame.step
+                new_frames.append(remote_frame)
         return new_frames
 
     def ticker_stats(self, frame: Optional[KVFrame] = None) -> Dict[str, Any]:

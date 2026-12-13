@@ -11,6 +11,7 @@ import inspect
 import json
 import math
 import os
+import queue
 import signal
 import ssl
 import sys
@@ -53,6 +54,8 @@ READ_ROUTES: frozenset[str] = frozenset({
     "/v1/dma/blocks",
     "/v1/chat/completions",
     "/v1/messages",
+    "/v1/kv/snapshot",
+    "/v1/kv/stream",
 })
 
 WRITE_ROUTES: frozenset[str] = frozenset({
@@ -546,6 +549,269 @@ def _attach_http_baseline_tokens(
     return res
 
 
+class _KVTelemetryBridge:
+    """Lazy, non-blocking bridge between `kvhawkd`/`kvhawk up` routes and `KVFrameRingEmitter`."""
+
+    _PALETTE: tuple[str, ...] = ("#38bdf8", "#34d399", "#a78bfa", "#fbbf24")
+
+    def __init__(self, emitter: Any | None = None, *, model_name: str = "kvhawkd") -> None:
+        self._lock = threading.Lock()
+        self._step = 0
+        self._tokens_saved_total = 0
+        self._t0 = time.perf_counter()
+        self._model_name = str(model_name or "kvhawkd")[:32]
+        self._subscribers: list[queue.Queue[str]] = []
+        self._sub_lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._recent_pages: collections.deque[tuple[str, str, int]] = collections.deque(maxlen=4)
+        self._proto: Any = None
+        self.emitter: Any = emitter
+        try:
+            from .top import protocol as _kv_proto
+            from .top.emitter import KVFrameRingEmitter
+
+            self._proto = _kv_proto
+            if self.emitter is None:
+                self.emitter = KVFrameRingEmitter(maxlen=256, on_publish=self._publish_frame)
+                self.emitter.start()
+            elif getattr(self.emitter, "_on_publish", None) is None:
+                self.emitter._on_publish = self._publish_frame
+        except Exception:
+            self._proto = None
+
+    @property
+    def active(self) -> bool:
+        return self._proto is not None and self.emitter is not None
+
+    def _publish_frame(self, frame: Any) -> None:
+        try:
+            payload = frame.to_json(compact=True)
+        except Exception:
+            return
+        with self._sub_lock:
+            dead: list[queue.Queue[str]] = []
+            for q in self._subscribers:
+                try:
+                    q.put_nowait(payload)
+                except queue.Full:
+                    dead.append(q)
+            for q in dead:
+                self._subscribers.remove(q)
+
+    def _build_idle_frame(self) -> Any:
+        p = self._proto
+        page = p.KVPage(
+            id="p0",
+            slab="kvhawkd.kv",
+            tier="L1-VRAM",
+            flags=["RO"],
+            tokens=0,
+            attn_pct=100.0,
+            x=0.5,
+            y=0.5,
+            color="#38bdf8",
+            live=True,
+        )
+        return p.KVFrame(
+            step=0,
+            timestamp_ms=round((time.perf_counter() - self._t0) * 1000.0, 1),
+            model=self._model_name,
+            tier="REFLEX",
+            g1_pct=13.2,
+            vram_gib=0.42,
+            bf16_vram_gib=2.4,
+            leak_mib=0.0,
+            pages=[page],
+            zone1=[],
+            whiskers=[p.WhiskerSlot(1, "IDLE")],
+            cow_branches=[p.CoWBranch("b0", None, "live:kvhawkd", "ACTIVE", ["p0"])],
+            self_jev=p.SelfJevState(0.92, 0.91, 0.97, "PROCEED"),
+            strace=[p.StraceEvent(0, "IDLE", "p0", "awaiting requests", "OK")],
+            sonar_layers=[0.1] * 8,
+            token_stream=[p.TokenAttribution("idle", "p0", "#38bdf8", 0.9)],
+            deref=p.DerefInfo("p0", "kvhawkd", "0", "00000000", "kvhawkd live emitter ready"),
+            event_note="kvhawkd ready",
+            tokens_saved=self._tokens_saved_total,
+            usd_saved_sonnet=round((self._tokens_saved_total / 1_000_000.0) * 3.0, 6),
+        )
+
+    def latest_frame(self) -> Any:
+        if not self.active:
+            return None
+        fr = self.emitter.latest()
+        if fr is not None:
+            return fr
+        return self._build_idle_frame()
+
+    def snapshot_dict(self) -> dict[str, Any]:
+        fr = self.latest_frame()
+        if fr is None:
+            return {"schema": "kv_frame/v1", "step": 0, "event_note": "emitter unavailable"}
+        return fr.to_dict(compact=True)
+
+    def stats(self) -> dict[str, Any] | None:
+        if not self.active:
+            return None
+        st = dict(self.emitter.stats())
+        with self._sub_lock:
+            st["sse_subscribers"] = len(self._subscribers)
+        st["tokens_saved_total"] = self._tokens_saved_total
+        return st
+
+    def emit_route(
+        self,
+        route: str,
+        req: dict[str, Any] | None = None,
+        out: dict[str, Any] | None = None,
+        elapsed_ms: float = 0.0,
+    ) -> None:
+        if not self.active:
+            return
+        try:
+            p = self._proto
+            req_d = req if isinstance(req, dict) else {}
+            out_d = out if isinstance(out, dict) else {}
+            op_map = {
+                "/v1/search": ("KV_GREP", "REFLEX"),
+                "/v1/brief": ("KV_BRIEF", "REFLEX"),
+                "/v1/mount": ("KV_MOUNT", "CARTRIDGE"),
+                "/v1/mount_image": ("KV_MOUNT", "CARTRIDGE"),
+                "/v1/layers/commit": ("KV_COMMIT", "CARTRIDGE"),
+                "/v1/chat/completions": ("KV_GEN", "PROCEDURAL"),
+                "/v1/messages": ("KV_GEN", "PROCEDURAL"),
+            }
+            op_name, tier = op_map.get(route, ("KV_OP", "REFLEX"))
+
+            target_path = ""
+            line_range = "0"
+            snippet = ""
+            tokens_hint = 128
+            delta_saved = 0
+
+            if route in ("/v1/search", "/v1/brief"):
+                hits = out_d.get("hits")
+                if isinstance(hits, list) and hits and isinstance(hits[0], dict):
+                    h0 = hits[0]
+                    target_path = str(h0.get("rel_path") or h0.get("file") or "")[:40]
+                    ls = h0.get("line_start", 1)
+                    le = h0.get("line_end", ls)
+                    line_range = f"{ls}-{le}"
+                    snippet = str(h0.get("symbol_name") or h0.get("text") or req_d.get("query") or "")[:40]
+                if not target_path:
+                    target_path = str(req_d.get("query") or route)[:40]
+                brief_t = int(out_d.get("tokens_brief") or out_d.get("returned_tokens") or 0)
+                base_t = int(out_d.get("baseline_tokens_est") or out_d.get("tokens_full_files") or 0)
+                if base_t > brief_t:
+                    delta_saved = int(round((base_t - brief_t) * 0.48))
+                tokens_hint = max(32, brief_t or 128)
+            elif route in ("/v1/mount", "/v1/mount_image"):
+                target_path = str(req_d.get("name") or req_d.get("image") or req_d.get("path") or "mount")[:40]
+                tokens_hint = max(64, int(out_d.get("n_blocks") or 16) * 64)
+                snippet = f"mounted {target_path}"[:40]
+            elif route == "/v1/layers/commit":
+                target_path = str(req_d.get("name") or "layer")[:40]
+                tokens_hint = max(64, int(out_d.get("n_blocks") or 8) * 64)
+                snippet = f"layer {target_path}"[:40]
+            else:
+                target_path = str(req_d.get("model") or self._model_name)[:40]
+                usage = out_d.get("usage") if isinstance(out_d.get("usage"), dict) else {}
+                delta_saved = max(0, int(out_d.get("tokens_saved") or 0))
+                tokens_hint = max(32, int(usage.get("prompt_tokens") or 256))
+                snippet = f"chat {target_path}"[:40]
+
+            slab_base = Path(target_path).name if target_path else op_name.lower()
+            slab_name = (slab_base if slab_base.endswith(".kv") else f"{slab_base}.kv")[:24]
+
+            with self._lock:
+                self._step += 1
+                step = self._step
+                if delta_saved > 0:
+                    self._tokens_saved_total += delta_saved
+                total_saved = self._tokens_saved_total
+                # Update bounded 4-slot page window
+                existing_idx = next((i for i, item in enumerate(self._recent_pages) if item[0] == slab_name), None)
+                if existing_idx is not None:
+                    del self._recent_pages[existing_idx]
+                self._recent_pages.appendleft((slab_name, target_path, tokens_hint))
+                recent = list(self._recent_pages)
+
+            n_p = max(1, len(recent))
+            pages = [
+                p.KVPage(
+                    id=f"p{idx}",
+                    slab=s_name,
+                    tier="L1-VRAM",
+                    flags=["PIN", "RO"] if idx == 0 else ["RO"],
+                    tokens=tk,
+                    attn_pct=round(52.0 if idx == 0 else (48.0 / max(1, n_p - 1)), 1),
+                    x=round(0.2 + 0.2 * idx, 2),
+                    y=round(0.3 + 0.15 * (idx % 2), 2),
+                    color=self._PALETTE[idx % len(self._PALETTE)],
+                    live=True,
+                )
+                for idx, (s_name, _fp, tk) in enumerate(recent)
+            ]
+            usd_saved = round((total_saved / 1_000_000.0) * 3.0, 6)
+            frame = p.KVFrame(
+                step=step,
+                timestamp_ms=round((time.perf_counter() - self._t0) * 1000.0, 1),
+                model=self._model_name,
+                tier=tier,
+                g1_pct=13.2,
+                vram_gib=round(max(0.42, 0.42 + n_p * 0.08), 2),
+                bf16_vram_gib=2.4,
+                leak_mib=0.0,
+                pages=pages,
+                zone1=[p.Zone1Chip("+KV_FIX", op_name, slots=16, strength=0.92)],
+                whiskers=[p.WhiskerSlot(1, "READY", wait_cond=op_name, preview=slab_name[:20])],
+                cow_branches=[p.CoWBranch("b0", None, f"live:{op_name.lower()}", "ACTIVE", [pg.id for pg in pages])],
+                self_jev=p.SelfJevState(0.92, 0.91, 0.97, "PROCEED"),
+                strace=[p.StraceEvent(max(1, int(elapsed_ms * 1000)), op_name, "p0", f"{slab_name[:16]} {elapsed_ms:.1f}ms", "OK")],
+                sonar_layers=[0.1, 0.2, 0.9, 0.3, 0.1, 0.1, 0.1, 0.1],
+                token_stream=[p.TokenAttribution(f"{op_name.lower()}({slab_name[:14]})", "p0", "#38bdf8", 0.92)],
+                deref=p.DerefInfo("p0", target_path, line_range, "live0000", snippet),
+                event_note=f"{op_name} {slab_name}"[:40],
+                tokens_saved=total_saved,
+                usd_saved_sonnet=usd_saved,
+            )
+            self.emitter.emit(frame)
+        except Exception:
+            pass
+
+    def stream_sse(self, max_frames: int | None = None):
+        if not self.active:
+            yield b"event: kv_frame\ndata: {\"schema\":\"kv_frame/v1\",\"step\":0}\n\n"
+            return
+        q: queue.Queue[str] = queue.Queue(maxsize=64)
+        with self._sub_lock:
+            self._subscribers.append(q)
+        sent = 0
+        try:
+            initial = self.latest_frame().to_json(compact=True)
+            yield f"event: kv_frame\ndata: {initial}\n\n".encode("utf-8")
+            sent += 1
+            while not self._stop_event.is_set() and (max_frames is None or sent < max_frames):
+                try:
+                    msg = q.get(timeout=0.5)
+                except queue.Empty:
+                    yield b": keepalive\n\n"
+                    continue
+                yield f"event: kv_frame\ndata: {msg}\n\n".encode("utf-8")
+                sent += 1
+        finally:
+            with self._sub_lock:
+                if q in self._subscribers:
+                    self._subscribers.remove(q)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self.emitter is not None and hasattr(self.emitter, "stop"):
+            try:
+                self.emitter.stop(timeout=1.0)
+            except Exception:
+                pass
+
+
 def _build_handler_class(
     workspace: KVHawkWorkspace,
     api_token: str | None = None,
@@ -562,9 +828,11 @@ def _build_handler_class(
     proxy_backend: Any | None = None,
     max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
     max_mcp_sessions: int = DEFAULT_MAX_MCP_SESSIONS,
+    kv_bridge: Any | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     """Build an HTTP request handler class bound to `workspace` (reused by TCP and UDS servers)."""
     metrics_obj = metrics if metrics is not None else DaemonMetrics()
+    kv_bridge_obj = kv_bridge if kv_bridge is not None else _KVTelemetryBridge()
     max_body = int(max_body_bytes)
     req_timeout = float(request_timeout_s) if request_timeout_s is not None and float(request_timeout_s) > 0 else None
     max_conc = int(max_concurrent_requests) if max_concurrent_requests is not None else 0
@@ -902,7 +1170,7 @@ def _build_handler_class(
                 )
                 return
             acquired_slot = False
-            if concurrency_sem is not None and path not in ("/health", "/healthz", "/v1/health"):
+            if concurrency_sem is not None and path not in ("/health", "/healthz", "/v1/health", "/v1/kv/stream"):
                 acquired_slot = concurrency_sem.acquire(blocking=False)
                 if not acquired_slot:
                     self._send_json(
@@ -1035,6 +1303,7 @@ def _build_handler_class(
                     "watcher": watcher_stats,
                     "gpu": gpu_stats,
                     "proxy": proxy_stats,
+                    "kv_emitter": kv_bridge_obj.stats(),
                     "secrets_redacted": int(proxy_stats.get("secrets_redacted", 0)) if proxy_stats is not None else 0,
                     "max_concurrent_requests": max_conc,
                 }
@@ -1050,6 +1319,13 @@ def _build_handler_class(
             elif path == "/v1/layers":
                 with self._borrow_workspace() as ws_cur:
                     self._send_json(200, {"layers": ws_cur.list_layers()})
+            elif path == "/v1/kv/snapshot":
+                self._send_json(200, kv_bridge_obj.snapshot_dict())
+            elif path == "/v1/kv/stream":
+                qs = parse_qs(query_str)
+                max_f_raw = qs.get("max_frames", [None])[0]
+                max_f = int(max_f_raw) if max_f_raw is not None else None
+                self._send_sse_stream(kv_bridge_obj.stream_sse(max_frames=max_f))
             else:
                 self._send_json(404, {"error": f"Unknown route: {path}"})
 
@@ -1425,6 +1701,8 @@ def _build_handler_class(
                                     if first_chunk is not None:
                                         yield first_chunk
                                     yield from stream_it
+                                _kv_ms = (time.perf_counter() - getattr(self, "_req_t0", time.perf_counter())) * 1000.0
+                                kv_bridge_obj.emit_route(path, req, {"streaming": True}, elapsed_ms=_kv_ms)
                                 self._send_sse_stream(_chained())
                                 return
                             out = proxy_obj.handle_chat_completions(req, workspace=ws_cur)
@@ -1444,11 +1722,16 @@ def _build_handler_class(
                                 return
                             out = _dispatch_gateway_route(gw_obj, path, req, ws_cur)
                         if want_stream:
+                            _kv_ms = (time.perf_counter() - getattr(self, "_req_t0", time.perf_counter())) * 1000.0
+                            kv_bridge_obj.emit_route(path, req, out, elapsed_ms=_kv_ms)
                             self._send_sse_stream(_completion_to_sse_chunks(out))
                             return
                     else:
                         self._send_json(404, {"error": f"Unknown route: {path}"})
                         return
+                if path in ("/v1/search", "/v1/brief", "/v1/mount", "/v1/mount_image", "/v1/layers/commit", "/v1/chat/completions", "/v1/messages"):
+                    _kv_ms = (time.perf_counter() - getattr(self, "_req_t0", time.perf_counter())) * 1000.0
+                    kv_bridge_obj.emit_route(path, req, out, elapsed_ms=_kv_ms)
                 self._send_json(200, out)
             except PayloadTooLargeError as exc:
                 self.close_connection = True
@@ -1474,7 +1757,21 @@ def _build_handler_class(
 
     Handler.metrics = metrics_obj  # type: ignore[attr-defined]
     Handler.mcp_sessions = _mcp_sessions  # type: ignore[attr-defined]
+    Handler.kv_bridge = kv_bridge_obj  # type: ignore[attr-defined]
     return Handler
+
+
+class _KVHawkHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that stops attached `KVFrameRingEmitter` cleanly on close."""
+
+    def server_close(self) -> None:
+        bridge = getattr(self, "kvhawk_kv_bridge", None)
+        if bridge is not None and hasattr(bridge, "stop"):
+            try:
+                bridge.stop()
+            except Exception:
+                pass
+        super().server_close()
 
 
 def create_server(
@@ -1496,12 +1793,14 @@ def create_server(
     proxy_backend: Any | None = None,
     max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
     max_mcp_sessions: int = DEFAULT_MAX_MCP_SESSIONS,
+    kv_emitter: Any | None = None,
 ) -> ThreadingHTTPServer:
     """Create a multi-threaded HTTP(S) server bound to `workspace`."""
     if bool(tls_cert) != bool(tls_key):
         raise ValueError("Both tls_cert and tls_key must be provided together to enable TLS.")
 
     metrics = DaemonMetrics()
+    kv_bridge = _KVTelemetryBridge(emitter=kv_emitter)
     handler_cls = _build_handler_class(
         workspace,
         api_token=api_token,
@@ -1518,12 +1817,15 @@ def create_server(
         proxy_backend=proxy_backend,
         max_concurrent_requests=max_concurrent_requests,
         max_mcp_sessions=max_mcp_sessions,
+        kv_bridge=kv_bridge,
     )
-    srv = ThreadingHTTPServer((host, int(port)), handler_cls)
+    srv = _KVHawkHTTPServer((host, int(port)), handler_cls)
     srv.daemon_threads = True
     srv.metrics = metrics  # type: ignore[attr-defined]
     srv.kvhawk_gpu_backend = gpu_backend  # type: ignore[attr-defined]
     srv.kvhawk_proxy = proxy_backend  # type: ignore[attr-defined]
+    srv.kvhawk_kv_bridge = kv_bridge  # type: ignore[attr-defined]
+    srv.kvhawk_kv_emitter = kv_bridge.emitter  # type: ignore[attr-defined]
     srv.max_concurrent_requests = int(max_concurrent_requests)  # type: ignore[attr-defined]
 
     if tls_cert and tls_key:

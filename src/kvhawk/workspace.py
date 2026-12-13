@@ -29,7 +29,15 @@ from .ann_index import (
     save_l0_tokbits,
 )
 from .native_ingest import extract_exact_symbol_hash_ids
-from .ast_chunker import HAS_TREE_SITTER, AstChunk, chunk_file_ast, format_chunk_header
+from .ast_chunker import (
+    HAS_TREE_SITTER,
+    AstChunk,
+    chunk_file_ast,
+    format_ast_breadcrumb,
+    format_chunk_header,
+    prepend_ast_breadcrumb,
+)
+from .retrieval_rrf import rrf_fuse_ranked_lists
 from .firewall import IgnoreFirewall, InlineSecretScanner
 from .git_layers import (
     GitLayerManager,
@@ -1353,6 +1361,7 @@ class KVHawkWorkspace:
         compact_min_delta_files: int = 32,
         namespace: str = "default",
         ast_chunking: bool = True,
+        ast_breadcrumbs: bool = True,
         use_coreml: bool = False,
         accelerator: str | None = None,
         openvino_device: str | None = None,
@@ -1418,6 +1427,8 @@ class KVHawkWorkspace:
         self.secret_policy = str(secret_policy)
         self.default_namespace = str(namespace or "default")
         self.ast_chunking = bool(ast_chunking and HAS_TREE_SITTER)
+        _env_bc = os.environ.get("KVHAWK_AST_BREADCRUMBS", "").strip().lower()
+        self.ast_breadcrumbs = bool(ast_breadcrumbs) and (_env_bc not in ("0", "false", "no", "off"))
 
         self.repo_path: Path | None = None
         self.device_str = "cpu"
@@ -1966,7 +1977,20 @@ class KVHawkWorkspace:
                     reused_blobs += 1
                 else:
                     miss_records.append((file_sha, full_rel, chunks, cacheable, start_off))
-                    miss_texts.extend(ch["text"] for ch in chunks)
+                    if self.ast_breadcrumbs:
+                        miss_texts.extend(
+                            prepend_ast_breadcrumb(
+                                ch["text"],
+                                file_path=full_rel,
+                                symbol_name=str(ch.get("symbol_name", "")),
+                                parent_class=str(ch.get("enclosing_scope", "")),
+                                calls=ch.get("references") or (),
+                                enabled=True,
+                            )
+                            for ch in chunks
+                        )
+                    else:
+                        miss_texts.extend(ch["text"] for ch in chunks)
                     encoded_files += 1
                     if len(miss_texts) >= stream_flush_chunks:
                         _flush_misses()
@@ -2958,7 +2982,15 @@ class KVHawkWorkspace:
                     raw_txt = raw_txt[nl + 1 :] if nl >= 0 else raw_txt
                 body_cov = _code_body_coverage(q_words, rel_p, sym_n, raw_txt) if is_nl else 0.0
                 head_meta.append((rel_p, sym_n, scope_n, body_cov))
-                if is_strong_rr:
+                if self.ast_breadcrumbs:
+                    bc = format_ast_breadcrumb(rel_p, sym_n, scope_n)
+                    if is_strong_rr:
+                        prefix = bc or f"[FILE: {rel_p}]"
+                        passages.append(f"{prefix}\n{raw_txt[:1400]}")
+                    else:
+                        clean_hdr = bc or " ".join(_split_identifier_pieces(f"{rel_p} {sym_n}"))
+                        passages.append(f"{clean_hdr}\n{raw_txt[:360]}")
+                elif is_strong_rr:
                     passages.append(f"[FILE: {rel_p}]\n{raw_txt[:1400]}")
                 else:
                     clean_hdr = " ".join(_split_identifier_pieces(f"{rel_p} {sym_n}"))
@@ -3329,10 +3361,15 @@ class KVHawkWorkspace:
                     else:
                         top_lex = lex_pos[0][0] if lex_pos else 0.0
                         w_lex = 1.0 if top_lex >= 8.0 else 0.35
-                        for r_i, (_, bid) in enumerate(lex_pos):
-                            rrf_scores[bid] = rrf_scores.get(bid, 0.0) + w_lex / (60.0 + float(r_i))
-                        for r_i, (d_sc, bid) in enumerate(dense_ranked):
-                            rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 1.0 / (60.0 + float(r_i)) + 1e-5 * float(d_sc)
+                        for sc_f, bid in rrf_fuse_ranked_lists(
+                            {"lex": lex_pos, "dense": dense_ranked},
+                            weights={"lex": w_lex, "dense": 1.0},
+                            k=60.0,
+                        ):
+                            rrf_scores[bid] = sc_f
+                        for d_sc, bid in dense_ranked:
+                            if bid in rrf_scores:
+                                rrf_scores[bid] += 1e-5 * float(d_sc)
                         # Equal exact-symbol definition boost across files so Stage-A dense/BM25 picks
                         # the canonical implementation file, while demoting header prototypes vs .c/.py defs
                         # and keeping same-file split continuations strictly below definition headers.

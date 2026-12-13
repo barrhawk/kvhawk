@@ -1503,6 +1503,8 @@ class KVHawkUpRuntime:
             max_concurrent_requests=self.max_concurrent_requests,
         )
         self.server.kvhawk_watcher = self.watcher  # type: ignore[attr-defined]
+        self.kv_bridge = getattr(self.server, "kvhawk_kv_bridge", None)
+        self.kv_emitter = getattr(self.server, "kvhawk_kv_emitter", None)
         self._server_thread = threading.Thread(target=self.server.serve_forever, name="kvhawk-up-http", daemon=True)
         self._server_thread.start()
 
@@ -1536,6 +1538,7 @@ class KVHawkUpRuntime:
             "gpu": self.gpu_server.stats() if self.gpu_server is not None else None,
             "proxy": self.proxy.stats() if self.proxy is not None else None,
             "watcher": self.watcher.stats() if self.watcher is not None else {"active": False},
+            "kv_emitter": self.kv_bridge.stats() if self.kv_bridge is not None else None,
             "configs": configs,
         }
 

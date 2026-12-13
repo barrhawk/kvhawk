@@ -12,7 +12,7 @@ from typing import List, Optional
 from rich.console import Console
 from rich.table import Table
 
-from .attach import LiveAttachSession, probe_attach_sources
+from .attach import AttachInventory, LiveAttachSession, probe_attach_sources
 from .benchmark import benchmark_trace, diff_traces
 from .breakpoints import parse_breakpoint
 from .cartridges import scan_cartridges
@@ -116,6 +116,21 @@ def _print_table(title: str, data: dict) -> None:
     for k, v in data.items():
         tbl.add_row(k, json.dumps(v) if isinstance(v, (dict, list)) else str(v))
     console.print(tbl)
+
+
+def resolve_bare_top_startup(
+    host: str = "127.0.0.1",
+    dogfood_path: Optional[Path | str] = None,
+    timeout: float = 0.25,
+) -> tuple[List[KVFrame], str, Optional[LiveAttachSession], bool, AttachInventory]:
+    """Probe live sources for zero-flag `kvhawk top`; auto-attach if alive, else open Demo Player."""
+    inv = probe_attach_sources(host=host, dogfood_path=dogfood_path, timeout=timeout)
+    has_live = bool(inv.dogfood_exists or inv.alive_services())
+    if has_live:
+        sess = LiveAttachSession(host=host, dogfood_path=dogfood_path, timeout=timeout)
+        frames = sess.initial_frames()
+        return frames, "LIVE", sess, False, inv
+    return generate_demo1_trace(), "DEMO", None, True, inv
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -251,14 +266,43 @@ def main(argv: Optional[List[str]] = None) -> int:
     # 6. Load frames
     remote_client: Optional[KVStreamClient] = None
     attach_session: Optional[LiveAttachSession] = None
+    auto_demo_menu = False
+    is_bare_top = not any(
+        (
+            args.subcmd,
+            args.demo1,
+            args.demo2,
+            args.demo3,
+            args.demo_menu,
+            args.replay,
+            args.connect,
+            args.popthehood,
+            args.attach,
+            args.benchmark,
+            args.mcp,
+            args.diff,
+            args.export_demo,
+            args.learn_norm,
+            args.export_card,
+            args.snapshot,
+            args.send_cmd,
+            args.inject,
+            args.speculate,
+        )
+    )
     if args.attach:
         attach_session = LiveAttachSession(host=args.host, dogfood_path=args.dogfood)
         frames = attach_session.initial_frames()
         source_mode = "LIVE"
+    elif is_bare_top:
+        frames, source_mode, attach_session, auto_demo_menu, _ = resolve_bare_top_startup(
+            host=args.host,
+            dogfood_path=args.dogfood,
+        )
     elif args.popthehood:
         inv = probe_hood(host=args.host)
         adapter = PopTheHoodAdapter(inv)
-        frames: List[KVFrame] = [adapter.next_frame()]
+        frames = [adapter.next_frame()]
         source_mode = "LIVE"
     elif args.connect:
         remote_client = KVStreamClient(args.connect)
@@ -311,7 +355,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         card_dir=args.card_dir,
     )
 
-    if args.demo_menu or args.subcmd == "demo":
+    if args.demo_menu or args.subcmd == "demo" or auto_demo_menu:
         ctrl.active_overlay = "demo_menu"
 
     if args.step is not None:

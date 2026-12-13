@@ -4,6 +4,13 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.7.4] - 2026-12-12
+
+- **Live Daemon Telemetry (`KVFrameRingEmitter`):** Wired `KVFrameRingEmitter` into `kvhawkd` and `kvhawk up`, exposing `/v1/kv/snapshot` and `/v1/kv/stream` (SSE) for real-time KV frame streaming.
+- **Code-Native Retrieval:** Added AST breadcrumbs (`KVHAWK_AST_BREADCRUMBS`), the `"code"` ONNX preset (`jinaai/jina-embeddings-v2-base-code`), and domain-aware Reciprocal Rank Fusion (RRF) across code, symbol, and semantic results.
+- **Prosumer UX:** Added zero-flag `kvhawk top` auto-attach (with interactive demo menu fallback), `kvhawk stats --card [out.html]` dark-mode savings SVG/HTML card generator, and `kvhawk init --client opencode --client codex`.
+- **AOT Repo Token Shortlist:** Added `kvhawk build --shortlist [--shortlist-k 1024]` to emit `shortlist.json` and manifest metadata for ahead-of-time repository token pruning.
+
 ## [2.7.3] - 2026-12-11
 
 - **`kvhawk top --attach`:** Zero-config live auto-discovery and tailing of `~/.kvhawk/dogfood.jsonl`, `kvhawkd` (UDS/`:8420`), `Whisker-Live` (`:8792`), `kvhawk up` (`:8742`), `llama-server` (`:8080`/`:8799`), Ollama, vLLM, and `--host`.

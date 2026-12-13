@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None):
     p_build.add_argument("path", help="Source repository or markdown vault path")
     p_build.add_argument("-t", "--tag", required=True, help="Image reference <name[:tag]>")
     p_build.add_argument("--mode", default="hybrid_cpu", choices=["hybrid_cpu", "lexical"])
-    p_build.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (minilm, arctic-xs, arctic-s, bge-small)")
+    p_build.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (minilm, arctic-xs, arctic-s, bge-small, code)")
     p_build.add_argument("--dense-max-tokens", type=int, default=None)
     p_build.add_argument("--no-ast", action="store_true")
     p_build.add_argument("--use-coreml", action="store_true")
@@ -186,6 +186,8 @@ def main(argv: list[str] | None = None):
     p_build.add_argument("--no-secret-firewall", action="store_true")
     p_build.add_argument("-o", "--out", default=None, help="Optional .kvimg.tar.gz export path")
     p_build.add_argument("--store", default=None, help="Override image registry directory")
+    p_build.add_argument("--shortlist", action="store_true", help="Extract top-K AST/TLB domain/symbol tokens into shortlist.json")
+    p_build.add_argument("--shortlist-k", type=int, default=1024, help="Maximum tokens in shortlist.json (default: 1024)")
 
     p_imgs = sub.add_parser("images", help="List locally stored .kvimage bundles")
     p_imgs.add_argument("--store", default=None)
@@ -260,7 +262,7 @@ def main(argv: list[str] | None = None):
     p_mod = sub.add_parser("model", help="Manage local ONNX INT8 embedding models")
     mod_sub = p_mod.add_subparsers(dest="model_cmd", required=True)
     p_mpull = mod_sub.add_parser("pull", help="Fetch and pin an ONNX INT8 model preset or repo")
-    p_mpull.add_argument("preset_or_id", help="Model preset (minilm, arctic-xs, arctic-s, bge-small), HF ID, or local dir")
+    p_mpull.add_argument("preset_or_id", help="Model preset (minilm, arctic-xs, arctic-s, bge-small, code), HF ID, or local dir")
     p_mpull.add_argument("--cache-dir", default=None)
 
     p_init = sub.add_parser("init", help="Generate/merge slim 3-tool MCP client config files")
@@ -269,7 +271,7 @@ def main(argv: list[str] | None = None):
         "--client",
         action="append",
         dest="clients",
-        choices=["claude", "claude_code", "claude_desktop", "cursor", "antigravity", "hermes", "codex", "windsurf"],
+        choices=["claude", "claude_code", "claude_desktop", "cursor", "antigravity", "hermes", "codex", "opencode", "windsurf"],
         default=None,
         help="MCP client config to generate (repeatable; defaults to claude, cursor, antigravity)",
     )
@@ -497,6 +499,8 @@ def main(argv: list[str] | None = None):
                 accelerator=acc,
                 openvino_device=ov_dev,
                 max_blocks=args.max_blocks,
+                shortlist=bool(getattr(args, "shortlist", False)),
+                shortlist_k=int(getattr(args, "shortlist_k", 1024)),
             )
             _print_json(res)
             return

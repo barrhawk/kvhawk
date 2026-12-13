@@ -9,6 +9,7 @@ import platform
 import re
 import sys
 import time
+import tomllib
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -29,7 +30,8 @@ MCP_CLIENT_RELATIVE_PATHS: dict[str, str] = {
     "cursor": ".cursor/mcp.json",
     "antigravity": ".gemini/antigravity/mcp_config.json",
     "hermes": ".hermes/mcp.json",
-    "codex": ".codex/mcp.json",
+    "codex": ".codex/config.toml",
+    "opencode": ".config/opencode/opencode.json",
     "windsurf": ".codeium/windsurf/mcp_config.json",
 }
 
@@ -366,6 +368,133 @@ def _merge_mcp_config_file(cfg_path: Path, entry: dict[str, Any], write: bool) -
     }
 
 
+def _merge_opencode_config_file(cfg_path: Path, entry: dict[str, Any], write: bool) -> dict[str, Any]:
+    existed = cfg_path.is_file()
+    if existed:
+        raw_txt = cfg_path.read_text(encoding="utf-8").strip()
+        if raw_txt:
+            parsed = json.loads(raw_txt)
+            if not isinstance(parsed, dict):
+                raise ValueError(f"Existing OpenCode config {cfg_path} must be a JSON object.")
+            merged = dict(parsed)
+        else:
+            merged = {}
+    else:
+        merged = {}
+
+    merged.setdefault("$schema", "https://opencode.ai/config.json")
+    existing_mcp = merged.get("mcp")
+    if existing_mcp is None:
+        mcp_dict: dict[str, Any] = {}
+    elif isinstance(existing_mcp, dict):
+        mcp_dict = dict(existing_mcp)
+    else:
+        raise ValueError(f"Existing 'mcp' in {cfg_path} must be a JSON object.")
+
+    preserved = [k for k in mcp_dict.keys() if k != "kvhawk"]
+    oc_entry: dict[str, Any] = {
+        "type": "local",
+        "command": [str(entry["command"]), *[str(a) for a in entry.get("args", ())]],
+        "enabled": True,
+    }
+    if entry.get("env"):
+        oc_entry["environment"] = dict(entry["env"])
+    mcp_dict["kvhawk"] = oc_entry
+    merged["mcp"] = mcp_dict
+
+    if write:
+        _atomic_write_bytes(cfg_path, (json.dumps(merged, indent=2) + "\n").encode("utf-8"))
+
+    return {
+        "path": str(cfg_path),
+        "format": "json",
+        "written": bool(write),
+        "existed": existed,
+        "preserved_servers": preserved,
+        "config": merged,
+    }
+
+
+def _strip_toml_table_prefix(raw_toml: str, table_prefix: str) -> str:
+    """Remove `[table_prefix]` and `[table_prefix.*]` sections while keeping all other TOML intact."""
+    out_lines: list[str] = []
+    skipping = False
+    for line in raw_toml.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and not stripped.startswith("[["):
+            hdr = stripped.split("#", 1)[0].strip()
+            if hdr.startswith("[") and hdr.endswith("]"):
+                sec_name = hdr[1:-1].strip()
+                if sec_name == table_prefix or sec_name.startswith(f"{table_prefix}."):
+                    skipping = True
+                    continue
+                skipping = False
+        if not skipping:
+            out_lines.append(line)
+    return "\n".join(out_lines).rstrip()
+
+
+def _merge_codex_toml_file(cfg_path: Path, entry: dict[str, Any], write: bool) -> dict[str, Any]:
+    existed = cfg_path.is_file()
+    raw_existing = ""
+    parsed: dict[str, Any] = {}
+    if existed:
+        raw_existing = cfg_path.read_text(encoding="utf-8")
+        if raw_existing.strip():
+            loaded = tomllib.loads(raw_existing)
+            if not isinstance(loaded, dict):
+                raise ValueError(f"Existing Codex config {cfg_path} must parse to a TOML table.")
+            parsed = dict(loaded)
+
+    existing_servers = parsed.get("mcp_servers")
+    if existing_servers is None:
+        servers_dict: dict[str, Any] = {}
+    elif isinstance(existing_servers, dict):
+        servers_dict = dict(existing_servers)
+    else:
+        raise ValueError(f"Existing 'mcp_servers' in {cfg_path} must be a TOML table.")
+
+    preserved = [k for k in servers_dict.keys() if k != "kvhawk"]
+    codex_entry: dict[str, Any] = {
+        "command": str(entry["command"]),
+        "args": [str(a) for a in entry.get("args", ())],
+    }
+    if entry.get("env"):
+        codex_entry["env"] = {str(k): str(v) for k, v in entry["env"].items()}
+    servers_dict["kvhawk"] = codex_entry
+    merged_dict = dict(parsed)
+    merged_dict["mcp_servers"] = servers_dict
+
+    args_toml = ", ".join(json.dumps(a) for a in codex_entry["args"])
+    snippet_lines = [
+        "[mcp_servers.kvhawk]",
+        f"command = {json.dumps(codex_entry['command'])}",
+        f"args = [{args_toml}]",
+    ]
+    if "env" in codex_entry:
+        snippet_lines.append("")
+        snippet_lines.append("[mcp_servers.kvhawk.env]")
+        for ek, ev in codex_entry["env"].items():
+            snippet_lines.append(f"{ek} = {json.dumps(ev)}")
+    snippet = "\n".join(snippet_lines)
+
+    base_txt = _strip_toml_table_prefix(raw_existing, "mcp_servers.kvhawk") if raw_existing.strip() else ""
+    full_toml = (f"{base_txt}\n\n{snippet}\n" if base_txt else f"{snippet}\n")
+
+    if write:
+        _atomic_write_bytes(cfg_path, full_toml.encode("utf-8"))
+
+    return {
+        "path": str(cfg_path),
+        "format": "toml",
+        "written": bool(write),
+        "existed": existed,
+        "preserved_servers": preserved,
+        "toml": full_toml,
+        "config": merged_dict,
+    }
+
+
 def init_mcp_config(
     target: str | Path,
     clients: Iterable[str] = ("claude", "cursor", "antigravity"),
@@ -429,12 +558,18 @@ def init_mcp_config(
         }
 
     target_p = Path(target).resolve()
-    is_single_json = target_p.suffix.lower() == ".json" or (target_p.exists() and target_p.is_file())
+    is_single_file = target_p.suffix.lower() in (".json", ".toml") or (target_p.exists() and target_p.is_file())
 
     configs: dict[str, dict[str, Any]] = {}
-    if is_single_json:
+    if is_single_file:
         key = client_list[0] if len(client_list) == 1 else "+".join(client_list)
-        configs[key] = _merge_mcp_config_file(target_p, entry, write=bool(write))
+        cname_0 = str(client_list[0]).strip().lower()
+        if target_p.suffix.lower() == ".toml" or cname_0 == "codex":
+            configs[key] = _merge_codex_toml_file(target_p, entry, write=bool(write))
+        elif cname_0 == "opencode" or target_p.name == "opencode.json":
+            configs[key] = _merge_opencode_config_file(target_p, entry, write=bool(write))
+        else:
+            configs[key] = _merge_mcp_config_file(target_p, entry, write=bool(write))
     else:
         for raw_client in client_list:
             cname = str(raw_client).strip().lower()
@@ -444,7 +579,12 @@ def init_mcp_config(
                     f"Unsupported MCP client {raw_client!r}; expected one of {sorted(MCP_CLIENT_RELATIVE_PATHS)}."
                 )
             cfg_p = (target_p / rel).resolve()
-            configs[cname] = _merge_mcp_config_file(cfg_p, entry, write=bool(write))
+            if cname == "codex":
+                configs[cname] = _merge_codex_toml_file(cfg_p, entry, write=bool(write))
+            elif cname == "opencode":
+                configs[cname] = _merge_opencode_config_file(cfg_p, entry, write=bool(write))
+            else:
+                configs[cname] = _merge_mcp_config_file(cfg_p, entry, write=bool(write))
 
     result: dict[str, Any] = {
         "entry": entry,

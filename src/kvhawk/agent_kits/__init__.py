@@ -38,6 +38,8 @@ _CLIENT_TABLE: tuple[dict[str, Any], ...] = (
      "skill": True, "mcp": True},
     {"id": "codex", "name": "Codex CLI", "kind": "cloud", "dir": ".codex", "bin": "codex",
      "skill": True, "mcp": True},
+    {"id": "opencode", "name": "OpenCode", "kind": "cloud", "dir": ".config/opencode", "bin": "opencode",
+     "skill": False, "mcp": True},
     {"id": "windsurf", "name": "Windsurf", "kind": "cloud", "dir": ".codeium/windsurf", "bin": "windsurf",
      "skill": False, "mcp": True},
     {"id": "ollama", "name": "Ollama / Local AI", "kind": "local", "dir": ".ollama", "bin": "ollama",

@@ -34,6 +34,50 @@ ONNX_MODEL_PRESETS: dict[str, tuple[str, int]] = {
     "arctic-xs": ("Snowflake/snowflake-arctic-embed-xs", 512),
     "arctic-s": ("Snowflake/snowflake-arctic-embed-s", 512),
     "minilm": ("sentence-transformers/all-MiniLM-L6-v2", 128),
+    "code": ("jinaai/jina-embeddings-v2-base-code", 512),
+}
+
+ONNX_MODEL_METADATA: dict[str, dict[str, object]] = {
+    "bge-small": {
+        "repo_id": "Xenova/bge-small-en-v1.5",
+        "max_tokens": 512,
+        "vector_dim": 384,
+        "quant_dtype": QUANT_DTYPE_INT8,
+        "pooling": "cls",
+        "domain": "general",
+    },
+    "arctic-xs": {
+        "repo_id": "Snowflake/snowflake-arctic-embed-xs",
+        "max_tokens": 512,
+        "vector_dim": 384,
+        "quant_dtype": QUANT_DTYPE_INT8,
+        "pooling": "cls",
+        "domain": "general",
+    },
+    "arctic-s": {
+        "repo_id": "Snowflake/snowflake-arctic-embed-s",
+        "max_tokens": 512,
+        "vector_dim": 384,
+        "quant_dtype": QUANT_DTYPE_INT8,
+        "pooling": "cls",
+        "domain": "general",
+    },
+    "minilm": {
+        "repo_id": "sentence-transformers/all-MiniLM-L6-v2",
+        "max_tokens": 128,
+        "vector_dim": 384,
+        "quant_dtype": QUANT_DTYPE_INT8,
+        "pooling": "mean",
+        "domain": "general",
+    },
+    "code": {
+        "repo_id": "jinaai/jina-embeddings-v2-base-code",
+        "max_tokens": 512,
+        "vector_dim": 768,
+        "quant_dtype": QUANT_DTYPE_INT8,
+        "pooling": "mean",
+        "domain": "code",
+    },
 }
 
 _ONNX_REPO_DEFAULT_MAX_TOKENS: dict[str, int] = {
@@ -345,10 +389,10 @@ class OnnxInt8Embedder:
             else _safe_cache_dir("KVHAWK_OV_CACHE", "kvhawk_ov_cache")
         )
         self._explicit_batch_size = int(batch_size) if batch_size is not None and int(batch_size) > 0 else None
-        self.quant_dtype = QUANT_DTYPE_INT8
-        self.vector_dim = 128 if self.is_hash_test else 384
-        self.onnx_variant = "hash_int8_test" if self.is_hash_test else "unloaded"
         low_id = self.model_id.lower()
+        self.quant_dtype = QUANT_DTYPE_INT8
+        self.vector_dim = 128 if self.is_hash_test else (768 if "jina-embeddings-v2-base" in low_id else 384)
+        self.onnx_variant = "hash_int8_test" if self.is_hash_test else "unloaded"
         self.pooling_mode = "cls" if ("bge" in low_id or "arctic" in low_id) else "mean"
         self._lock = threading.Lock()
         self._tok = None

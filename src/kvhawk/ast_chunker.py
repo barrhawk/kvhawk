@@ -5,7 +5,7 @@ import bisect
 import re
 import threading
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 try:
     import tree_sitter_language_pack as _tslp
@@ -216,6 +216,84 @@ def format_chunk_header(
         tag = f"{qual} ({kind})" if kind else qual
         return f"/* === FILE: {rel_path}:{line_start}-{line_end} | {tag} === */\n"
     return f"/* === FILE: {rel_path}:{line_start}-{line_end} === */\n"
+
+
+def _dedupe_nonempty(items: Iterable[str] | str | None, limit: int) -> list[str]:
+    if items is None or limit <= 0:
+        return []
+    seq = (items,) if isinstance(items, str) else items
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in seq:
+        val = str(raw or "").strip()
+        if not val or val in seen:
+            continue
+        seen.add(val)
+        out.append(val)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def format_ast_breadcrumb(
+    file_path: str = "",
+    symbol_name: str = "",
+    parent_class: str = "",
+    calls: Iterable[str] | str | None = None,
+    called_by: Iterable[str] | str | None = None,
+    *,
+    max_calls: int = 4,
+    max_called_by: int = 3,
+) -> str:
+    """Format a concise 1-line `[FILE: ... | SYM: ... | CALLS: ...]` AST context breadcrumb."""
+    fp = str(file_path or "").strip()
+    sym = str(symbol_name or "").strip()
+    parent = str(parent_class or "").strip()
+    if parent and sym:
+        sym_label = sym if (parent == sym or f"{parent}." in sym or f"{parent}::" in sym) else f"{parent}.{sym}"
+    else:
+        sym_label = sym or parent
+
+    call_list = _dedupe_nonempty(calls, max_calls)
+    caller_list = _dedupe_nonempty(called_by, max_called_by)
+
+    parts: list[str] = []
+    if fp:
+        parts.append(f"FILE: {fp}")
+    if sym_label:
+        parts.append(f"SYM: {sym_label}")
+    if call_list:
+        parts.append(f"CALLS: {', '.join(call_list)}")
+    if caller_list:
+        parts.append(f"CALLED_BY: {', '.join(caller_list)}")
+    if not parts:
+        return ""
+    return f"[{' | '.join(parts)}]"
+
+
+def prepend_ast_breadcrumb(
+    text: str,
+    file_path: str = "",
+    symbol_name: str = "",
+    parent_class: str = "",
+    calls: Iterable[str] | str | None = None,
+    called_by: Iterable[str] | str | None = None,
+    *,
+    enabled: bool = True,
+) -> str:
+    """Prepend an AST breadcrumb line to chunk text for embedding/reranking without mutating source offsets."""
+    if not enabled:
+        return text
+    bc = format_ast_breadcrumb(
+        file_path=file_path,
+        symbol_name=symbol_name,
+        parent_class=parent_class,
+        calls=calls,
+        called_by=called_by,
+    )
+    if not bc:
+        return text
+    return f"{bc}\n{text}" if text else bc
 
 
 def _node_text(raw_bytes: bytes, node: Any) -> str:

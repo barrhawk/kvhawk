@@ -660,6 +660,21 @@ class KVHawkUpGateway:
         self.git_sync = GitHookKVLayerSync(repo_path=self.repo_path, runtime=self.runtime)
         self.mcp = UpGatewayMCPServer(self)
         self._start_info: dict[str, Any] | None = None
+        self._fallback_kv_emitter: Any = None
+
+    @property
+    def kv_emitter(self) -> Any:
+        rt_em = getattr(self.runtime, "kv_emitter", None)
+        if rt_em is not None:
+            return rt_em
+        if self._fallback_kv_emitter is None:
+            try:
+                from .top.emitter import KVFrameRingEmitter
+
+                self._fallback_kv_emitter = KVFrameRingEmitter(maxlen=256)
+            except Exception:
+                return None
+        return self._fallback_kv_emitter
 
     @property
     def bound_port(self) -> int:
@@ -705,11 +720,15 @@ class KVHawkUpGateway:
     ) -> dict[str, Any]:
         if self.runtime.mount is None:
             raise RuntimeError("Gateway not started; call start() before mcp_query()")
+        t0 = time.perf_counter()
         res = self.runtime.mount.workspace.search(
             query,
             top_k=int(top_k),
             max_tokens=int(max_tokens) if max_tokens is not None else None,
         )
+        bridge = getattr(self.runtime, "kv_bridge", None)
+        if bridge is not None:
+            bridge.emit_route("/v1/search", {"query": query, "top_k": int(top_k)}, res, elapsed_ms=(time.perf_counter() - t0) * 1000.0)
         return {
             "query": query,
             "top_k": int(top_k),
@@ -747,17 +766,22 @@ class KVHawkUpGateway:
             layer_dir=layers_dir / layer_name,
         )
         self.runtime.mount.file_hashes[rel] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        bridge = getattr(self.runtime, "kv_bridge", None)
+        if bridge is not None:
+            bridge.emit_route("/v1/layers/commit", {"name": layer_name, "path": rel}, {"n_blocks": 1}, elapsed_ms=elapsed_ms)
         return {
             "ok": True,
             "rel_path": rel,
             "write_disk": False,
             "reencoded_files": 1,
             "layer_name": layer_name,
-            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "elapsed_ms": elapsed_ms,
         }
 
     def mcp_status(self) -> dict[str, Any]:
         ws_stats = self.runtime.mount.workspace.stats() if self.runtime.mount is not None else {}
+        em = self.kv_emitter
         return {
             "schema": UP_GATEWAY_SCHEMA,
             "ok": self.runtime.mount is not None,
@@ -768,6 +792,7 @@ class KVHawkUpGateway:
             "workspace": ws_stats,
             "watcher": self.runtime.watcher.stats() if self.runtime.watcher is not None else {"active": False},
             "git_sync": self.git_sync.stats(),
+            "kv_emitter": em.stats() if em is not None and hasattr(em, "stats") else None,
             "mcp_tools": [t["name"] for t in self.mcp.list_tools()],
         }
 

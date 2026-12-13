@@ -106,6 +106,14 @@ def add_daily_parsers(sub: Any) -> None:
         help="Force running a live brief savings probe even when the repo has no warm .kvhawk cache",
     )
     p.add_argument("--mode", default="hybrid_cpu", choices=_MODES)
+    p.add_argument(
+        "--card",
+        nargs="?",
+        const="__AUTO__",
+        default=None,
+        metavar="OUT_HTML",
+        help="Export a self-contained dark-mode HTML/SVG Weekly Savings Card from dogfood.jsonl",
+    )
     p.add_argument("--json", action="store_true", dest="json")
 
     p = sub.add_parser("scope", help="Self-contained HTML map of your repo (offline)")
@@ -560,6 +568,21 @@ def run_daily(args: Any) -> int:
     # ---- pure-ledger fast path for `stats` outside a repo ($HOME / non-repo guard) or cold repos ----
     stats_effective_mode = getattr(args, "mode", "hybrid_cpu")
     if cmd == "stats":
+        if getattr(args, "card", None) is not None:
+            from .top.snapshot_card import export_weekly_savings_card
+
+            out_arg = None if args.card == "__AUTO__" else args.card
+            repo_lbl = str(Path(args.path).expanduser().resolve()) if getattr(args, "path", None) else None
+            card_res = export_weekly_savings_card(out_path=out_arg, repo_label=repo_lbl)
+            if args.json:
+                _jprint({"ok": True, "card": card_res})
+            else:
+                print(
+                    f"Exported dark-mode weekly savings card -> {card_res['path']} "
+                    f"({card_res['weekly_calls']} calls, {card_res['calibrated_tokens_saved']:,} tok saved, "
+                    f"${card_res['usd_saved_sonnet']:.2f} Sonnet)"
+                )
+            return 0
         from .dogfood import (
             get_repo_calibration,
             is_indexable_repo_dir,
