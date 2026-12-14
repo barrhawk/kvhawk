@@ -54,7 +54,9 @@ from .up import (
     _scan_repo_hashes,
     add_up_arguments,
     build_client_configs,
+    detect_and_wire_agents,
     detect_environment,
+    format_up_auto_banner,
 )
 
 UP_GATEWAY_SCHEMA = "kvhawk.v120.up_gateway/v1"
@@ -861,6 +863,38 @@ def run_up_gateway(args: argparse.Namespace) -> int:
             print(format_v120_client_configs(configs))
         return 0
 
+    is_auto = bool(getattr(args, "auto", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    wire_res: dict[str, Any] | None = None
+    if is_auto:
+        wire_res = detect_and_wire_agents(
+            repo_p,
+            mcp_roots=getattr(args, "mcp_root", None),
+            mode=args.mode,
+            write=not dry_run,
+        )
+        if dry_run:
+            info_dry = {
+                "ok": True,
+                "auto": True,
+                "dry_run": True,
+                "repo_path": str(repo_p),
+                "host": args.host,
+                "port": int(args.port),
+                "mode": args.mode,
+                "n_files": 0,
+                "n_blocks": 0,
+                "detected_clients": wire_res["detected"],
+                "wired_clients": wire_res["wired"],
+                "mcp_wiring": wire_res,
+                "hardware_profile": hw.to_dict(),
+            }
+            if args.json:
+                print(json.dumps(info_dry, indent=2, default=str))
+            else:
+                print(format_up_auto_banner(info_dry))
+            return 0
+
     gw = KVHawkUpGateway(
         repo_path=repo_p,
         host=args.host,
@@ -890,6 +924,12 @@ def run_up_gateway(args: argparse.Namespace) -> int:
 
     try:
         info = gw.start()
+        if wire_res is not None:
+            info["auto"] = True
+            info["dry_run"] = False
+            info["detected_clients"] = wire_res["detected"]
+            info["wired_clients"] = wire_res["wired"]
+            info["mcp_wiring"] = wire_res
         if getattr(args, "mcp_stdio", False):
             sys.stderr.write(
                 f"[kvhawk up] MCP stdio active | repo={repo_p} | tier={hw.selected_model_name} "
@@ -903,6 +943,8 @@ def run_up_gateway(args: argparse.Namespace) -> int:
             info["self_check"] = check
             if args.json:
                 print(json.dumps(info, indent=2))
+            elif is_auto:
+                print(format_up_auto_banner(info))
             else:
                 _print_banner(info)
                 print(
@@ -918,20 +960,23 @@ def run_up_gateway(args: argparse.Namespace) -> int:
                 print(format_v120_client_configs(info["configs"]))
             return 0 if check["ok"] else 1
 
-        _print_banner(info)
-        print(
-            f"  Tier    : {hw.selected_model_name} ({hw.selected_model_id}) "
-            f"[vram={hw.primary_vram_gib:.1f} GiB, kv_budget={hw.recommended_kv_budget_gib:.2f} GiB]"
-        )
-        print(f"  MCP     : {', '.join(info['mcp_tools'])}")
-        print("")
-        print(format_v120_client_configs(info["configs"]))
-        print("\nKVHawk gateway running. Press Ctrl-C to stop.", flush=True)
-        if not getattr(args, "json", False) and not getattr(args, "mcp_stdio", False):
+        if is_auto:
+            print(format_up_auto_banner(info), flush=True)
+        else:
+            _print_banner(info)
             print(
-                "Feedback or rig benchmarks? Run 'kvhawk feedback' or post at https://github.com/barrhawk/kvhawk/discussions",
-                flush=True,
+                f"  Tier    : {hw.selected_model_name} ({hw.selected_model_id}) "
+                f"[vram={hw.primary_vram_gib:.1f} GiB, kv_budget={hw.recommended_kv_budget_gib:.2f} GiB]"
             )
+            print(f"  MCP     : {', '.join(info['mcp_tools'])}")
+            print("")
+            print(format_v120_client_configs(info["configs"]))
+            print("\nKVHawk gateway running. Press Ctrl-C to stop.", flush=True)
+            if not getattr(args, "json", False) and not getattr(args, "mcp_stdio", False):
+                print(
+                    "Feedback or rig benchmarks? Run 'kvhawk feedback' or post at https://github.com/barrhawk/kvhawk/discussions",
+                    flush=True,
+                )
 
         stop_evt = threading.Event()
 

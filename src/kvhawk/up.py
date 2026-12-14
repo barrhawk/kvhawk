@@ -1673,6 +1673,9 @@ def add_up_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-ast", action="store_true", help="Disable Tree-sitter AST chunking")
     p.add_argument("--max-blocks", type=int, default=50000, help="Maximum chunks to index (default: 50000)")
     p.add_argument("--print-configs", action="store_true", help="Print Claude Code / Cline / Continue / Aider configs and exit")
+    p.add_argument("--auto", action="store_true", help="Auto-detect installed coding agents, wire MCP configs safely, warm index, and start gateway")
+    p.add_argument("--dry-run", action="store_true", help="With --auto: preview detected agents and MCP config updates without writing or starting server")
+    p.add_argument("--mcp-root", action="append", default=None, help="Root directory for MCP config wiring with --auto (repeatable)")
     p.add_argument("--once", action="store_true", help="Mount, run live HTTP self-check, print endpoints/configs, and exit 0")
     p.add_argument("--json", action="store_true", help="Emit JSON output (useful with --once or --print-configs)")
 
@@ -1787,6 +1790,130 @@ def _print_banner(info: dict[str, Any]) -> None:
     print(f"  Watcher : {w_str}")
 
 
+def _can_encode_dash(stream: Any = None) -> bool:
+    target = stream if stream is not None else sys.stdout
+    enc = getattr(target, "encoding", None) or os.environ.get("PYTHONIOENCODING", "").split(":")[0].strip() or sys.getpreferredencoding(False) or "utf-8"
+    try:
+        "\u2014".encode(enc, errors="strict")
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
+def detect_and_wire_agents(
+    repo_path: str | Path,
+    *,
+    home_dir: str | Path | None = None,
+    mcp_roots: Sequence[str | Path] | None = None,
+    mode: str = "lexical",
+    write: bool = True,
+) -> dict[str, Any]:
+    """Auto-detect installed coding agents (Claude Code, OpenCode, Codex, Cursor) and wire MCP configs idempotently."""
+    from .agent_kits import detect_installed_clients
+    from .ops import MCP_CLIENT_RELATIVE_PATHS, init_mcp_config
+
+    repo_p = Path(repo_path).expanduser().resolve()
+    home_p = Path(home_dir).expanduser().resolve() if home_dir is not None else Path.home().resolve()
+    roots = [Path(r).expanduser().resolve() for r in mcp_roots] if mcp_roots else []
+
+    raw_detected = detect_installed_clients(home_dir=home_p)
+    detected_map: dict[str, dict[str, Any]] = {
+        str(item["id"]): dict(item)
+        for item in raw_detected
+        if item.get("supports_mcp") and item.get("id") in MCP_CLIENT_RELATIVE_PATHS
+    }
+
+    # Check additional explicit mcp_roots or project markers for client presence
+    extra_markers: dict[str, tuple[str, ...]] = {
+        "claude": (".claude", ".mcp.json"),
+        "opencode": (".config/opencode", ".config/opencode/opencode.json"),
+        "codex": (".codex", ".codex/config.toml"),
+        "cursor": (".cursor", ".cursor/mcp.json"),
+    }
+    search_bases = [home_p, repo_p, *roots]
+    for cid, markers in extra_markers.items():
+        if cid in detected_map and not detected_map[cid].get("detected"):
+            for base in search_bases:
+                for m in markers:
+                    cand = base / m
+                    if cand.exists():
+                        detected_map[cid]["detected"] = True
+                        detected_map[cid]["path"] = str(cand)
+                        break
+                if detected_map[cid]["detected"]:
+                    break
+
+    priority = ("claude", "opencode", "codex", "cursor", "antigravity", "windsurf", "hermes")
+    detected_ids = [cid for cid in priority if cid in detected_map and detected_map[cid].get("detected")]
+
+    wired_configs: dict[str, Any] = {}
+    if detected_ids:
+        if roots:
+            for r in roots:
+                res = init_mcp_config(
+                    r,
+                    clients=detected_ids,
+                    project_dir=repo_p,
+                    mode=mode,
+                    write=bool(write),
+                    resolve_python=True,
+                    profile="daily",
+                )
+                for k, v in (res.get("configs") or {}).items():
+                    wired_configs[f"{r}:{k}" if len(roots) > 1 else k] = v
+        else:
+            if "claude" in detected_ids:
+                c_res = init_mcp_config(
+                    repo_p,
+                    clients=("claude",),
+                    project_dir=repo_p,
+                    mode=mode,
+                    write=bool(write),
+                    resolve_python=True,
+                    profile="daily",
+                )
+                wired_configs.update(c_res.get("configs") or {})
+            home_clients = [cid for cid in detected_ids if cid != "claude"]
+            if home_clients:
+                h_res = init_mcp_config(
+                    home_p,
+                    clients=home_clients,
+                    project_dir=repo_p,
+                    mode=mode,
+                    write=bool(write),
+                    resolve_python=True,
+                    profile="daily",
+                )
+                wired_configs.update(h_res.get("configs") or {})
+
+    return {
+        "detected": detected_ids,
+        "wired": list(wired_configs.keys()),
+        "configs": wired_configs,
+        "write": bool(write),
+    }
+
+
+def format_up_auto_banner(info: Mapping[str, Any], *, stream: Any = None) -> str:
+    """Render a crisp 3-line onboarding banner for `kvhawk up --auto`."""
+    repo_name = Path(str(info.get("repo_path") or ".")).name or "repo"
+    n_files = int(info.get("n_files") or 0)
+    n_blocks = int(info.get("n_blocks") or 0)
+    wired = list(info.get("wired_clients") or [])
+    wired_str = ", ".join(wired) if wired else "none"
+    host = str(info.get("host") or DEFAULT_UP_HOST)
+    port = int(info.get("port") or DEFAULT_UP_PORT)
+    mode = str(info.get("mode") or "lexical")
+    dry_tag = " [dry-run]" if info.get("dry_run") else ""
+    dash = "\u2014" if _can_encode_dash(stream) else "-"
+    lines = [
+        f"KVHawk live{dry_tag}: {repo_name} ({n_files} files, {n_blocks} blocks) | agents: {wired_str}",
+        f"Gateway: http://{host}:{port} | MCP: {len(wired)} config(s) wired | mode: {mode}",
+        f"You're live {dash} run `kvhawk top` in another tab",
+    ]
+    return "\n".join(lines)
+
+
 __all__ = [
     "DEFAULT_UP_HOST",
     "DEFAULT_UP_PORT",
@@ -1799,8 +1926,10 @@ __all__ = [
     "MountResult",
     "add_up_arguments",
     "build_client_configs",
+    "detect_and_wire_agents",
     "detect_environment",
     "format_client_configs",
+    "format_up_auto_banner",
     "mint_or_mount_repo",
     "run_up",
 ]

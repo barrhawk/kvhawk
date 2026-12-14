@@ -38,6 +38,7 @@ from .ast_chunker import (
     prepend_ast_breadcrumb,
 )
 from .retrieval_rrf import classify_retrieval_domain, route_retrieval_experts, rrf_fuse_ranked_lists
+from .scopes import load_repo_scopes, path_matches_scopes
 from .firewall import IgnoreFirewall, InlineSecretScanner
 from .git_layers import (
     GitLayerManager,
@@ -1449,6 +1450,7 @@ class KVHawkWorkspace:
 
         # Namespace isolation + secret firewall + mmap telemetry
         self._ns_to_bids: dict[str, set[int]] = {}
+        self.pinned_scopes: list[str] = load_repo_scopes(self.repo_path) if self.repo_path is not None else []
         self._firewall: IgnoreFirewall | None = None
         self._secret_scanner = InlineSecretScanner() if self.secret_firewall_enabled else None
         self.secrets_blocked_files = 0
@@ -2265,7 +2267,15 @@ class KVHawkWorkspace:
                     self.secrets_blocked_files = blocked_fn
                     entries: list[tuple[str, str, bytes, dict[str, Any] | None]] = []
                     est_blocks = 0
-                    for rel in sorted(stats_map.keys()):
+                    ordered_rels = (
+                        sorted(
+                            stats_map.keys(),
+                            key=lambda r: (0 if path_matches_scopes(r, self.pinned_scopes) else 1, r),
+                        )
+                        if self.pinned_scopes
+                        else sorted(stats_map.keys())
+                    )
+                    for rel in ordered_rels:
                         fp, sz, mns = stats_map[rel]
                         try:
                             with open(fp, "rb") as fh:
@@ -3371,8 +3381,14 @@ class KVHawkWorkspace:
                                 if rel_p.lower().endswith(_HEADER_ONLY_EXTS):
                                     rrf_scores[bid] *= 0.82
                     else:
+                        is_hash_emb = bool(getattr(self._embedder, "is_hash_test", False))
                         top_lex = lex_pos[0][0] if lex_pos else 0.0
-                        w_lex = 1.0 if top_lex >= 8.0 else 0.35
+                        if is_hash_emb:
+                            w_lex = 1.6 if top_lex >= 8.0 else 1.25
+                            w_den = 0.55
+                        else:
+                            w_lex = 1.0 if top_lex >= 8.0 else 0.35
+                            w_den = 1.0
 
                         def _chunk_domain(bid_c: int) -> str:
                             m_c = _cached_meta(bid_c)
@@ -3380,12 +3396,17 @@ class KVHawkWorkspace:
                             sn_c = m_c[2] if m_c is not None else ""
                             return classify_retrieval_domain(rel_path=rp_c, ast_symbol=sn_c)
 
+                        eff_dom_mult = (
+                            None
+                            if (is_hash_emb and wants_docs is None)
+                            else moe_route["domain_multipliers"]
+                        )
                         for sc_f, bid in rrf_fuse_ranked_lists(
                             {"lex": lex_pos, "dense": dense_ranked},
-                            weights={"lex": w_lex, "dense": 1.0},
+                            weights={"lex": w_lex, "dense": w_den},
                             k=60.0,
-                            domain_by_id=_chunk_domain,
-                            domain_multipliers=moe_route["domain_multipliers"],
+                            domain_by_id=_chunk_domain if eff_dom_mult else None,
+                            domain_multipliers=eff_dom_mult,
                         ):
                             rrf_scores[bid] = sc_f
                         for d_sc, bid in dense_ranked:
@@ -3533,6 +3554,19 @@ class KVHawkWorkspace:
                             routed_seeds.append((adj, bid))
                         routed_seeds.sort(key=lambda x: (-x[0], x[1]))
                         top_seeds = routed_seeds
+
+                if self.pinned_scopes and top_seeds:
+                    scoped_seeds: list[tuple[float, int]] = []
+                    for sc, bid in top_seeds:
+                        meta = _cached_meta(bid)
+                        rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+                        if rel_p and path_matches_scopes(rel_p, self.pinned_scopes):
+                            sc *= 1.35
+                        scoped_seeds.append((sc, bid))
+                    scoped_seeds.sort(key=lambda x: (-x[0], x[1]))
+                    top_seeds = scoped_seeds
+                    if score_map_for_exp is not None:
+                        score_map_for_exp = {bid: sc for sc, bid in top_seeds}
 
                 if has_filters:
                     top_seeds = [

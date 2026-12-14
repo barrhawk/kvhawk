@@ -12,7 +12,7 @@ from typing import Any
 
 DAILY_COMMANDS = (
     "setup", "brief", "handoff", "pickup", "remember", "recall", "test", "prompt", "install-skills", "stats",
-    "scope", "bench", "check", "relay", "algebra", "audit", "ollama",
+    "statusline", "scope", "bench", "check", "relay", "algebra", "audit", "ollama",
     "calibrate", "watch", "update", "/update", "feedback", "logs",
 )
 _SIZES = ["small", "big", "offline"]
@@ -122,8 +122,22 @@ def add_daily_parsers(sub: Any) -> None:
     )
     p.add_argument("--json", action="store_true", dest="json")
 
-    p = sub.add_parser("scope", help="Self-contained HTML map of your repo (offline)")
+    p = sub.add_parser("statusline", help="Compact 1-line live token-receipt ticker for Claude Code / tmux / Starship")
+    p.add_argument(
+        "--format",
+        default="plain",
+        choices=["claude", "tmux", "starship", "plain", "json"],
+        dest="status_format",
+        help="Output widget format (default: plain)",
+    )
+    p.add_argument("--since", default="24h", metavar="WINDOW", help="Lookback window (e.g. 24h, 7d, all)")
+    p.add_argument("--log", default=None, dest="log_path", help="Optional path to dogfood.jsonl")
+    p.add_argument("--json", action="store_true", dest="json")
+
+    p = sub.add_parser("scope", help="Self-contained HTML map of your repo or manage pinned monorepo scopes (add|rm|list)")
     p.add_argument("path", nargs="?", default=".")
+    p.add_argument("target", nargs="?", default=None, help="Scope subdirectory path for add/rm")
+    p.add_argument("--repo", default=".", help="Repository root for `scope add|rm|list` (default: '.')")
     p.add_argument("-o", "--out", default=None)
     p.add_argument("--max-files", type=int, default=120)
     p.add_argument("--open", action="store_true", dest="open_browser")
@@ -135,6 +149,7 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("--mode", default="lexical", choices=_MODES)
     p.add_argument("--max-tokens", type=int, default=600)
     p.add_argument("--retrieval", action="store_true", help="Run zero-torch retrieval benchmark (lexical vs AST+RRF routing: Recall@5, MRR, p50)")
+    p.add_argument("--vs-raw", action="store_true", dest="vs_raw", help="Compare raw full-file stuffing vs KVHawk-paged context (tokens cut, TTFT speedup, Recall@5)")
     p.add_argument("--markdown", action="store_true")
     p.add_argument("--share", action="store_true", help="Print copy-pasteable Markdown rig benchmark block for GitHub Discussions")
     p.add_argument("--json", action="store_true", dest="json")
@@ -268,9 +283,24 @@ def _build_weekly_trend(days: int) -> dict[str, Any]:
     }
 
 
-def _print_trend_line(trend: dict[str, Any]) -> None:
-    print(
-        f"  {trend['days']}d trend: {trend['sparkline']}  "
+def _safe_print(line: str) -> None:
+    enc = getattr(sys.stdout, "encoding", None) or sys.getpreferredencoding(False) or "utf-8"
+    try:
+        str(line).encode(enc, errors="strict")
+        print(line)
+    except (UnicodeEncodeError, LookupError):
+        safe = str(line).encode(enc, errors="replace").decode(enc, errors="replace")
+        print(safe)
+
+
+def _print_trend_line(trend: dict[str, Any], *, ascii_only: bool = False) -> None:
+    from .top.snapshot_card import can_encode_text, sparkline_to_ascii
+
+    spark = str(trend.get("sparkline") or "")
+    if spark and (ascii_only or not can_encode_text(spark, stream=sys.stdout)):
+        spark = sparkline_to_ascii(spark)
+    _safe_print(
+        f"  {trend['days']}d trend: {spark}  "
         f"{trend['weekly_delta_label']} [{trend['window_start']}..{trend['window_end']}]"
     )
 
@@ -322,7 +352,61 @@ def _footer(out: dict[str, Any]) -> str:
 
 def _run_v270(args: Any) -> int | None:
     cmd = args.cmd
+    if cmd == "statusline":
+        from .dogfood import format_statusline, summarize_statusline
+
+        fmt = "json" if getattr(args, "json", False) else str(getattr(args, "status_format", "plain") or "plain")
+        summary = summarize_statusline(
+            since=str(getattr(args, "since", "24h") or "24h"),
+            log_path=getattr(args, "log_path", None),
+        )
+        ticker = format_statusline(summary, fmt=("plain" if fmt == "json" else fmt))
+        summary["ticker"] = ticker
+        if fmt == "json":
+            _jprint(summary)
+        else:
+            _safe_print(ticker)
+        return 0
     if cmd == "scope":
+        sub_action = str(getattr(args, "path", "") or "").strip().lower()
+        target_arg = getattr(args, "target", None)
+        repo_arg = getattr(args, "repo", ".") or "."
+        if (
+            getattr(args, "out", None) is None
+            and (
+                (sub_action in ("add", "rm", "remove") and target_arg is not None)
+                or (sub_action in ("list", "ls") and not Path(args.path).is_dir())
+            )
+        ):
+            from .scopes import add_repo_scope, list_repo_scopes, remove_repo_scope
+
+            if sub_action == "add":
+                res = add_repo_scope(repo_arg, target_arg)
+                if args.json:
+                    _jprint(res)
+                else:
+                    print(f"Pinned scope: {res['scope']} ({len(res['scopes'])} total)")
+                return 0
+            if sub_action in ("rm", "remove"):
+                res = remove_repo_scope(repo_arg, target_arg)
+                if args.json:
+                    _jprint(res)
+                else:
+                    status_lbl = "removed" if res["removed"] else "not found"
+                    print(f"Scope {res['scope']}: {status_lbl} ({len(res['scopes'])} remaining)")
+                return 0
+            res = list_repo_scopes(repo_arg)
+            if args.json:
+                _jprint(res)
+            else:
+                if res["scopes"]:
+                    print(f"Pinned scopes ({len(res['scopes'])}):")
+                    for sc in res["scopes"]:
+                        print(f"  - {sc}")
+                else:
+                    print("No pinned scopes configured (add with `kvhawk scope add <subdir>`).")
+            return 0
+
         from .scope_viz import run_scope
 
         res = run_scope(args.path, out_path=args.out, max_files=args.max_files,
@@ -337,9 +421,23 @@ def _run_v270(args: Any) -> int | None:
         from .bench_cli import (
             render_bench_card,
             render_retrieval_bench_card,
+            render_vs_raw_bench_card,
             run_repo_bench,
             run_retrieval_bench,
+            run_vs_raw_bench,
         )
+
+        if getattr(args, "vs_raw", False):
+            res = run_vs_raw_bench(
+                args.path,
+                n_queries=(args.queries if args.queries is not None else 12),
+                max_tokens=args.max_tokens,
+            )
+            if args.json:
+                _jprint(res)
+            else:
+                _safe_print(render_vs_raw_bench_card(res, markdown=args.markdown))
+            return 0 if res.get("ok", True) else 1
 
         if getattr(args, "retrieval", False):
             res = run_retrieval_bench(
@@ -707,7 +805,7 @@ def run_daily(args: Any) -> int:
                 else:
                     print("  dogfood ledger: 0 calls recorded yet (run inside a repo or pass a repo path)")
                 if trend is not None:
-                    _print_trend_line(trend)
+                    _print_trend_line(trend, ascii_only=(since_raw is None))
                 if notice:
                     print(f"  {notice}")
                 if star:
@@ -762,7 +860,7 @@ def run_daily(args: Any) -> int:
                     )
                 else:
                     print("  dogfood ledger: 0 calls recorded yet")
-                _print_trend_line(trend)
+                _print_trend_line(trend, ascii_only=(since_raw is None))
                 if isinstance(cal, dict):
                     print(
                         f"  calibration: {cal.get('verdict')} "
@@ -958,13 +1056,13 @@ def run_daily(args: Any) -> int:
                             f"GPT-5 Codex ${usd.get('gpt5_codex_2.5usd_per_1m', 0.0):.4f}"
                         )
                     if res.get("weekly_trend"):
-                        _print_trend_line(res["weekly_trend"])
+                        _print_trend_line(res["weekly_trend"], ascii_only=(since_raw is None))
                     cal = res.get("calibration")
                     if isinstance(cal, dict):
-                        print(
+                        _safe_print(
                             f"  calibration: {cal.get('verdict')} "
                             f"({cal.get('code_files')} code files, {cal.get('measured_pct_saved')}% measured saved, "
-                            f"factor={cal.get('calibration_factor')}) — {cal.get('advice')}"
+                            f"factor={cal.get('calibration_factor')}) - {cal.get('advice')}"
                         )
                     else:
                         print("  calibration: not calibrated (Run 'kvhawk calibrate' to measure GO/NO-GO on this repo)")

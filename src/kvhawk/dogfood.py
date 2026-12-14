@@ -13,7 +13,7 @@ import re
 import tempfile
 import time
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -934,3 +934,134 @@ def build_sanitized_feedback_report(
         "issue_url": issue_url,
         "discussions_url": discussions_url,
     }
+
+
+def _parse_since_timedelta(since: str | None) -> timedelta | None:
+    raw = str(since or "24h").strip().lower()
+    if raw in ("all", "ever", ""):
+        return None
+    if raw.endswith("h") and raw[:-1].isdigit():
+        return timedelta(hours=max(1, int(raw[:-1])))
+    if raw.endswith("d") and raw[:-1].isdigit():
+        return timedelta(days=max(1, int(raw[:-1])))
+    if raw.endswith("w") and raw[:-1].isdigit():
+        return timedelta(weeks=max(1, int(raw[:-1])))
+    if raw.endswith("m") and raw[:-1].isdigit():
+        return timedelta(minutes=max(1, int(raw[:-1])))
+    if raw.isdigit():
+        return timedelta(hours=max(1, int(raw)))
+    return timedelta(hours=24)
+
+
+def _compact_tokens_ascii(tokens: int) -> str:
+    val = max(0, int(tokens))
+    if val >= 1_000_000:
+        s = f"{val / 1_000_000:.1f}"
+        return f"{s[:-2] if s.endswith('.0') else s}M"
+    if val >= 10_000:
+        return f"{round(val / 1000.0)}K"
+    if val >= 1_000:
+        s = f"{val / 1000.0:.1f}"
+        return f"{s[:-2] if s.endswith('.0') else s}K"
+    return str(val)
+
+
+def summarize_statusline(
+    *,
+    since: str = "24h",
+    log_path: str | Path | None = None,
+    now: datetime | None = None,
+    calibration_factor: float | None = None,
+) -> dict[str, Any]:
+    """Compute compact live token-receipt stats from dogfood.jsonl for statusline widgets."""
+    path = Path(log_path).expanduser() if log_path is not None else _dogfood_log_path()
+    factor = DEFAULT_CALIBRATION_FACTOR if calibration_factor is None else max(0.0, float(calibration_factor))
+    window_td = _parse_since_timedelta(since)
+    ref_now = now if now is not None else datetime.now(timezone.utc)
+    cutoff = (ref_now - window_td) if window_td is not None else None
+
+    calls = 0
+    hits_positive = 0
+    raw_saved = 0
+    explicit_saved = 0
+    latencies: list[float] = []
+
+    if path.is_file():
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        ev = json.loads(s)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(ev, dict):
+                        continue
+                    if cutoff is not None:
+                        ts_raw = str(ev.get("ts") or "").strip()
+                        if ts_raw:
+                            try:
+                                dt = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+                                if dt.tzinfo is None:
+                                    dt = dt.replace(tzinfo=timezone.utc)
+                                if dt < cutoff:
+                                    continue
+                            except ValueError:
+                                pass
+                    calls += 1
+                    if int(ev.get("hits") or 0) > 0:
+                        hits_positive += 1
+                    bt = max(0, int(ev.get("brief_toks") or 0))
+                    ft = max(0, int(ev.get("full_toks") or 0))
+                    if ft > bt:
+                        raw_saved += ft - bt
+                    elif isinstance(ev.get("tokens_saved"), (int, float)):
+                        explicit_saved += max(0, int(ev["tokens_saved"]))
+                    lat = ev.get("elapsed_ms")
+                    if isinstance(lat, (int, float)) and math.isfinite(float(lat)):
+                        latencies.append(max(0.0, float(lat)))
+        except OSError:
+            pass
+
+    cal_saved = int(round(raw_saved * factor)) + explicit_saved
+    total_raw = raw_saved + explicit_saved
+    usd_saved = round((cal_saved / 1_000_000.0) * 3.0, 2)
+    hit_rate_pct = round((100.0 * hits_positive) / calls) if calls > 0 else 0
+    latencies.sort()
+    p50_ms = round(_percentile(latencies, 50.0)) if latencies else 0
+
+    return {
+        "ok": True,
+        "since": str(since or "24h"),
+        "log_path": str(path),
+        "calls": calls,
+        "raw_tokens_saved": total_raw,
+        "calibrated_tokens_saved": cal_saved,
+        "tokens_compact": _compact_tokens_ascii(cal_saved),
+        "usd_saved": usd_saved,
+        "hit_rate_pct": int(hit_rate_pct),
+        "p50_ms": int(p50_ms),
+    }
+
+
+def format_statusline(summary: dict[str, Any], fmt: str = "plain") -> str:
+    """Format a compact, ASCII-safe 1-line statusline widget for Claude Code, tmux, or Starship."""
+    mode = str(fmt or "plain").strip().lower()
+    calls = int(summary.get("calls") or 0)
+    tok_s = str(summary.get("tokens_compact") or _compact_tokens_ascii(int(summary.get("calibrated_tokens_saved") or 0)))
+    usd = float(summary.get("usd_saved") or 0.0)
+    hit_pct = int(summary.get("hit_rate_pct") or 0)
+    p50_ms = int(summary.get("p50_ms") or 0)
+
+    if calls <= 0:
+        core = "ready | 0 tok saved ($0.00) | 0% hit | 0ms p50"
+    else:
+        core = f"saved {tok_s} tok (${usd:.2f}) | {hit_pct}% hit | {p50_ms}ms p50"
+
+    if mode == "tmux":
+        return f"#[fg=cyan]KVHawk#[default] {core}"
+    if mode == "starship":
+        return f"[KVHawk {core}]"
+    return f"KVHawk {core}"

@@ -6,29 +6,63 @@ import datetime
 import html
 import json
 import math
+import os
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 
 SPARKLINE_BLOCKS = "▁▂▃▄▅▆▇█"
+SPARKLINE_ASCII = " ._-:=+*#"
+_SPARKLINE_UNICODE_TO_ASCII = str.maketrans(SPARKLINE_BLOCKS, "._-:=+*#")
 
 
-def render_unicode_sparkline(values: Sequence[int | float]) -> str:
-    """Render an 8-level Unicode block sparkline (`▁▂▃▄▅▆▇█`) from non-negative daily metrics."""
+def can_encode_text(text: str, *, stream: Any = None, encoding: str | None = None) -> bool:
+    """Return True iff `text` can be strictly encoded with the target stream/encoding."""
+    enc = encoding
+    if not enc:
+        target = stream if stream is not None else sys.stdout
+        enc = getattr(target, "encoding", None)
+        if not enc:
+            enc = os.environ.get("PYTHONIOENCODING", "").split(":")[0].strip() or sys.getpreferredencoding(False) or "utf-8"
+    try:
+        text.encode(enc, errors="strict")
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
+def sparkline_to_ascii(sparkline: str) -> str:
+    """Convert Unicode block sparklines (`▁▂▃▄▅▆▇█`) to ASCII equivalents (` ._-:=+*#`)."""
+    return str(sparkline).translate(_SPARKLINE_UNICODE_TO_ASCII)
+
+
+def render_unicode_sparkline(
+    values: Sequence[int | float],
+    *,
+    ascii_fallback: bool = False,
+    stream: Any = None,
+    encoding: str | None = None,
+) -> str:
+    """Render an 8-level Unicode block sparkline (`▁▂▃▄▅▆▇█`), falling back to ASCII when requested or unencodable."""
     vals = [max(0.0, float(v)) for v in values]
     if not vals:
         return ""
+    use_ascii = bool(ascii_fallback)
+    if not use_ascii and (stream is not None or encoding is not None):
+        use_ascii = not can_encode_text(SPARKLINE_BLOCKS, stream=stream, encoding=encoding)
+    palette = SPARKLINE_ASCII[1:] if use_ascii else SPARKLINE_BLOCKS
     hi = max(vals)
     if hi <= 0.0:
-        return SPARKLINE_BLOCKS[0] * len(vals)
+        return palette[0] * len(vals)
     chars: List[str] = []
     for v in vals:
         if v <= 0.0:
-            chars.append(SPARKLINE_BLOCKS[0])
+            chars.append(" " if use_ascii else palette[0])
         else:
-            idx = int(round((v / hi) * (len(SPARKLINE_BLOCKS) - 1)))
-            chars.append(SPARKLINE_BLOCKS[max(1, min(len(SPARKLINE_BLOCKS) - 1, idx))])
+            idx = int(round((v / hi) * (len(palette) - 1)))
+            chars.append(palette[max(1, min(len(palette) - 1, idx))])
     return "".join(chars)
 
 from .attach import (

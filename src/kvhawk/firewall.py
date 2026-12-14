@@ -31,6 +31,8 @@ DEFAULT_SKIP_GENERATED_GLOBS: tuple[str, ...] = (
     "*.po",
     "*.pot",
     "*.mo",
+    "*_pb2.py",
+    "*_pb2_grpc.py",
 )
 
 HARD_SECRET_FILE_GLOBS: tuple[str, ...] = (

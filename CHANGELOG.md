@@ -4,6 +4,15 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.7.6] - 2026-12-14
+
+- **Cross-Platform CI & Windows/macOS Polish:** ASCII sparkline fallback on non-UTF-8 (`cp1252`) terminals, rebalanced code/docs retrieval routing (Recall@5 `1.00`, MRR `0.80`), and short macOS-safe UDS socket test paths.
+- **`kvhawk up --auto` One-Command Onboarding:** Auto-detects installed coding agents (Claude Code, OpenCode, Codex, Cursor), wires MCP idempotently, warms the repo index, and starts the gateway.
+- **`kvhawk statusline` Live Token-Receipt Widget:** Compact 1-line savings ticker for Claude Code, tmux, Starship, plain text, and JSON (`--since 24h|7d`).
+- **Smart `.kvhawkignore` & Monorepo Scopes (`kvhawk scope add|rm|list`):** Auto-skips lockfiles, `*_pb2.py`, and minified/dist artifacts while pinning hot subdirs in `.kvhawk/scopes.json` (`1.35x` retrieval boost).
+- **`kvhawk proxy` Transparent Local-LLM Proxy (`--upstream`, `--port 8421`, `--max-ctx 8192`):** Zero-dependency OpenAI/Ollama/`llama-server` proxy with `--max-ctx` middle-compaction guardrails, `X-KVHawk-Tokens-Saved` headers, and live `kvhawk top` SSE telemetry.
+- **`kvhawk bench --vs-raw`:** Side-by-side local proof benchmark comparing raw full-file stuffing vs. KVHawk-paged context (tokens cut, estimated TTFT speedup, Recall@5).
+
 ## [2.7.5] - 2026-12-13
 
 - **Green Cross-Platform CI:** Fixed `eval_live_repo_drift_l4.py` truncation ceiling for `GitLayerManager`, isolated xdist `sys.modules` checks in `test_mcp_and_server_cpu.py`, and hardened `GitLayerManager.sync_git_state()` against concurrent `.git/index.lock` races.

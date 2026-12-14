@@ -27,7 +27,8 @@ _DOC_BASENAMES: frozenset[str] = frozenset({
 _DOC_QUERY_KEYWORDS: frozenset[str] = frozenset({
     "readme", "doc", "docs", "documentation", "changelog", "install", "installation",
     "license", "guide", "tutorial", "markdown", "overview", "faq", "quickstart",
-    "usage", "howto", "manual",
+    "usage", "howto", "manual", "adr", "runbook", "incident", "postmortem",
+    "onboarding", "checklist",
 })
 _CODE_QUERY_KEYWORDS: frozenset[str] = frozenset({
     "def", "class", "function", "method", "struct", "enum", "impl", "interface",
@@ -107,13 +108,13 @@ def route_retrieval_experts(
         w_lex = 1.25
         w_den = 0.85 if has_dense else 0.0
         w_ast = 0.35 if has_ast else 0.0
-        domain_multipliers = {"code": 0.65, "docs": 1.35}
+        domain_multipliers = {"code": 0.70, "docs": 1.35}
         dense_expert = "prose" if has_dense else "none"
     else:
         w_lex = 0.65 if has_dense else 1.0
         w_den = (1.45 if dense_domain == "code" else 1.35) if has_dense else 0.0
         w_ast = 1.25 if has_ast else 0.0
-        domain_multipliers = {"code": 1.25, "docs": 0.30}
+        domain_multipliers = {"code": 1.15, "docs": 0.75}
         dense_expert = "code" if (has_dense and dense_domain == "code") else ("hybrid_dense" if has_dense else "none")
 
     fallback_mode = "hybrid_moe_rrf" if has_dense else ("lexical+ast" if has_ast else "lexical")

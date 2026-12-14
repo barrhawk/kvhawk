@@ -373,6 +373,7 @@ def main(argv: list[str] | None = None):
     p_dae.add_argument("daemon_args", nargs=argparse.REMAINDER)
 
     from .demo import add_demo_arguments
+    from .proxy_server import add_proxy_arguments
     from .up_gateway import add_up_gateway_arguments
 
     p_demo = sub.add_parser(
@@ -386,6 +387,12 @@ def main(argv: list[str] | None = None):
         help="One-command local hybrid gateway: auto-detect hardware tier, mint/watch .kvimage/.kvlayer, OpenAI HTTP + MCP server",
     )
     add_up_gateway_arguments(p_up)
+
+    p_proxy = sub.add_parser(
+        "proxy",
+        help="Zero-config transparent OpenAI / Ollama / llama-server proxy with --max-ctx guardrail & live telemetry",
+    )
+    add_proxy_arguments(p_proxy)
 
     args = ap.parse_args(argv)
     if args.cmd is None:
@@ -412,6 +419,11 @@ def main(argv: list[str] | None = None):
         from .up_gateway import run_up_gateway
 
         sys.exit(run_up_gateway(args))
+
+    if args.cmd == "proxy":
+        from .proxy_server import run_proxy_cli
+
+        sys.exit(run_proxy_cli(args))
 
     if args.cmd == "daemon":
         from .server import main as server_main

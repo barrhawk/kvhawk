@@ -219,6 +219,7 @@ def probe_attach_sources(
         tasks.append(pool.submit(_probe_kvhawkd_http, host, 8420, timeout))
         tasks.append(pool.submit(_probe_multi_json_http, "whisker-live", "kvhawk", host, 8792, ("/api/state", "/health", "/v1/kv/snapshot"), timeout))
         tasks.append(pool.submit(_probe_multi_json_http, "kvhawk-up", "kvhawk", host, 8742, ("/v1/stats", "/health", "/v1/kv/snapshot"), timeout))
+        tasks.append(pool.submit(_probe_multi_json_http, "kvhawk-proxy", "kvhawk", host, 8421, ("/health", "/v1/kv/snapshot"), timeout))
         tasks.append(pool.submit(_probe_llama_port, host, 8080, timeout, "llama-server"))
         tasks.append(pool.submit(_probe_llama_port, host, 8799, timeout, "llama-server-8799"))
         tasks.append(pool.submit(_probe_ollama, host, timeout))

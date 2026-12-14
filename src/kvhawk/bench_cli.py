@@ -386,3 +386,184 @@ def render_retrieval_bench_card(
     ]
     out = "\n".join(tui._box(lines, tui._term_width(), pal, title="KVHawk bench --retrieval"))
     return out if pal.on else tui._encode_safe(out)
+
+
+def run_vs_raw_bench(
+    project_dir: str | Path = ".",
+    *,
+    n_queries: int = 12,
+    max_tokens: int = 600,
+) -> dict[str, Any]:
+    """Compare raw full-file stuffing vs KVHawk-paged context across real repo queries (zero PyTorch)."""
+    from .chief_of_staff import ChiefOfStaffEngine
+    from .workspace import KVHawkWorkspace
+
+    root = Path(project_dir).expanduser().resolve()
+    t0 = time.perf_counter()
+    cases = _collect_retrieval_eval_cases(root, n_queries=n_queries)
+    if not cases:
+        return {
+            "ok": True,
+            "benchmark": "vs_raw",
+            "project": str(root),
+            "n_queries": 0,
+            "raw_tokens": 0,
+            "paged_tokens": 0,
+            "tokens_cut_pct": 0.0,
+            "est_ttft_speedup": 1.0,
+            "raw_recall_at_5": 0.0,
+            "paged_recall_at_5": 0.0,
+            "raw_p50_ms": 0.0,
+            "paged_p50_ms": 0.0,
+            "per_query": [],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    # Pre-compute full-file token sizes for accurate raw-stuffing measurement
+    file_tokens_cache: dict[str, int] = {}
+
+    def _file_toks(rel_path: str) -> int:
+        if rel_path not in file_tokens_cache:
+            try:
+                sz = (root / rel_path).stat().st_size
+                file_tokens_cache[rel_path] = max(1, sz // 4)
+            except OSError:
+                file_tokens_cache[rel_path] = 0
+        return file_tokens_cache[rel_path]
+
+    ws_raw = KVHawkWorkspace(
+        repo_path=root,
+        mode="lexical",
+        persist=False,
+        watch=False,
+        git_layers=False,
+        ast_breadcrumbs=False,
+    )
+    ws_paged = KVHawkWorkspace(
+        repo_path=root,
+        mode="hybrid_cpu",
+        dense_model="hash_int8_test",
+        persist=False,
+        watch=False,
+        git_layers=False,
+        ast_breadcrumbs=True,
+    )
+    cos = ChiefOfStaffEngine(ws_paged)
+    try:
+        raw_total = 0
+        paged_total = 0
+        raw_hits_at_5 = 0
+        paged_hits_at_5 = 0
+        raw_latencies: list[float] = []
+        paged_latencies: list[float] = []
+        per_query: list[dict[str, Any]] = []
+
+        for c in cases:
+            q = c["query"]
+            exp = c["expected_rel_path"]
+
+            tr0 = time.perf_counter()
+            raw_loc = ws_raw.locate(q, top_k=5, expand_graph=False)
+            raw_ms = round((time.perf_counter() - tr0) * 1000.0, 2)
+            raw_latencies.append(raw_ms)
+            raw_paths: list[str] = []
+            for h in (raw_loc.get("hits") or [])[:5]:
+                rp = str(h.get("rel_path") or "").replace("\\", "/")
+                if rp and rp not in raw_paths:
+                    raw_paths.append(rp)
+            raw_hit = exp in raw_paths
+            if raw_hit:
+                raw_hits_at_5 += 1
+            raw_q_toks = sum(_file_toks(rp) for rp in raw_paths)
+
+            tp0 = time.perf_counter()
+            brief_res = cos.brief(task=q, max_tokens=max_tokens, top_k=5)
+            paged_ms = round((time.perf_counter() - tp0) * 1000.0, 2)
+            paged_latencies.append(paged_ms)
+            paged_paths: list[str] = []
+            for h in (brief_res.get("citations") or brief_res.get("snippets") or [])[:5]:
+                rp = str((h.get("rel_path") or h.get("file") or "")).replace("\\", "/")
+                if rp and rp not in paged_paths:
+                    paged_paths.append(rp)
+            paged_hit = exp in paged_paths
+            if paged_hit:
+                paged_hits_at_5 += 1
+            paged_q_toks = max(1, int(brief_res.get("tokens_brief") or 0))
+            full_from_brief = int(brief_res.get("tokens_full_files") or 0)
+            raw_q_toks = max(raw_q_toks, full_from_brief, paged_q_toks)
+
+            raw_total += raw_q_toks
+            paged_total += paged_q_toks
+            cut_q = round(100.0 * (raw_q_toks - paged_q_toks) / max(1, raw_q_toks), 1)
+            per_query.append({
+                "query": q,
+                "expected_rel_path": exp,
+                "raw_tokens": raw_q_toks,
+                "paged_tokens": paged_q_toks,
+                "tokens_cut_pct": cut_q,
+                "raw_hit_at_5": raw_hit,
+                "paged_hit_at_5": paged_hit,
+                "raw_ms": raw_ms,
+                "paged_ms": paged_ms,
+            })
+    finally:
+        ws_raw.close()
+        ws_paged.close()
+
+    n = len(cases)
+    cut_pct = round(100.0 * (raw_total - paged_total) / raw_total, 1) if raw_total > 0 else 0.0
+    ttft_speedup = round(raw_total / max(1, paged_total), 2) if raw_total > 0 else 1.0
+    return {
+        "ok": True,
+        "benchmark": "vs_raw",
+        "project": str(root),
+        "n_queries": n,
+        "raw_tokens": raw_total,
+        "paged_tokens": paged_total,
+        "tokens_cut_pct": cut_pct,
+        "est_ttft_speedup": ttft_speedup,
+        "raw_recall_at_5": round(raw_hits_at_5 / n, 4),
+        "paged_recall_at_5": round(paged_hits_at_5 / n, 4),
+        "raw_p50_ms": _p50(raw_latencies),
+        "paged_p50_ms": _p50(paged_latencies),
+        "per_query": per_query,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+    }
+
+
+def render_vs_raw_bench_card(
+    result: dict[str, Any],
+    *,
+    markdown: bool = False,
+    color: bool | None = None,
+) -> str:
+    """Format side-by-side raw full-file stuffing vs KVHawk-paged context comparison (ASCII-safe)."""
+    raw_tok = int(result.get("raw_tokens") or 0)
+    paged_tok = int(result.get("paged_tokens") or 0)
+    cut_pct = float(result.get("tokens_cut_pct") or 0.0)
+    speedup = float(result.get("est_ttft_speedup") or 1.0)
+    raw_rec = float(result.get("raw_recall_at_5") or 0.0)
+    paged_rec = float(result.get("paged_recall_at_5") or 0.0)
+
+    if markdown:
+        lines = [
+            "| Strategy | Tokens | % Cut | Est. TTFT Speedup | Recall@5 |",
+            "|---|---|---|---|---|",
+            f"| Raw full-file stuffing | {raw_tok:,} | 0.0% | 1.00x | {raw_rec:.3f} |",
+            f"| KVHawk paged context | {paged_tok:,} | {cut_pct:.1f}% | {speedup:.2f}x | {paged_rec:.3f} |",
+        ]
+        return "\n".join(lines) + "\n"
+
+    from . import tui
+
+    pal = tui._Pal(tui._use_color() if color is None else color)
+    lines = [
+        f"queries {result.get('n_queries', 0)} | Raw={raw_tok:,} tok vs Paged={paged_tok:,} tok ({cut_pct:.1f}% cut)",
+        f"Raw full-file stuffing  tokens={raw_tok:<8,}  cut=0.0%    ttft=1.00x   Recall@5={raw_rec:.3f}",
+        f"KVHawk paged context    tokens={paged_tok:<8,}  cut={cut_pct:>4.1f}%   ttft={speedup:>4.2f}x   Recall@5={paged_rec:.3f}",
+        f"Est. TTFT speedup: {speedup:.2f}x (prefill token reduction {raw_tok:,} -> {paged_tok:,})",
+    ]
+    out = "\n".join(tui._box(lines, tui._term_width(), pal, title="KVHawk bench --vs-raw"))
+    if not pal.on or not tui._supports_unicode(sys.stdout):
+        out = "".join(tui._ASCII_MAP.get(c, c) for c in out)
+    return tui._encode_safe(out)

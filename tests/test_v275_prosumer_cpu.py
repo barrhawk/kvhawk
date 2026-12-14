@@ -5,9 +5,11 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import tomllib
 from pathlib import Path
@@ -295,9 +297,10 @@ def test_doctor_fix_self_heal_and_dry_run(
     mcp_root = tmp_path / "proj_root"
     mcp_root.mkdir()
 
-    # Create a dead/stale UDS socket (bind then close without deleting file)
+    # Create UDS sockets in a short temp dir so macOS stays well below the 104-byte AF_UNIX path limit
     home_dir.mkdir(parents=True)
-    stale_sock = home_dir / "kvhawkd.sock"
+    sock_dir = Path(tempfile.mkdtemp(prefix="kvh_"))
+    stale_sock = sock_dir / "stale.sock"
     if hasattr(socket, "AF_UNIX"):
         s_dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s_dead.bind(str(stale_sock))
@@ -305,7 +308,7 @@ def test_doctor_fix_self_heal_and_dry_run(
         assert stale_sock.exists()
 
     # Create a live UDS socket in another path to prove live sockets are NEVER removed
-    live_sock = tmp_path / "live_kvhawkd.sock"
+    live_sock = sock_dir / "live.sock"
     s_live = None
     live_stop = threading.Event()
     if hasattr(socket, "AF_UNIX"):
@@ -456,4 +459,5 @@ def test_doctor_fix_self_heal_and_dry_run(
         if s_live is not None:
             s_live.close()
             live_sock.unlink(missing_ok=True)
+        shutil.rmtree(sock_dir, ignore_errors=True)
     assert_zero_torch()
