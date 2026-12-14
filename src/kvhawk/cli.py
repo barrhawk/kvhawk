@@ -11,7 +11,13 @@ from typing import Any
 
 from . import __version__
 from .images import KVImageStore, OCIRegistryClient, generate_signing_key
-from .ops import init_mcp_config, pull_onnx_model, run_doctor
+from .ops import (
+    format_doctor_fix_table,
+    init_mcp_config,
+    pull_onnx_model,
+    run_doctor,
+    run_doctor_fix,
+)
 
 
 def _print_json(obj: Any):
@@ -257,6 +263,11 @@ def main(argv: list[str] | None = None):
     p_doc = sub.add_parser("doctor", help="Inspect host CPU/ONNX/Tree-sitter/KVImage/UDS health")
     p_doc.add_argument("--store", default=None)
     p_doc.add_argument("--unix-socket", default=None)
+    p_doc.add_argument("--cache-dir", default=None, help="ONNX cache directory to check/repair")
+    p_doc.add_argument("--port", type=int, default=8420, help="Daemon port to check for collisions (default: 8420)")
+    p_doc.add_argument("--mcp-root", action="append", default=None, help="Root directory to scan for stale MCP configs")
+    p_doc.add_argument("--fix", action="store_true", help="Self-heal stale UDS sockets, missing cache dirs, port collisions, and stale MCP configs")
+    p_doc.add_argument("--dry-run", action="store_true", help="Preview doctor --fix repairs without writing changes")
     p_doc.add_argument("--json", action="store_true")
 
     p_mod = sub.add_parser("model", help="Manage local ONNX INT8 embedding models")
@@ -417,6 +428,21 @@ def main(argv: list[str] | None = None):
         return
 
     if args.cmd == "doctor":
+        if getattr(args, "fix", False) or getattr(args, "dry_run", False):
+            res = run_doctor_fix(
+                store_dir=args.store,
+                socket_path=args.unix_socket,
+                cache_dir=getattr(args, "cache_dir", None),
+                mcp_roots=getattr(args, "mcp_root", None),
+                port=int(getattr(args, "port", 8420)),
+                fix=bool(getattr(args, "fix", False)),
+                dry_run=bool(getattr(args, "dry_run", False)),
+            )
+            if args.json:
+                _print_json(res)
+            else:
+                print(format_doctor_fix_table(res))
+            return
         res = run_doctor(store_dir=args.store, socket_path=args.unix_socket)
         if args.json:
             _print_json(res)

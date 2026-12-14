@@ -9,7 +9,27 @@ import math
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
+
+SPARKLINE_BLOCKS = "▁▂▃▄▅▆▇█"
+
+
+def render_unicode_sparkline(values: Sequence[int | float]) -> str:
+    """Render an 8-level Unicode block sparkline (`▁▂▃▄▅▆▇█`) from non-negative daily metrics."""
+    vals = [max(0.0, float(v)) for v in values]
+    if not vals:
+        return ""
+    hi = max(vals)
+    if hi <= 0.0:
+        return SPARKLINE_BLOCKS[0] * len(vals)
+    chars: List[str] = []
+    for v in vals:
+        if v <= 0.0:
+            chars.append(SPARKLINE_BLOCKS[0])
+        else:
+            idx = int(round((v / hi) * (len(SPARKLINE_BLOCKS) - 1)))
+            chars.append(SPARKLINE_BLOCKS[max(1, min(len(SPARKLINE_BLOCKS) - 1, idx))])
+    return "".join(chars)
 
 from .attach import (
     DEFAULT_CALIBRATION_FACTOR,
@@ -430,6 +450,7 @@ def summarize_weekly_dogfood(
     anchor_date = max(parsed_dates) if parsed_dates else datetime.datetime.now(datetime.timezone.utc).date()
     window_dates = [anchor_date - datetime.timedelta(days=i) for i in range(n_days - 1, -1, -1)]
     window_set = set(window_dates)
+    prev_window_set = {anchor_date - datetime.timedelta(days=i) for i in range((2 * n_days) - 1, n_days - 1, -1)}
     bucket_map: Dict[datetime.date, Dict[str, Any]] = {
         d: {"date": d.isoformat(), "calls": 0, "raw_tokens_saved": 0, "calibrated_tokens_saved": 0}
         for d in window_dates
@@ -437,10 +458,13 @@ def summarize_weekly_dogfood(
 
     total_calls = 0
     weekly_calls = 0
+    prev_weekly_calls = 0
     total_raw = 0
     total_explicit = 0
     weekly_raw = 0
     weekly_explicit = 0
+    prev_weekly_raw = 0
+    prev_weekly_explicit = 0
     latencies: List[float] = []
     by_cmd: Dict[str, int] = {}
     by_source: Dict[str, int] = {}
@@ -476,9 +500,25 @@ def summarize_weekly_dogfood(
             b["calls"] += 1
             b["raw_tokens_saved"] += ev_raw + ev_exp
             b["calibrated_tokens_saved"] += int(round(ev_raw * factor)) + ev_exp
+        elif ev_date in prev_window_set:
+            prev_weekly_calls += 1
+            prev_weekly_raw += ev_raw
+            prev_weekly_explicit += ev_exp
 
     cal_total = int(round(total_raw * factor)) + total_explicit
     cal_weekly = int(round(weekly_raw * factor)) + weekly_explicit
+    cal_prev_weekly = int(round(prev_weekly_raw * factor)) + prev_weekly_explicit
+    weekly_delta_tokens = cal_weekly - cal_prev_weekly
+    if cal_prev_weekly > 0:
+        weekly_delta_pct: Optional[float] = round(((cal_weekly - cal_prev_weekly) / float(cal_prev_weekly)) * 100.0, 1)
+    else:
+        weekly_delta_pct = None
+    delta_sign = "+" if weekly_delta_tokens >= 0 else "-"
+    delta_compact = format_tokens_compact(abs(weekly_delta_tokens))
+    if weekly_delta_pct is not None:
+        weekly_delta_label = f"{delta_sign}{delta_compact} tok ({weekly_delta_pct:+.1f}% vs prev {n_days}d)"
+    else:
+        weekly_delta_label = f"{delta_sign}{delta_compact} tok ({n_days}d)"
     latencies.sort()
     p50_ms = round(latencies[int(0.50 * (len(latencies) - 1))], 2) if latencies else 0.0
     p95_ms = round(latencies[min(len(latencies) - 1, int(math.ceil(0.95 * (len(latencies) - 1))))], 2) if latencies else 0.0
@@ -491,6 +531,7 @@ def summarize_weekly_dogfood(
     daily_list = [bucket_map[d] for d in window_dates]
     for item in daily_list:
         item["usd_saved_sonnet"] = round((item["calibrated_tokens_saved"] / 1_000_000.0) * SONNET_USD_PER_1M, 4)
+    sparkline = render_unicode_sparkline([item["calibrated_tokens_saved"] for item in daily_list])
 
     return {
         "schema": "kvhawk.weekly_savings_card/v1",
@@ -500,10 +541,16 @@ def summarize_weekly_dogfood(
         "days": n_days,
         "total_calls": total_calls,
         "weekly_calls": weekly_calls,
+        "prev_weekly_calls": prev_weekly_calls,
         "raw_tokens_saved": total_raw + total_explicit,
         "calibrated_tokens_saved": cal_total,
         "weekly_raw_tokens_saved": weekly_raw + weekly_explicit,
         "weekly_calibrated_tokens_saved": cal_weekly,
+        "prev_weekly_calibrated_tokens_saved": cal_prev_weekly,
+        "weekly_delta_tokens": weekly_delta_tokens,
+        "weekly_delta_pct": weekly_delta_pct,
+        "weekly_delta_label": weekly_delta_label,
+        "sparkline": sparkline,
         "calibration_factor": factor,
         "usd_saved_sonnet": usd_sonnet,
         "usd_saved_opus": usd_opus,
@@ -584,7 +631,11 @@ def render_weekly_savings_card_html(
     usd_sonnet = float(s.get("usd_saved_sonnet", 0.0))
     usd_opus = float(s.get("usd_saved_opus", 0.0))
     usd_codex = float(s.get("usd_saved_codex", 0.0))
+    sparkline = str(s.get("sparkline") or render_unicode_sparkline([b.get("calibrated_tokens_saved", 0) for b in (s.get("daily_buckets") or [])]))
+    delta_lbl = str(s.get("weekly_delta_label") or "")
     ticker_line = format_savings_ticker(wk_toks, usd_sonnet, int(s.get("tainted_events", 0)), "OK")
+    if sparkline:
+        ticker_line = f"{ticker_line} | {int(s.get('days', 7))}D: {sparkline} ({delta_lbl})"
     gen_ts = time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime())
 
     cmd_rows = "".join(
@@ -688,7 +739,7 @@ def render_weekly_savings_card_html(
       <div class="kpi">
         <div class="lbl">7D Tokens Saved</div>
         <div class="val" style="color:var(--green)">{_esc(format_tokens_compact(wk_toks))}</div>
-        <div class="sub">Lifetime: {_esc(format_tokens_compact(tot_toks))} ({float(s.get('calibration_factor', 0.48)):.2f}x cal)</div>
+        <div class="sub">{_esc(sparkline)} {_esc(delta_lbl)} | Life: {_esc(format_tokens_compact(tot_toks))}</div>
       </div>
       <div class="kpi">
         <div class="lbl">Sonnet $3/1M Saved</div>
@@ -757,4 +808,8 @@ def export_weekly_savings_card(
         "total_calls": int(summary["total_calls"]),
         "calibrated_tokens_saved": int(summary["weekly_calibrated_tokens_saved"]),
         "usd_saved_sonnet": float(summary["usd_saved_sonnet"]),
+        "sparkline": str(summary.get("sparkline", "")),
+        "weekly_delta_tokens": int(summary.get("weekly_delta_tokens", 0)),
+        "weekly_delta_pct": summary.get("weekly_delta_pct"),
+        "weekly_delta_label": str(summary.get("weekly_delta_label", "")),
     }

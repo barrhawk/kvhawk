@@ -286,6 +286,11 @@ def test_debounced_inotify_atomic_save_and_git_index_lock_guard(tmp_path: Path):
         _git(repo, "add", "alpha.py")
         _git(repo, "commit", "-m", "update alpha")
         ws.sync_git_state(allow_background_compact=False)
+        if ws._watcher is not None:
+            with ws._watcher._lock:
+                ws._watcher._pending_paths.clear()
+                ws._watcher._git_dirty = False
+        before_pauses = int((ws.stats()["watcher_stats"] or {}).get("lock_pauses", 0))
 
         # Hold .git/index.lock during branch mutation & file write to verify lock-pause guard
         lock_file = repo / ".git" / "index.lock"
@@ -296,7 +301,7 @@ def test_debounced_inotify_atomic_save_and_git_index_lock_guard(tmp_path: Path):
             (repo / "branch_b.py").write_text("LOCKED_BRANCH_TOKEN_882 = 882\n", encoding="utf-8")
 
             assert _wait_until(
-                lambda: (ws.stats()["watcher_stats"] or {}).get("lock_pauses", 0) >= 1,
+                lambda: int((ws.stats()["watcher_stats"] or {}).get("lock_pauses", 0)) > before_pauses,
                 timeout_s=4.0,
             ), f"Expected .git/index.lock pause to increment lock_pauses: {ws.stats()['watcher_stats']}"
             assert ws.stats()["git_head_sha"] != feat_b_sha

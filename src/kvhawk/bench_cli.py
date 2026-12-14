@@ -174,3 +174,215 @@ def render_bench_card(
         lines.insert(1, "no symbols found; nothing to benchmark")
     out = "\n".join(tui._box(lines, tui._term_width(), pal, title="KVHawk bench"))
     return out if pal.on else tui._encode_safe(out)
+
+
+def _collect_retrieval_eval_cases(root: Path, n_queries: int = 12) -> list[dict[str, str]]:
+    """Extract deterministic zero-torch ground-truth code and docs queries from `root`."""
+    code_cases: list[dict[str, str]] = []
+    docs_cases: list[dict[str, str]] = []
+    seen_queries: set[str] = set()
+
+    for dp, dns, fns in os.walk(root):
+        dns[:] = sorted(d for d in dns if d not in _SKIP and not d.startswith("."))
+        for fn in sorted(fns):
+            fp = Path(dp, fn)
+            rel = os.path.relpath(fp, root).replace("\\", "/")
+            if _is_test(rel):
+                continue
+            low = fn.lower()
+            if low.endswith(".py") and len(code_cases) < 60:
+                try:
+                    txt = fp.read_text(encoding="utf-8", errors="replace")
+                    tree = ast.parse(txt)
+                except Exception:
+                    continue
+                for node in ast.walk(tree):
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        name = node.name
+                        if name.startswith("_") or len(name) < 4:
+                            continue
+                        q = f"how does {name} work in {Path(rel).stem}" if (len(code_cases) % 2 == 1) else name
+                        if q not in seen_queries:
+                            seen_queries.add(q)
+                            code_cases.append({"query": q, "expected_rel_path": rel, "domain": "code"})
+                            break
+            elif low.endswith((".md", ".rst", ".txt")) and len(docs_cases) < 16:
+                try:
+                    txt = fp.read_text(encoding="utf-8", errors="replace")
+                except Exception:
+                    continue
+                words: list[str] = []
+                for line in txt.splitlines():
+                    s = line.strip().lstrip("#").strip()
+                    if len(s) >= 4:
+                        words = [w for w in s.replace("`", " ").split() if len(w) >= 3][:4]
+                        if words:
+                            break
+                if words:
+                    q = f"documentation {' '.join(words)}"
+                    if q not in seen_queries:
+                        seen_queries.add(q)
+                        docs_cases.append({"query": q, "expected_rel_path": rel, "domain": "docs"})
+
+    cap = max(1, int(n_queries))
+    picked: list[dict[str, str]] = []
+    if docs_cases and cap >= 3:
+        doc_quota = min(len(docs_cases), max(1, cap // 4))
+        code_quota = cap - doc_quota
+        picked.extend(code_cases[:code_quota])
+        picked.extend(docs_cases[:doc_quota])
+    else:
+        picked.extend((code_cases + docs_cases)[:cap])
+    return picked
+
+
+def _p50(vals: list[float]) -> float:
+    if not vals:
+        return 0.0
+    s = sorted(vals)
+    return round(float(s[len(s) // 2]), 2)
+
+
+def _eval_retrieval_arm(ws: Any, cases: list[dict[str, str]], *, expand_graph: bool) -> dict[str, Any]:
+    latencies: list[float] = []
+    recall_hits = 0
+    rr_sum = 0.0
+    per_query: list[dict[str, Any]] = []
+
+    for c in cases:
+        t0 = time.perf_counter()
+        res = ws.locate(c["query"], top_k=5, expand_graph=expand_graph)
+        ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        latencies.append(ms)
+        hits = res.get("hits") or []
+        exp = c["expected_rel_path"]
+        rank: int | None = None
+        for idx, h in enumerate(hits[:5], start=1):
+            rp = str(h.get("rel_path") or "").replace("\\", "/")
+            if rp == exp:
+                rank = idx
+                break
+        if rank is not None:
+            recall_hits += 1
+            rr_sum += 1.0 / float(rank)
+        per_query.append({
+            "query": c["query"],
+            "domain": c["domain"],
+            "expected_rel_path": exp,
+            "rank": rank,
+            "hit_at_5": rank is not None,
+            "elapsed_ms": ms,
+        })
+
+    n = max(1, len(cases)) if cases else 0
+    return {
+        "recall_at_5": round(recall_hits / n, 4) if n else 0.0,
+        "mrr": round(rr_sum / n, 4) if n else 0.0,
+        "p50_ms": _p50(latencies),
+        "hits_at_5": recall_hits,
+        "n_queries": len(cases),
+        "per_query": per_query,
+    }
+
+
+def run_retrieval_bench(
+    project_dir: str | Path = ".",
+    *,
+    n_queries: int = 12,
+    max_tokens: int = 600,
+) -> dict[str, Any]:
+    """Run a fast, zero-torch retrieval micro-benchmark: baseline lexical vs AST+RRF MoE routing."""
+    from .workspace import KVHawkWorkspace
+
+    _ = max_tokens  # reserved for caller parity
+    root = Path(project_dir).expanduser().resolve()
+    t0 = time.perf_counter()
+    cases = _collect_retrieval_eval_cases(root, n_queries=n_queries)
+
+    if not cases:
+        empty_arm = {"recall_at_5": 0.0, "mrr": 0.0, "p50_ms": 0.0, "hits_at_5": 0, "n_queries": 0, "per_query": []}
+        return {
+            "ok": True,
+            "benchmark": "retrieval",
+            "project": str(root),
+            "n_queries": 0,
+            "n_code_queries": 0,
+            "n_docs_queries": 0,
+            "baseline_lexical": dict(empty_arm),
+            "routed_ast_rrf": dict(empty_arm),
+            "delta_recall_at_5": 0.0,
+            "delta_mrr": 0.0,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    ws_lex = KVHawkWorkspace(
+        repo_path=root,
+        mode="lexical",
+        persist=False,
+        watch=False,
+        git_layers=False,
+        ast_breadcrumbs=False,
+    )
+    try:
+        base_res = _eval_retrieval_arm(ws_lex, cases, expand_graph=False)
+    finally:
+        ws_lex.close()
+
+    ws_moe = KVHawkWorkspace(
+        repo_path=root,
+        mode="hybrid_cpu",
+        dense_model="hash_int8_test",
+        persist=False,
+        watch=False,
+        git_layers=False,
+        ast_breadcrumbs=True,
+    )
+    try:
+        routed_res = _eval_retrieval_arm(ws_moe, cases, expand_graph=True)
+    finally:
+        ws_moe.close()
+
+    return {
+        "ok": True,
+        "benchmark": "retrieval",
+        "project": str(root),
+        "n_queries": len(cases),
+        "n_code_queries": sum(1 for c in cases if c["domain"] == "code"),
+        "n_docs_queries": sum(1 for c in cases if c["domain"] == "docs"),
+        "baseline_lexical": base_res,
+        "routed_ast_rrf": routed_res,
+        "delta_recall_at_5": round(routed_res["recall_at_5"] - base_res["recall_at_5"], 4),
+        "delta_mrr": round(routed_res["mrr"] - base_res["mrr"], 4),
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+    }
+
+
+def render_retrieval_bench_card(
+    result: dict[str, Any],
+    *,
+    markdown: bool = False,
+    color: bool | None = None,
+) -> str:
+    """Format retrieval micro-benchmark comparison (baseline lexical vs AST+RRF MoE routing)."""
+    base = result.get("baseline_lexical") or {}
+    routed = result.get("routed_ast_rrf") or {}
+    if markdown:
+        lines = [
+            "| Arm | Recall@5 | MRR | p50 Latency |",
+            "|---|---|---|---|",
+            f"| Baseline lexical | {base.get('recall_at_5', 0.0):.3f} | {base.get('mrr', 0.0):.3f} | {base.get('p50_ms', 0.0):.2f} ms |",
+            f"| Code-routed AST+RRF | {routed.get('recall_at_5', 0.0):.3f} | {routed.get('mrr', 0.0):.3f} | {routed.get('p50_ms', 0.0):.2f} ms |",
+        ]
+        return "\n".join(lines) + "\n"
+
+    from . import tui
+
+    pal = tui._Pal(tui._use_color() if color is None else color)
+    lines = [
+        f"queries {result.get('n_queries', 0)} (code={result.get('n_code_queries', 0)}, docs={result.get('n_docs_queries', 0)})",
+        f"Baseline lexical     Recall@5={base.get('recall_at_5', 0.0):.3f}  MRR={base.get('mrr', 0.0):.3f}  p50={base.get('p50_ms', 0.0):.2f}ms",
+        f"Code-routed AST+RRF  Recall@5={routed.get('recall_at_5', 0.0):.3f}  MRR={routed.get('mrr', 0.0):.3f}  p50={routed.get('p50_ms', 0.0):.2f}ms",
+        f"Delta                dRecall@5={result.get('delta_recall_at_5', 0.0):+.3f}  dMRR={result.get('delta_mrr', 0.0):+.3f}",
+    ]
+    out = "\n".join(tui._box(lines, tui._term_width(), pal, title="KVHawk bench --retrieval"))
+    return out if pal.on else tui._encode_safe(out)

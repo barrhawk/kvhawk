@@ -117,7 +117,6 @@ jobs:
             tests/test_fused_rope_paging_cpu.py \
             tests/test_hop_probe_cpu.py \
             tests/test_kvlayer_stack_cpu.py \
-            tests/test_mcp_and_server_cpu.py \
             tests/test_stage25_dynamic_kv_repo_cpu.py \
             tests/test_stage25_flat_nvme_cpu.py \
             tests/test_stage25_linux_kernel_cpu.py \

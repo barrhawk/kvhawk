@@ -101,6 +101,12 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("path", nargs="?", default=None)
     p.add_argument("--savings", action="store_true")
     p.add_argument(
+        "--since",
+        default=None,
+        metavar="WINDOW",
+        help="Trend window (e.g. 7d, 14d, 30d) showing a Unicode daily savings sparkline",
+    )
+    p.add_argument(
         "--probe",
         action="store_true",
         help="Force running a live brief savings probe even when the repo has no warm .kvhawk cache",
@@ -123,11 +129,12 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("--open", action="store_true", dest="open_browser")
     p.add_argument("--json", action="store_true", dest="json")
 
-    p = sub.add_parser("bench", help="Token-savings benchmark on your own repo")
+    p = sub.add_parser("bench", help="Token-savings or retrieval benchmark on your own repo")
     p.add_argument("path", nargs="?", default=".")
-    p.add_argument("-n", "--queries", type=int, default=5)
+    p.add_argument("-n", "--queries", type=int, default=None)
     p.add_argument("--mode", default="lexical", choices=_MODES)
     p.add_argument("--max-tokens", type=int, default=600)
+    p.add_argument("--retrieval", action="store_true", help="Run zero-torch retrieval benchmark (lexical vs AST+RRF routing: Recall@5, MRR, p50)")
     p.add_argument("--markdown", action="store_true")
     p.add_argument("--share", action="store_true", help="Print copy-pasteable Markdown rig benchmark block for GitHub Discussions")
     p.add_argument("--json", action="store_true", dest="json")
@@ -229,6 +236,45 @@ def _ascii_print(line: str) -> None:
     print(safe)
 
 
+def _parse_since_days(raw: str | None) -> int:
+    s = str(raw or "7d").strip().lower()
+    if s.endswith("d") and s[:-1].isdigit():
+        return max(1, min(31, int(s[:-1])))
+    if s.endswith("w") and s[:-1].isdigit():
+        return max(1, min(31, int(s[:-1]) * 7))
+    if s.endswith("h") and s[:-1].isdigit():
+        return max(1, min(31, (int(s[:-1]) + 23) // 24))
+    if s.isdigit():
+        return max(1, min(31, int(s)))
+    return 7
+
+
+def _build_weekly_trend(days: int) -> dict[str, Any]:
+    from .top.snapshot_card import summarize_weekly_dogfood
+
+    s = summarize_weekly_dogfood(days=days)
+    return {
+        "days": int(s["days"]),
+        "window_start": s["window_start"],
+        "window_end": s["window_end"],
+        "sparkline": s["sparkline"],
+        "weekly_calls": int(s["weekly_calls"]),
+        "weekly_calibrated_tokens_saved": int(s["weekly_calibrated_tokens_saved"]),
+        "prev_weekly_calibrated_tokens_saved": int(s["prev_weekly_calibrated_tokens_saved"]),
+        "weekly_delta_tokens": int(s["weekly_delta_tokens"]),
+        "weekly_delta_pct": s["weekly_delta_pct"],
+        "weekly_delta_label": s["weekly_delta_label"],
+        "daily_buckets": s["daily_buckets"],
+    }
+
+
+def _print_trend_line(trend: dict[str, Any]) -> None:
+    print(
+        f"  {trend['days']}d trend: {trend['sparkline']}  "
+        f"{trend['weekly_delta_label']} [{trend['window_start']}..{trend['window_end']}]"
+    )
+
+
 def _ws(path: str, mode: str):
     from .facade import open_workspace
 
@@ -288,9 +334,31 @@ def _run_v270(args: Any) -> int | None:
             print(f"  {res.get('summary')}")
         return 0
     if cmd == "bench":
-        from .bench_cli import render_bench_card, run_repo_bench
+        from .bench_cli import (
+            render_bench_card,
+            render_retrieval_bench_card,
+            run_repo_bench,
+            run_retrieval_bench,
+        )
 
-        res = run_repo_bench(args.path, n_queries=args.queries, mode=args.mode, max_tokens=args.max_tokens)
+        if getattr(args, "retrieval", False):
+            res = run_retrieval_bench(
+                args.path,
+                n_queries=(args.queries if args.queries is not None else 12),
+                max_tokens=args.max_tokens,
+            )
+            if args.json:
+                _jprint(res)
+            else:
+                print(render_retrieval_bench_card(res, markdown=args.markdown))
+            return 0 if res.get("ok", True) else 1
+
+        res = run_repo_bench(
+            args.path,
+            n_queries=(args.queries if args.queries is not None else 5),
+            mode=args.mode,
+            max_tokens=args.max_tokens,
+        )
         if args.json:
             _jprint(res)
         else:
@@ -591,10 +659,14 @@ def run_daily(args: Any) -> int:
         )
         from .updater import format_inline_update_notice
 
+        since_raw = getattr(args, "since", None)
+        want_trend = since_raw is not None or bool(args.savings)
+        since_days = _parse_since_days(since_raw)
         explicit_path = getattr(args, "path", None) is not None
         raw_root = getattr(args, "path", None) or "."
         if not is_indexable_repo_dir(raw_root, explicit=explicit_path):
             ledger = summarize_dogfood()
+            trend = _build_weekly_trend(since_days) if want_trend else None
             notice = format_inline_update_notice()
             star = maybe_star_prompt(ledger.get("calibrated_tokens_saved", 0)) if args.savings else None
             res: dict[str, Any] = {
@@ -609,6 +681,7 @@ def run_daily(args: Any) -> int:
                 "savings_probe": None,
                 "session_savings": None,
                 "dogfood_ledger": ledger,
+                "weekly_trend": trend,
                 "calibration": None,
                 "update_notice": notice,
                 "star_prompt": star,
@@ -633,6 +706,8 @@ def run_daily(args: Any) -> int:
                     )
                 else:
                     print("  dogfood ledger: 0 calls recorded yet (run inside a repo or pass a repo path)")
+                if trend is not None:
+                    _print_trend_line(trend)
                 if notice:
                     print(f"  {notice}")
                 if star:
@@ -641,12 +716,13 @@ def run_daily(args: Any) -> int:
 
         is_warm, cached_mode = _detect_warm_repo_cache(raw_root)
         force_probe = bool(getattr(args, "probe", False))
-        if args.savings and not is_warm and not force_probe:
+        if (args.savings or since_raw is not None) and not is_warm and not force_probe:
             repo_dir = Path(raw_root).expanduser().resolve()
             ledger = summarize_dogfood()
+            trend = _build_weekly_trend(since_days)
             cal = get_repo_calibration(repo_dir)
             notice = format_inline_update_notice()
-            star = maybe_star_prompt(ledger.get("calibrated_tokens_saved", 0))
+            star = maybe_star_prompt(ledger.get("calibrated_tokens_saved", 0)) if args.savings else None
             res = {
                 "ok": True,
                 "in_repo": True,
@@ -660,6 +736,7 @@ def run_daily(args: Any) -> int:
                 "savings_probe": None,
                 "session_savings": None,
                 "dogfood_ledger": ledger,
+                "weekly_trend": trend,
                 "calibration": cal,
                 "update_notice": notice,
                 "star_prompt": star,
@@ -685,6 +762,7 @@ def run_daily(args: Any) -> int:
                     )
                 else:
                     print("  dogfood ledger: 0 calls recorded yet")
+                _print_trend_line(trend)
                 if isinstance(cal, dict):
                     print(
                         f"  calibration: {cal.get('verdict')} "
@@ -824,6 +902,8 @@ def run_daily(args: Any) -> int:
             res: dict[str, Any] = {"repo_path": st.get("repo_path"), "mode": st.get("mode"),
                                    "n_files": st.get("n_files"), "n_blocks": st.get("n_blocks"),
                                    "dense_backend": st.get("dense_backend")}
+            since_raw = getattr(args, "since", None)
+            since_days = _parse_since_days(since_raw)
             if args.savings:
                 from .dogfood import get_repo_calibration, maybe_star_prompt, summarize_dogfood
                 from .updater import format_inline_update_notice
@@ -843,9 +923,12 @@ def run_daily(args: Any) -> int:
                 ledger = summarize_dogfood()
                 cal = get_repo_calibration(res.get("repo_path") or ws.path)
                 res["dogfood_ledger"] = ledger
+                res["weekly_trend"] = _build_weekly_trend(since_days)
                 res["calibration"] = cal
                 res["update_notice"] = format_inline_update_notice()
                 res["star_prompt"] = maybe_star_prompt(ledger.get("calibrated_tokens_saved", 0))
+            elif since_raw is not None:
+                res["weekly_trend"] = _build_weekly_trend(since_days)
             if args.json:
                 _jprint(res)
             else:
@@ -874,6 +957,8 @@ def run_daily(args: Any) -> int:
                             f"Gemini Pro ${usd.get('gemini_pro_2.5usd_per_1m', 0.0):.4f} | "
                             f"GPT-5 Codex ${usd.get('gpt5_codex_2.5usd_per_1m', 0.0):.4f}"
                         )
+                    if res.get("weekly_trend"):
+                        _print_trend_line(res["weekly_trend"])
                     cal = res.get("calibration")
                     if isinstance(cal, dict):
                         print(
@@ -887,6 +972,8 @@ def run_daily(args: Any) -> int:
                         print(f"  {res['update_notice']}")
                     if res.get("star_prompt"):
                         print(f"  * {res['star_prompt']}")
+                elif res.get("weekly_trend"):
+                    _print_trend_line(res["weekly_trend"])
             return 0
     finally:
         ws.close()

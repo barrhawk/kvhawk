@@ -306,6 +306,8 @@ class GitLayerManager:
             root = ws.repo_path
             if root is None or not is_git_repo(root):
                 return {"git": False, "swapped": False}
+            if git_lock_active(root):
+                return {"git": True, "head_sha": self.active_branch_sha, "swapped": False, "locked": True}
 
             cur_sha = git_head_sha(root)
             if cur_sha is None:
@@ -358,6 +360,15 @@ class GitLayerManager:
             elif cur_sha == self.base_commit_sha:
                 self.active_branch_sha = cur_sha
 
+            if git_lock_active(root):
+                return {
+                    "git": True,
+                    "base_commit_sha": self.base_commit_sha,
+                    "head_sha": self.active_branch_sha or cur_sha,
+                    "branch": branch_label,
+                    "swapped": swapped,
+                    "locked": True,
+                }
             wt_changed, wt_deleted = git_worktree_status(root)
             if wt_changed or wt_deleted:
                 info = ws._commit_paths_layer(

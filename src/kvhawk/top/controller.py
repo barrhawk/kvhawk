@@ -75,6 +75,7 @@ class KVTopController:
         self.speed: float = speed if speed in SPEED_STEPS else 1.0
         self.selected_page_idx: int = 0
         self.sort_key: str = "attn"
+        self.client_filter: str = "all"
         self.override_log_path: Optional[Path] = Path(override_log_path) if override_log_path else None
         self.record_path: Optional[Path] = Path(record_path) if record_path else None
         self.profile: ExpectedBehaviorProfile = profile or PRESET_PROFILES["coding_superthread"]
@@ -200,7 +201,7 @@ class KVTopController:
         """Return live savings, tainted count, and skew status for the 1-line header ticker."""
         f = self._active_frame
         if self.attach_session is not None:
-            return self.attach_session.ticker_stats(f)
+            return self.attach_session.ticker_stats(f, client_filter=self.client_filter)
 
         tainted_n = sum(1 for p in f.pages if p.live and "TAINTED" in p.flags)
         if f.taint_status == "ALERT" and tainted_n == 0:
@@ -356,8 +357,75 @@ class KVTopController:
         self.status_banner = f"Exported card -> {res['path']}"
         return res
 
+    @staticmethod
+    def _extract_frame_sources(frame: KVFrame) -> List[str]:
+        found: List[str] = []
+        if frame.model.startswith("attach:"):
+            raw = frame.model[len("attach:") :].split("/", 1)[0].strip().lower()
+            if raw and not raw.startswith("idle") and raw != "mcp-live":
+                found.append(raw)
+        for p in frame.pages:
+            if "@" in p.line_range:
+                src = p.line_range.rsplit("@", 1)[-1].strip().lower()
+                if src and src not in found:
+                    found.append(src)
+            elif p.slab.endswith(".svc"):
+                src = p.slab[:-4].strip().lower()
+                if src and src not in found:
+                    found.append(src)
+        for ev in frame.strace:
+            if ":" in ev.detail:
+                head = ev.detail.split(":", 1)[0].strip().lower()
+                if head and " " not in head and len(head) <= 24 and head not in found:
+                    found.append(head)
+        return found
+
+    def detected_clients(self) -> List[str]:
+        """Return ordered client/source filter choices starting with `'all'`."""
+        out: List[str] = ["all"]
+        if self.attach_session is not None and hasattr(self.attach_session, "detected_sources"):
+            for s in self.attach_session.detected_sources():
+                sl = str(s).strip().lower()
+                if sl and sl not in out:
+                    out.append(sl)
+        for fr in self.frames:
+            for s in self._extract_frame_sources(fr):
+                if s not in out:
+                    out.append(s)
+        return out
+
+    @staticmethod
+    def _page_matches_client(page: KVPage, client: str) -> bool:
+        c = client.strip().lower()
+        if not c or c == "all":
+            return True
+        if page.line_range.lower().endswith(f"@{c}"):
+            return True
+        if page.snippet.lower().startswith(f"{c}:"):
+            return True
+        if page.slab.lower() == f"{c}.svc":
+            return True
+        if page.file_path.lower().startswith(f"{c}/"):
+            return True
+        return False
+
+    def cycle_client_filter(self) -> str:
+        """Cycle the live multi-agent client filter (`all` -> detected clients -> `all`)."""
+        clients = self.detected_clients()
+        if len(clients) <= 1:
+            self.client_filter = "all"
+        else:
+            cur = self.client_filter if self.client_filter in clients else "all"
+            idx = (clients.index(cur) + 1) % len(clients)
+            self.client_filter = clients[idx]
+        self._clamp_selection()
+        self.status_banner = f"Client filter: {self.client_filter}"
+        return self.client_filter
+
     def sorted_pages(self) -> List[KVPage]:
         pages = list(self._active_frame.pages)
+        if self.client_filter != "all":
+            pages = [p for p in pages if self._page_matches_client(p, self.client_filter)]
         if self.sort_key == "attn":
             pages.sort(key=lambda p: (p.live, p.attn_pct), reverse=True)
         elif self.sort_key == "tokens":

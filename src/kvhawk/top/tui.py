@@ -143,6 +143,8 @@ def handle_key(
         ctrl.select_prev_page()
     elif key == "s":
         ctrl.cycle_sort()
+    elif key == "\t":
+        ctrl.cycle_client_filter()
     elif key == "p":
         _dispatch({"op": "PIN"})
     elif key == "e":

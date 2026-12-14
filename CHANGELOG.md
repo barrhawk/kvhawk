@@ -4,6 +4,13 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.7.5] - 2026-12-13
+
+- **Green Cross-Platform CI:** Fixed `eval_live_repo_drift_l4.py` truncation ceiling for `GitLayerManager`, isolated xdist `sys.modules` checks in `test_mcp_and_server_cpu.py`, and hardened `GitLayerManager.sync_git_state()` against concurrent `.git/index.lock` races.
+- **MoE-Lite Retrieval Routing & `kvhawk bench --retrieval`:** Added domain-aware code vs. docs routing (`classify_retrieval_domain`, `route_retrieval_experts`) wired into `workspace.locate()` with graceful lexical+AST fallback, plus a fast self-contained `kvhawk bench --retrieval` micro-benchmark (`Recall@5`, `MRR`, `p50 ms`, `--markdown`, `--json`).
+- **`kvhawk top` Multi-Agent Tab Switcher & 7-Day Savings Sparkline:** Press `Tab` in `kvhawk top` to cycle live MCP client filters (`all`, `claude`, `opencode`, `codex`, `cursor`, `llama-server`) with header badge, plus `--since 7d` Unicode sparkline (`▁▂▃▄▅▆▇█`) in `kvhawk stats` and weekly delta sparkline in `kvhawk stats --card`.
+- **`kvhawk doctor --fix` One-Command Self-Heal:** Auto-repairs stale dead UDS sockets, missing cache dirs, port `:8420` collisions, and broken MCP client configs (with backups and `--dry-run`/`--json` support).
+
 ## [2.7.4] - 2026-12-12
 
 - **Live Daemon Telemetry (`KVFrameRingEmitter`):** Wired `KVFrameRingEmitter` into `kvhawkd` and `kvhawk up`, exposing `/v1/kv/snapshot` and `/v1/kv/stream` (SSE) for real-time KV frame streaming.

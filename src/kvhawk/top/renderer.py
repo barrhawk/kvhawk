@@ -87,6 +87,10 @@ def _render_header(ctrl: KVTopController, width: int) -> Text:
                 hdr.append(f" cp:{f.critical_pause_ms:.2f}ms", style=pause_col)
     hdr.append(" ", style="")
     hdr.append(f" {state_label} ", style=state_style)
+    cf = (getattr(ctrl, "client_filter", "all") or "all").strip().lower()
+    cf_style = "bold black on #a78bfa" if cf != "all" else "bold #cbd5e1 on #1e293b"
+    hdr.append(" ")
+    hdr.append(f" [{cf}] ", style=cf_style)
     hdr.append(f" {ctrl.speed:g}x", style="#94a3b8")
     hdr.append(f" #{f.step}/{len(ctrl.frames)-1}", style="#64748b")
     if ctrl.mode == "max":
@@ -128,7 +132,7 @@ def _render_footer(ctrl: KVTopController, width: int) -> Text:
         keys = "m:Mode SPC:Frz D:Delta E:Card w:Spec B:Brk d:Demo F1/?:Help q:Quit"
     else:
         keys = (
-            "m:Mode  SPC:Frz  j/k:Sel  D:Delta  E:Card  i:Inj  w:Spec  B:Break  x:Fix  d:Demo  a:Agt  "
+            "m:Mode  SPC:Frz  TAB:Client  j/k:Sel  D:Delta  E:Card  i:Inj  w:Spec  B:Break  x:Fix  d:Demo  a:Agt  "
             "p/e/t/n:MMU  F1/?:Help  q:Quit"
         )
     foot.append(" " + keys, style="#94a3b8 on #0f172a")
@@ -454,7 +458,7 @@ def _render_cheatsheet_overlay(ctrl: KVTopController, width: int, height: int) -
 
     lines: List[Text] = [
         _ln("HOTKEYS", "bold #38bdf8"),
-        _ln("  m:Mode  SPC:Freeze  j/k:Sel  s:Sort  p/e/t/n:PIN/EVICT/TAINT/KVNOT"),
+        _ln("  m:Mode  SPC:Freeze  TAB:Client  j/k:Sel  s:Sort  p/e/t/n:PIN/EVICT/TAINT/KVNOT"),
         _ln("  b/c/r:Bisect/Compact/Rollback  i/I:Inject Bias/Temp  1..4:Whisker"),
         _ln("  w/ENT/ESC:CoW Speculate/Commit/Discard  B:Breakpoint  x:Fixture"),
         _ln("  D:Frame Delta (t-1->t)  E:Export Dark-Mode Card  L:Carts  S:Workshop"),
@@ -705,7 +709,11 @@ def _render_strace_and_jev(ctrl: KVTopController, width: int, height: int) -> Pa
 
     # Microsecond MMU opcode stream
     max_events = max(2, height - 4)
-    for ev in f.strace[-max_events:]:
+    cf = (getattr(ctrl, "client_filter", "all") or "all").strip().lower()
+    strace_evs = f.strace
+    if cf != "all":
+        strace_evs = [ev for ev in f.strace if ev.detail.lower().startswith(f"{cf}:")]
+    for ev in strace_evs[-max_events:]:
         if ev.op == "KV_GREP":
             st_col = "#38bdf8"
         elif ev.op == "KV_WAIT":

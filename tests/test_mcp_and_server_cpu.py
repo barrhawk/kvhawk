@@ -499,6 +499,9 @@ def test_streamable_http_mcp_lifecycle_sse_batch_rbac_and_lru(tmp_path):
 def test_remote_proxy_baseline_savings_live_kvlayer_and_diskless_kvimage(tmp_path):
     from kvhawk.images import KVImageStore
 
+    forbidden_mods = ("torch", "transformers", "triton")
+    already_loaded = {m for m in forbidden_mods if m in sys.modules}
+
     src_repo = tmp_path / "src_origin"
     (src_repo / "pkg").mkdir(parents=True, exist_ok=True)
     big_module = "\n".join(
@@ -569,8 +572,8 @@ def test_remote_proxy_baseline_savings_live_kvlayer_and_diskless_kvimage(tmp_pat
         assert st_data["session_savings"]["calls"] == 3
         assert st_data["session_savings"]["saved_tokens_est"] > 0
 
-        for forbidden in ("torch", "transformers", "triton"):
-            assert forbidden not in sys.modules
+        newly_loaded = [m for m in forbidden_mods if m in sys.modules and m not in already_loaded]
+        assert not newly_loaded, f"Newly imported forbidden modules: {newly_loaded}"
     finally:
         client.close()
         srv.shutdown()
@@ -821,6 +824,9 @@ def test_kvhawk_search_outline_only_include_text_false_and_compact_alias(tmp_pat
 def test_kvhawk_read_many_profiles_dedup_savings_cap_and_rbac(tmp_path: Path) -> None:
     from kvhawk.mcp_server import MAX_READ_MANY_SPANS
 
+    forbidden_mods = ("torch", "transformers", "triton")
+    already_loaded = {m for m in forbidden_mods if m in sys.modules}
+
     daemon_repo = tmp_path / "read_many_repo"
     sha1, _wt, _sha2 = _init_git_repo_with_commits(daemon_repo)
 
@@ -922,8 +928,8 @@ def test_kvhawk_read_many_profiles_dedup_savings_cap_and_rbac(tmp_path: Path) ->
         assert ro_msg["result"]["isError"] is False
         assert json.loads(ro_msg["result"]["content"][0]["text"])["n_spans"] == 1
 
-        for forbidden in ("torch", "transformers", "triton"):
-            assert forbidden not in sys.modules
+        newly_loaded = [m for m in forbidden_mods if m in sys.modules and m not in already_loaded]
+        assert not newly_loaded, f"Newly imported forbidden modules: {newly_loaded}"
     finally:
         client.close()
         srv.shutdown()

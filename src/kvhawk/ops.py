@@ -7,6 +7,8 @@ import json
 import os
 import platform
 import re
+import socket
+import stat
 import sys
 import time
 import tomllib
@@ -606,3 +608,448 @@ def init_mcp_config(
             write=bool(write),
         )
     return result
+
+
+# ---------------------------------------------------------------------------
+# `kvhawk doctor --fix` One-Command Self-Heal (v2.7.5)
+# ---------------------------------------------------------------------------
+
+def _resolve_kvhawk_home_dir(kvhawk_home: str | Path | None = None) -> Path:
+    if kvhawk_home is not None:
+        return Path(kvhawk_home).expanduser().resolve()
+    env_home = os.environ.get("KVHAWK_HOME", "").strip()
+    if env_home:
+        return Path(env_home).expanduser().resolve()
+    return (Path.home() / ".kvhawk").resolve()
+
+
+def _resolve_onnx_cache_dir(cache_dir: str | Path | None = None) -> Path:
+    if cache_dir is not None:
+        return Path(cache_dir).expanduser().resolve()
+    env_cache = os.environ.get("KVHAWK_ONNX_CACHE", "").strip()
+    if env_cache:
+        return Path(env_cache).expanduser().resolve()
+    return (Path.home() / ".cache" / "kvhawk_onnx_int8").resolve()
+
+
+def _is_tcp_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.25)
+            if s.connect_ex((host, int(port))) == 0:
+                return True
+    except OSError:
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind((host, int(port)))
+        return False
+    except OSError:
+        return True
+
+
+def _find_free_tcp_port(start_port: int, host: str = "127.0.0.1") -> int:
+    for cand in range(int(start_port) + 1, min(65535, int(start_port) + 100)):
+        if not _is_tcp_port_in_use(cand, host=host):
+            return cand
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((host, 0))
+        return int(s.getsockname()[1])
+
+
+def _is_uds_socket_alive(sock_path: Path) -> bool:
+    if not hasattr(socket, "AF_UNIX"):
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.25)
+            s.connect(str(sock_path))
+        return True
+    except OSError:
+        return False
+
+
+def _path_exists_as_socket_or_file(p: Path) -> bool:
+    try:
+        st = os.lstat(p)
+        return stat.S_ISSOCK(st.st_mode) or p.exists()
+    except OSError:
+        return False
+
+
+def _extract_mcp_kvhawk_entry(
+    cfg_path: Path,
+    client_hint: str,
+) -> tuple[str, dict[str, Any] | None]:
+    """Return (kind, kvhawk_entry_dict) where kind is 'json' | 'opencode' | 'codex'."""
+    raw = cfg_path.read_text(encoding="utf-8", errors="replace").strip()
+    if not raw:
+        return ("codex" if cfg_path.suffix.lower() == ".toml" else "json"), None
+    if cfg_path.suffix.lower() == ".toml" or client_hint == "codex":
+        parsed = tomllib.loads(raw)
+        servers = parsed.get("mcp_servers")
+        if isinstance(servers, dict) and isinstance(servers.get("kvhawk"), dict):
+            return "codex", dict(servers["kvhawk"])
+        return "codex", None
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        return "json", None
+    if cfg_path.name == "opencode.json" or client_hint == "opencode":
+        mcp = parsed.get("mcp")
+        if isinstance(mcp, dict) and isinstance(mcp.get("kvhawk"), dict):
+            return "opencode", dict(mcp["kvhawk"])
+        return "opencode", None
+    servers = parsed.get("mcpServers")
+    if isinstance(servers, dict) and isinstance(servers.get("kvhawk"), dict):
+        return "json", dict(servers["kvhawk"])
+    return "json", None
+
+
+def _detect_stale_mcp_issues(kind: str, entry: dict[str, Any]) -> list[str]:
+    issues: list[str] = []
+    if kind == "opencode":
+        cmd_list = entry.get("command")
+        if isinstance(cmd_list, list) and cmd_list:
+            cmd = str(cmd_list[0])
+            args = [str(a) for a in cmd_list[1:]]
+        else:
+            cmd = str(cmd_list or "")
+            args = []
+        env = entry.get("environment") if isinstance(entry.get("environment"), dict) else {}
+    else:
+        cmd = str(entry.get("command") or "")
+        raw_args = entry.get("args")
+        args = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
+        env = entry.get("env") if isinstance(entry.get("env"), dict) else {}
+
+    cmd_s = cmd.strip()
+    if cmd_s and ("/" in cmd_s or "\\" in cmd_s or Path(cmd_s).is_absolute()):
+        if not Path(cmd_s).exists():
+            issues.append(f"missing_executable:{cmd_s}")
+
+    if "run" in args:
+        idx = args.index("run")
+        if idx + 1 < len(args):
+            proj_arg = args[idx + 1].strip()
+            if (
+                proj_arg
+                and proj_arg != "."
+                and not proj_arg.startswith("-")
+                and ("/" in proj_arg or "\\" in proj_arg or Path(proj_arg).is_absolute())
+                and not Path(proj_arg).exists()
+            ):
+                issues.append(f"missing_project_dir:{proj_arg}")
+
+    py_path = str(env.get("PYTHONPATH") or "").strip()
+    if py_path:
+        for seg in py_path.split(os.pathsep):
+            seg_s = seg.strip()
+            if seg_s and not Path(seg_s).exists():
+                issues.append(f"missing_pythonpath:{seg_s}")
+
+    return issues
+
+
+def _build_repaired_mcp_entry(
+    kind: str,
+    old_entry: dict[str, Any],
+    fallback_project_dir: Path,
+) -> dict[str, Any]:
+    if kind == "opencode":
+        raw_cmd = old_entry.get("command")
+        old_args = [str(a) for a in raw_cmd[1:]] if isinstance(raw_cmd, list) and len(raw_cmd) > 1 else []
+    else:
+        raw_args = old_entry.get("args")
+        old_args = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
+
+    mode = "hybrid_cpu"
+    profile = "agent"
+    proj_dir = str(fallback_project_dir)
+    if "--mode" in old_args:
+        mi = old_args.index("--mode")
+        if mi + 1 < len(old_args):
+            mode = old_args[mi + 1]
+    if "--profile" in old_args:
+        pi = old_args.index("--profile")
+        if pi + 1 < len(old_args):
+            profile = old_args[pi + 1]
+    if "run" in old_args:
+        ri = old_args.index("run")
+        if ri + 1 < len(old_args):
+            cand_proj = old_args[ri + 1]
+            if cand_proj == "." or Path(cand_proj).exists():
+                proj_dir = cand_proj
+
+    src_root = Path(__file__).resolve().parents[1]
+    in_src_checkout = (src_root / "kvhawk").is_dir() and not (src_root.name == "site-packages")
+    bin_name = "kvhawk.exe" if os.name == "nt" else "kvhawk"
+    cand_bin = Path(sys.executable).resolve().parent / bin_name
+    if cand_bin.is_file() and os.access(cand_bin, os.X_OK):
+        entry: dict[str, Any] = {
+            "command": str(cand_bin),
+            "args": ["run", proj_dir, "--mode", mode, "--profile", profile],
+        }
+    else:
+        entry = {
+            "command": sys.executable,
+            "args": ["-m", "kvhawk.cli", "run", proj_dir, "--mode", mode, "--profile", profile],
+        }
+        if in_src_checkout:
+            entry["env"] = {"PYTHONPATH": str(src_root)}
+    return entry
+
+
+def _backup_file_bytes(cfg_path: Path) -> Path:
+    bak_path = cfg_path.with_name(f"{cfg_path.name}.bak")
+    if bak_path.exists():
+        bak_path = cfg_path.with_name(f"{cfg_path.name}.{int(time.time())}.bak")
+    _atomic_write_bytes(bak_path, cfg_path.read_bytes())
+    return bak_path
+
+
+def run_doctor_fix(
+    store_dir: str | Path | None = None,
+    socket_path: str | Path | None = None,
+    *,
+    cache_dir: str | Path | None = None,
+    kvhawk_home: str | Path | None = None,
+    mcp_roots: Iterable[str | Path] | None = None,
+    port: int = 8420,
+    fix: bool = True,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Check and safely self-heal stale UDS sockets, cache dirs, port collisions, and stale MCP configs."""
+    apply_fix = bool(fix) and not bool(dry_run)
+    home_p = _resolve_kvhawk_home_dir(kvhawk_home)
+    onnx_cache_p = _resolve_onnx_cache_dir(cache_dir)
+    store_p = Path(store_dir).expanduser().resolve() if store_dir is not None else KVImageStore(None).root
+    sock_p = Path(socket_path).expanduser().resolve() if socket_path is not None else (home_p / "kvhawkd.sock")
+
+    checks: list[dict[str, Any]] = []
+    repaired_count = 0
+
+    # 1. Stale/dead kvhawkd Unix domain socket guard
+    sock_exists = _path_exists_as_socket_or_file(sock_p)
+    if sock_exists:
+        if _is_uds_socket_alive(sock_p):
+            checks.append({
+                "name": "uds_socket",
+                "before": "healthy",
+                "after": "healthy",
+                "action": "none",
+                "detail": f"live daemon listening at {sock_p}",
+                "path": str(sock_p),
+            })
+        else:
+            if apply_fix:
+                sock_p.unlink(missing_ok=True)
+                repaired_count += 1
+                after_s, act_s = "repaired", "removed_stale_socket"
+            else:
+                after_s, act_s = "stale", "would_remove_stale_socket"
+            checks.append({
+                "name": "uds_socket",
+                "before": "stale",
+                "after": after_s,
+                "action": act_s,
+                "detail": f"dead socket {sock_p}",
+                "path": str(sock_p),
+            })
+    else:
+        checks.append({
+            "name": "uds_socket",
+            "before": "clean",
+            "after": "clean",
+            "action": "none",
+            "detail": f"no stale socket at {sock_p}",
+            "path": str(sock_p),
+        })
+
+    # 2. Missing ONNX / KVHawk cache directories
+    dir_targets: list[Path] = []
+    for d in (home_p, onnx_cache_p, store_p):
+        if d not in dir_targets:
+            dir_targets.append(d)
+    missing_dirs = [d for d in dir_targets if not d.is_dir()]
+    if missing_dirs:
+        if apply_fix:
+            for d in missing_dirs:
+                d.mkdir(parents=True, exist_ok=True)
+            repaired_count += 1
+            after_d, act_d = "repaired", "created_cache_dirs"
+        else:
+            after_d, act_d = "missing", "would_create_cache_dirs"
+        checks.append({
+            "name": "cache_dirs",
+            "before": "missing",
+            "after": after_d,
+            "action": act_d,
+            "detail": ", ".join(str(d) for d in missing_dirs),
+            "missing_dirs": [str(d) for d in missing_dirs],
+        })
+    else:
+        checks.append({
+            "name": "cache_dirs",
+            "before": "ok",
+            "after": "ok",
+            "action": "none",
+            "detail": f"{len(dir_targets)} cache dirs ready",
+            "missing_dirs": [],
+        })
+
+    # 3. Port :8420 collision detection + fallback port in config.json
+    target_port = int(port)
+    cfg_path = home_p / "config.json"
+    if _is_tcp_port_in_use(target_port):
+        fallback_port = _find_free_tcp_port(target_port)
+        if apply_fix:
+            existing_cfg: dict[str, Any] = {}
+            if cfg_path.is_file():
+                try:
+                    loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        existing_cfg = dict(loaded)
+                except Exception:
+                    existing_cfg = {}
+            existing_cfg["daemon_port"] = fallback_port
+            _atomic_write_bytes(cfg_path, (json.dumps(existing_cfg, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            repaired_count += 1
+            after_p, act_p = "repaired", "wrote_fallback_port"
+        else:
+            after_p, act_p = "collision", "would_write_fallback_port"
+        checks.append({
+            "name": f"port_{target_port}",
+            "before": "collision",
+            "after": after_p,
+            "action": act_p,
+            "detail": f"port {target_port} in use -> fallback {fallback_port} ({cfg_path})",
+            "port": target_port,
+            "fallback_port": fallback_port,
+            "config_path": str(cfg_path),
+        })
+    else:
+        checks.append({
+            "name": f"port_{target_port}",
+            "before": "free",
+            "after": "free",
+            "action": "none",
+            "detail": f"port {target_port} available",
+            "port": target_port,
+            "fallback_port": None,
+            "config_path": str(cfg_path),
+        })
+
+    # 4. Stale MCP client config entries (backup before editing)
+    scan_roots: list[Path] = []
+    raw_roots = list(mcp_roots) if mcp_roots is not None else [Path.cwd(), Path.home()]
+    for r in raw_roots:
+        rp = Path(r).expanduser().resolve()
+        if rp not in scan_roots:
+            scan_roots.append(rp)
+
+    seen_cfg_paths: set[Path] = set()
+    mcp_repairs: list[dict[str, Any]] = []
+    for root_p in scan_roots:
+        for client_name, rel_p in MCP_CLIENT_RELATIVE_PATHS.items():
+            cfg_p = (root_p / rel_p).resolve()
+            if cfg_p in seen_cfg_paths or not cfg_p.is_file():
+                continue
+            seen_cfg_paths.add(cfg_p)
+            try:
+                kind, entry = _extract_mcp_kvhawk_entry(cfg_p, client_name)
+            except Exception:
+                continue
+            if entry is None:
+                continue
+            issues = _detect_stale_mcp_issues(kind, entry)
+            if not issues:
+                continue
+            bak_path: Path | None = None
+            if apply_fix:
+                bak_path = _backup_file_bytes(cfg_p)
+                fallback_proj = root_p if root_p != Path.home().resolve() else Path.cwd().resolve()
+                repaired_entry = _build_repaired_mcp_entry(kind, entry, fallback_proj)
+                if kind == "codex":
+                    _merge_codex_toml_file(cfg_p, repaired_entry, write=True)
+                elif kind == "opencode":
+                    _merge_opencode_config_file(cfg_p, repaired_entry, write=True)
+                else:
+                    _merge_mcp_config_file(cfg_p, repaired_entry, write=True)
+                repaired_count += 1
+            mcp_repairs.append({
+                "client": client_name,
+                "path": str(cfg_p),
+                "kind": kind,
+                "issues": issues,
+                "repaired": bool(apply_fix),
+                "backup_path": str(bak_path) if bak_path is not None else None,
+            })
+
+    if mcp_repairs:
+        checks.append({
+            "name": "mcp_configs",
+            "before": f"stale({len(mcp_repairs)})",
+            "after": "repaired" if apply_fix else "stale",
+            "action": "repaired_with_backup" if apply_fix else "would_repair_with_backup",
+            "detail": "; ".join(f"{r['path']} ({','.join(r['issues'])})" for r in mcp_repairs),
+            "repairs": mcp_repairs,
+        })
+    else:
+        checks.append({
+            "name": "mcp_configs",
+            "before": "ok",
+            "after": "ok",
+            "action": "none",
+            "detail": f"checked {len(seen_cfg_paths)} config(s), 0 stale",
+            "repairs": [],
+        })
+
+    if apply_fix or store_p.is_dir():
+        doc = run_doctor(store_dir=store_p, socket_path=sock_p)
+    else:
+        doc = {
+            "ok": True,
+            "dry_run_skipped_store_init": True,
+            "image_store": {"store_dir": str(store_p), "kvimage_count": 0},
+        }
+    unresolved = any(c["after"] in ("stale", "missing", "collision") for c in checks)
+    return {
+        "ok": bool(not unresolved),
+        "fix": bool(fix),
+        "dry_run": bool(dry_run),
+        "repaired_count": repaired_count,
+        "checks": checks,
+        "mcp_repairs": mcp_repairs,
+        "doctor": doc,
+    }
+
+
+def format_doctor_fix_table(res: dict[str, Any]) -> str:
+    """Format a crisp before/after check table for `kvhawk doctor --fix` / `--dry-run`."""
+    mode_lbl = "DRY-RUN" if res.get("dry_run") else ("FIX" if res.get("fix") else "CHECK")
+    status_lbl = "OK" if res.get("ok") else "WARN"
+    checks = res.get("checks") or []
+    rows = [
+        (
+            str(c.get("name", "")),
+            str(c.get("before", "")),
+            str(c.get("after", "")),
+            str(c.get("action", "")),
+            str(c.get("detail", "")),
+        )
+        for c in checks
+    ]
+    headers = ("CHECK", "BEFORE", "AFTER", "ACTION", "DETAIL")
+    widths = [len(h) for h in headers]
+    for r in rows:
+        for i, val in enumerate(r):
+            widths[i] = max(widths[i], len(val))
+    fmt = "  ".join(f"{{:<{w}}}" for w in widths)
+    lines = [
+        f"kvhawk doctor [{mode_lbl}]: {status_lbl} (repaired={res.get('repaired_count', 0)})",
+        fmt.format(*headers),
+        "  ".join("-" * w for w in widths),
+    ]
+    for r in rows:
+        lines.append(fmt.format(*r))
+    return "\n".join(lines)

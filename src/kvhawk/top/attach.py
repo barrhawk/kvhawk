@@ -486,6 +486,8 @@ class LiveAttachSession:
         self._last_model: str = "attach:mcp-live"
         self._last_remote_step: Optional[int] = None
         self._snapshot_supported: Optional[bool] = None
+        self._sources_seen: List[str] = []
+        self._source_stats: Dict[str, Dict[str, int]] = {}
 
     @property
     def tokens_saved(self) -> int:
@@ -513,7 +515,15 @@ class LiveAttachSession:
                 if s.kind == "kvhawk" and s.endpoint.startswith("http"):
                     self.kvhawkd_url = s.endpoint
                     break
+        for s in inv.alive_services():
+            sname = str(s.name or "").strip().lower()
+            if sname and sname not in self._sources_seen:
+                self._sources_seen.append(sname)
         return inv
+
+    def detected_sources(self) -> List[str]:
+        """Return ordered deduplicated live client/service source names seen in this session."""
+        return list(self._sources_seen)
 
     def _fetch_kvhawkd_snapshot(self) -> Optional[KVFrame]:
         if not self.kvhawkd_url or self._snapshot_supported is False:
@@ -586,14 +596,27 @@ class LiveAttachSession:
 
     def _accumulate_stats_only(self, ev: Dict[str, Any]) -> None:
         self._total_calls += 1
+        src = str(ev.get("source") or "mcp").strip().lower() or "mcp"
+        if src not in self._sources_seen:
+            self._sources_seen.append(src)
+        st = self._source_stats.setdefault(
+            src,
+            {"calls": 0, "raw_from_pairs": 0, "explicit_saved": 0, "tainted_events": 0},
+        )
+        st["calls"] += 1
         brief_toks = max(0, int(ev.get("brief_toks") or 0))
         full_toks = max(0, int(ev.get("full_toks") or 0))
         if full_toks > 0 or brief_toks > 0:
-            self._raw_from_pairs += max(0, full_toks - brief_toks)
+            delta_raw = max(0, full_toks - brief_toks)
+            self._raw_from_pairs += delta_raw
+            st["raw_from_pairs"] += delta_raw
         elif ev.get("tokens_saved") is not None:
-            self._explicit_saved += max(0, int(ev.get("tokens_saved") or 0))
+            delta_exp = max(0, int(ev.get("tokens_saved") or 0))
+            self._explicit_saved += delta_exp
+            st["explicit_saved"] += delta_exp
         if _event_is_tainted(ev):
             self._tainted_events += 1
+            st["tainted_events"] += 1
         if _event_skew_status(ev) != "OK":
             self._skew_status = "WARN"
 
@@ -939,10 +962,24 @@ class LiveAttachSession:
                 new_frames.append(remote_frame)
         return new_frames
 
-    def ticker_stats(self, frame: Optional[KVFrame] = None) -> Dict[str, Any]:
-        """Return live cumulative savings, active tainted count, and skew status."""
+    def ticker_stats(self, frame: Optional[KVFrame] = None, client_filter: str = "all") -> Dict[str, Any]:
+        """Return live cumulative savings, active tainted count, and skew status (optionally per client)."""
+        flt = (client_filter or "all").strip().lower()
         tainted_n = 0
         skew = self._skew_status
+        if flt != "all" and flt in self._source_stats:
+            st = self._source_stats[flt]
+            tok_saved = int(round(st["raw_from_pairs"] * self.calibration_factor)) + st["explicit_saved"]
+            usd_sonnet = round((tok_saved / 1_000_000.0) * SONNET_USD_PER_1M, 6)
+            tainted_n = st["tainted_events"]
+            return {
+                "tokens_saved": tok_saved,
+                "usd_saved_sonnet": usd_sonnet,
+                "tainted_count": tainted_n,
+                "skew_status": skew,
+                "client_filter": flt,
+                "line": format_savings_ticker(tok_saved, usd_sonnet, tainted_n, skew),
+            }
         if frame is not None:
             tainted_n = sum(1 for p in frame.pages if p.live and "TAINTED" in p.flags)
             if frame.taint_status == "ALERT" and tainted_n == 0:
@@ -956,6 +993,7 @@ class LiveAttachSession:
             "usd_saved_sonnet": self.usd_saved_sonnet,
             "tainted_count": tainted_n,
             "skew_status": skew,
+            "client_filter": flt,
             "line": format_savings_ticker(self.tokens_saved, self.usd_saved_sonnet, tainted_n, skew),
         }
 

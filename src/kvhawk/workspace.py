@@ -37,7 +37,7 @@ from .ast_chunker import (
     format_chunk_header,
     prepend_ast_breadcrumb,
 )
-from .retrieval_rrf import rrf_fuse_ranked_lists
+from .retrieval_rrf import classify_retrieval_domain, route_retrieval_experts, rrf_fuse_ranked_lists
 from .firewall import IgnoreFirewall, InlineSecretScanner
 from .git_layers import (
     GitLayerManager,
@@ -3212,6 +3212,13 @@ class KVHawkWorkspace:
 
             if self._is_cpu_mode:
                 t0 = time.perf_counter()
+                moe_route = route_retrieval_experts(
+                    query,
+                    has_dense=bool(self.mode == "hybrid_cpu" and self._cpu_dense is not None),
+                    has_ast=bool(self.ast_breadcrumbs),
+                    dense_domain=getattr(self._embedder, "domain", None),
+                    wants_docs=wants_docs,
+                )
                 eff_query, sidecar_expansions = self._expand_query_with_sidecars(query, req_ns, routed_mounts)
                 eff_lex_query = " ".join(_expand_nl_stems(nl_query_words)) if (is_nl and nl_query_words) else lex_query
                 if sidecar_expansions:
@@ -3335,7 +3342,9 @@ class KVHawkWorkspace:
                         and (not getattr(self._embedder, "is_hash_test", False))
                     )
                     if use_neural_nl:
-                        w_lex, w_den, k_rrf = 0.65, 1.35, 15.0
+                        w_lex = float(moe_route["weights"]["lexical"])
+                        w_den = float(moe_route["weights"]["dense"])
+                        k_rrf = 15.0
                         d_top = max(float(dense_ranked[0][0]), 1e-4) if dense_ranked else 1.0
                         d_floor = float(dense_ranked[-1][0]) if dense_ranked else 0.0
                         d_span = max(0.05, d_top - d_floor)
@@ -3349,9 +3358,12 @@ class KVHawkWorkspace:
                             rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
                             sym_n = meta[2] if meta is not None else ""
                             scope_n = meta[3] if meta is not None else ""
-                            is_doc = bool(rel_p and _is_doc_or_tutorial_path(rel_p))
-                            if is_doc and not wants_docs:
+                            dom_b = classify_retrieval_domain(rel_path=rel_p, ast_symbol=sym_n) if rel_p else "code"
+                            is_doc = bool((rel_p and _is_doc_or_tutorial_path(rel_p)) or dom_b == "docs")
+                            if is_doc and moe_route["domain"] != "docs":
                                 rrf_scores[bid] *= 0.14
+                            elif is_doc and moe_route["domain"] == "docs":
+                                rrf_scores[bid] *= float(moe_route["domain_multipliers"]["docs"])
                             elif not is_doc and rel_p:
                                 ov = _code_path_symbol_overlap(nl_query_words, rel_p, sym_n, scope_n)
                                 if ov > 0.0:
@@ -3361,10 +3373,19 @@ class KVHawkWorkspace:
                     else:
                         top_lex = lex_pos[0][0] if lex_pos else 0.0
                         w_lex = 1.0 if top_lex >= 8.0 else 0.35
+
+                        def _chunk_domain(bid_c: int) -> str:
+                            m_c = _cached_meta(bid_c)
+                            rp_c = m_c[0] if m_c is not None else (self.blocks[bid_c].rel_path if bid_c in self.blocks else "")
+                            sn_c = m_c[2] if m_c is not None else ""
+                            return classify_retrieval_domain(rel_path=rp_c, ast_symbol=sn_c)
+
                         for sc_f, bid in rrf_fuse_ranked_lists(
                             {"lex": lex_pos, "dense": dense_ranked},
                             weights={"lex": w_lex, "dense": 1.0},
                             k=60.0,
+                            domain_by_id=_chunk_domain,
+                            domain_multipliers=moe_route["domain_multipliers"],
                         ):
                             rrf_scores[bid] = sc_f
                         for d_sc, bid in dense_ranked:
@@ -3497,6 +3518,21 @@ class KVHawkWorkspace:
                             demoted.append((sc, bid))
                         demoted.sort(key=lambda x: (-x[0], x[1]))
                         top_seeds = demoted
+                    if top_seeds:
+                        dom_mult = moe_route["domain_multipliers"]
+                        ast_boost = float(moe_route["ast_boost"])
+                        routed_seeds: list[tuple[float, int]] = []
+                        for sc, bid in top_seeds:
+                            meta = _cached_meta(bid)
+                            rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+                            sym_n = meta[2] if meta is not None else ""
+                            dom_b = classify_retrieval_domain(rel_path=rel_p, ast_symbol=sym_n) if rel_p else "code"
+                            adj = sc * float(dom_mult.get(dom_b, 1.0))
+                            if moe_route["domain"] == "code" and ast_boost > 0.0 and sym_n and dom_b == "code":
+                                adj += 0.25 * ast_boost
+                            routed_seeds.append((adj, bid))
+                        routed_seeds.sort(key=lambda x: (-x[0], x[1]))
+                        top_seeds = routed_seeds
 
                 if has_filters:
                     top_seeds = [
@@ -3576,6 +3612,11 @@ class KVHawkWorkspace:
                     "gpu_ttft_ms": 0.0,
                     "gpu_decode_ms": 0.0,
                     "tombstoned_skipped": len(self.tombstones),
+                    "retrieval_route": {
+                        "domain": moe_route["domain"],
+                        "dense_expert": moe_route["dense_expert"],
+                        "fallback_mode": moe_route["fallback_mode"],
+                    },
                     "graph_dependencies": dep_ptrs,
                     "hits": hits,
                 }
