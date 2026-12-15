@@ -1,14 +1,17 @@
 """Incremental, namespace-scoped, tombstone-aware AST symbol & dependency graph."""
 from __future__ import annotations
 
+import ast
 import json
 import os
 import posixpath
+import re
 import struct
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 import numpy as np
 
@@ -2356,3 +2359,509 @@ class SymbolGraphIndex:
                 seen_p.add(ptr)
                 pointers.append(ptr)
         return disc, pointers
+
+    def pack_1hop_stubs(
+        self,
+        seed_bids: Iterable[int],
+        tombstones: set[int],
+        *,
+        allowed_bids: set[int] | None = None,
+        blocks: Any = None,
+        max_stubs: int = 8,
+        mount_names: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return compact zero-body signature stubs for 1-hop imported types, callees, and top callers."""
+        self._ensure_loaded(mount_names=mount_names)
+        self._ensure_in_edges()
+
+        seeds = [
+            int(b)
+            for b in seed_bids
+            if int(b) not in tombstones and (allowed_bids is None or int(b) in allowed_bids)
+        ]
+        if not seeds:
+            return []
+        seed_set = set(seeds)
+        seed_files: set[str] = set()
+        for sb in seeds:
+            sm = self.get_bid_meta(sb)
+            if sm is not None and sm[0]:
+                seed_files.add(sm[0])
+
+        cap = max(1, int(max_stubs))
+        # Candidate tuples: (priority_bucket, bid, relation)
+        # priority_bucket: 0=callee/inherits/import semantic, 1=caller semantic, 2=imports
+        cands: list[tuple[int, int, str]] = []
+        seen_bids: set[int] = set(seed_set)
+
+        for u in seeds:
+            for v in self.get_out_edges(u):
+                if v in seen_bids or v in tombstones or (allowed_bids is not None and v not in allowed_bids):
+                    continue
+                if not self._is_named_code_block(v):
+                    continue
+                etype = self.get_edge_type(u, v)
+                if etype == "inherits":
+                    rel = "inherits"
+                    prio = 0
+                elif etype == "imports":
+                    rel = "import"
+                    prio = 2
+                else:
+                    rel = "callee"
+                    prio = 0
+                seen_bids.add(v)
+                cands.append((prio, v, rel))
+
+            for v in self._get_in_edges_for_bid(u):
+                if v in seen_bids or v in tombstones or (allowed_bids is not None and v not in allowed_bids):
+                    continue
+                if not self._is_named_code_block(v):
+                    continue
+                etype = self.get_edge_type(v, u)
+                if etype == "imports":
+                    continue
+                rel = "caller"
+                prio = 1
+                seen_bids.add(v)
+                cands.append((prio, v, rel))
+
+        cands.sort(key=lambda item: (item[0], item[1]))
+        stubs: list[dict[str, Any]] = []
+        seen_keys: set[tuple[str, str]] = set()
+
+        for _prio, nb, rel in cands:
+            if len(stubs) >= cap:
+                break
+            meta = self.get_bid_meta(nb)
+            if meta is None:
+                continue
+            rel_path, _ns, sym_name, scope_name, kind_v = meta
+            if not rel_path or kind_v in self._NON_CODE_AST_KINDS:
+                continue
+            dedup_k = (rel_path, sym_name or str(nb))
+            if dedup_k in seen_keys:
+                continue
+
+            raw_text = ""
+            start_line = 1
+            end_line = 1
+            if blocks is not None and nb in blocks:
+                bm = blocks[nb]
+                raw_text = str(getattr(bm, "text", "") or "")
+                start_line = int(getattr(bm, "line_start", 1) or 1)
+                end_line = int(getattr(bm, "line_end", start_line) or start_line)
+            sig = extract_signature_stub(
+                raw_text,
+                symbol_name=sym_name,
+                ast_kind=kind_v,
+                rel_path=rel_path,
+            )
+            if not sig:
+                continue
+            seen_keys.add(dedup_k)
+            stub_entry: dict[str, Any] = {
+                "rel_path": rel_path,
+                "symbol": sym_name,
+                "kind": kind_v or "symbol",
+                "relation": rel,
+                "line_start": start_line,
+                "line_end": end_line,
+                "signature": sig,
+            }
+            if scope_name:
+                stub_entry["enclosing_scope"] = scope_name
+            stubs.append(stub_entry)
+        return stubs
+
+
+# ---------------------------------------------------------------------------
+# Compact Zero-Body Signature Extraction & Standalone 1-Hop Symbol Graph
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class SymbolDef:
+    """Indexed symbol definition with line span and zero-body signature."""
+
+    name: str
+    kind: str
+    path: str
+    start_line: int
+    end_line: int
+    signature: str
+    scope: str = ""
+
+
+_DEF_HEADER_RE = re.compile(
+    r"^\s*(?:async\s+def|def|class|export\s+|pub(?:\([^)]*\))?\s+|fn\s+|func\s+|function\s+|struct\s+|enum\s+|trait\s+|interface\s+|type\s+|impl\s+|template\s*<)"
+)
+
+
+def extract_signature_stub(
+    text: str,
+    *,
+    symbol_name: str = "",
+    ast_kind: str = "",
+    rel_path: str = "",
+    include_docstring: bool = False,
+) -> str:
+    """Extract a compact zero-body signature stub from a code block or symbol text."""
+    raw = str(text or "")
+    if raw.startswith("/* === FILE:"):
+        nl = raw.find("\n")
+        raw = raw[nl + 1 :] if nl >= 0 else ""
+    lines = raw.splitlines()
+    # Skip leading breadcrumb comment lines (`// [AST: ...]` or `# [AST: ...]`)
+    idx = 0
+    while idx < len(lines):
+        st = lines[idx].strip()
+        if not st or st.startswith(("// [AST:", "# [AST:")):
+            idx += 1
+            continue
+        break
+    if idx >= len(lines):
+        return f"{ast_kind or 'symbol'} {symbol_name}".strip() if symbol_name else ""
+
+    # Advance past decorators / attributes to find the signature start
+    sig_start = idx
+    while sig_start < len(lines) and lines[sig_start].lstrip().startswith(("@", "#[")):
+        sig_start += 1
+    if sig_start >= len(lines):
+        sig_start = idx
+
+    # Include at most 2 decorators right above the header
+    dec_start = max(idx, sig_start - 2)
+    collected: list[str] = [lines[j].rstrip() for j in range(dec_start, sig_start) if lines[j].strip()]
+
+    is_py = rel_path.lower().endswith((".py", ".pyi")) or lines[sig_start].lstrip().startswith(("def ", "async def ", "class "))
+    sig_lines: list[str] = []
+    if is_py:
+        paren_depth = 0
+        for j in range(sig_start, min(len(lines), sig_start + 8)):
+            ln = lines[j].rstrip()
+            sig_lines.append(ln)
+            for ch in ln:
+                if ch in "([{":
+                    paren_depth += 1
+                elif ch in ")]}":
+                    paren_depth = max(0, paren_depth - 1)
+            stripped_code = ln.split("#", 1)[0].rstrip()
+            if paren_depth == 0 and stripped_code.endswith(":"):
+                break
+        if include_docstring and (sig_start + len(sig_lines)) < len(lines):
+            nxt = lines[sig_start + len(sig_lines)].strip()
+            if nxt.startswith(('"""', "'''")):
+                sig_lines.append("    " + nxt[:120])
+    else:
+        for j in range(sig_start, min(len(lines), sig_start + 6)):
+            ln = lines[j].rstrip()
+            if "{" in ln:
+                head = ln.split("{", 1)[0].rstrip()
+                if head:
+                    sig_lines.append(head + " { ... }")
+                else:
+                    sig_lines.append("{ ... }")
+                break
+            sig_lines.append(ln)
+            if ln.rstrip().endswith(";"):
+                break
+
+    if not sig_lines:
+        first = lines[idx].strip()
+        return first[:160]
+    out = "\n".join([*collected, *sig_lines]).strip()
+    if len(out) > 280:
+        out = out[:277].rstrip() + "..."
+    return out
+
+
+def extract_file_symbol_defs(rel_path: str, source: str) -> dict[str, Any]:
+    """Fast zero-torch 1-hop symbol/import/call extractor using tree-sitter (when available), Python ast, or regex."""
+    norm_path = str(rel_path or "").replace("\\", "/")
+    lines = source.splitlines()
+    symbols: list[SymbolDef] = []
+    imports: list[str] = []
+    calls: list[str] = []
+    inherits: list[str] = []
+
+    from .ast_chunker import (
+        HAS_TREE_SITTER,
+        _CONTAINER_TYPES,
+        _DECL_TYPES,
+        _SINGLE_WRAPPERS,
+        _TRANSPARENT_WRAPPERS,
+        _extract_file_imports,
+        _extract_inherits_for_span,
+        _extract_references_for_span,
+        _extract_symbol_and_kind,
+        _get_parser,
+        _regex_extract_imports,
+        _regex_extract_inherits,
+        _regex_extract_refs,
+        detect_language,
+    )
+
+    lang = detect_language(norm_path)
+    if lang == "python":
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            def_names: set[str] = set()
+            seen_imps: set[str] = set()
+            seen_calls: set[str] = set()
+            seen_inh: set[str] = set()
+
+            def _py_sig(start_l: int, end_l: int) -> str:
+                seg = "\n".join(lines[max(0, start_l - 1) : min(len(lines), end_l)])
+                return extract_signature_stub(seg, rel_path=norm_path)
+
+            def _visit_py(node: ast.AST, scope: str = "") -> None:
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name and alias.name not in seen_imps:
+                            seen_imps.add(alias.name)
+                            imports.append(alias.name)
+                elif isinstance(node, ast.ImportFrom):
+                    mod = ("." * node.level) + (node.module or "")
+                    if mod and mod not in seen_imps:
+                        seen_imps.add(mod)
+                        imports.append(mod)
+                    for alias in node.names:
+                        if alias.name and alias.name != "*" and alias.name not in seen_imps:
+                            seen_imps.add(alias.name)
+                            imports.append(alias.name)
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    decs = getattr(node, "decorator_list", None) or []
+                    sl = min([int(node.lineno)] + [int(d.lineno) for d in decs if hasattr(d, "lineno")])
+                    el = int(getattr(node, "end_lineno", node.lineno) or node.lineno)
+                    kind = "class" if isinstance(node, ast.ClassDef) else ("method" if scope else "function")
+                    def_names.add(node.name)
+                    symbols.append(
+                        SymbolDef(
+                            name=node.name,
+                            kind=kind,
+                            path=norm_path,
+                            start_line=sl,
+                            end_line=el,
+                            signature=_py_sig(sl, el),
+                            scope=scope,
+                        )
+                    )
+                    if isinstance(node, ast.ClassDef):
+                        for b in node.bases:
+                            if isinstance(b, ast.Name) and b.id not in seen_inh:
+                                seen_inh.add(b.id)
+                                inherits.append(b.id)
+                            elif isinstance(b, ast.Attribute) and b.attr not in seen_inh:
+                                seen_inh.add(b.attr)
+                                inherits.append(b.attr)
+                        nxt = f"{scope}::{node.name}" if scope else node.name
+                        for ch in node.body:
+                            _visit_py(ch, nxt)
+                        return
+                elif isinstance(node, ast.Call):
+                    fn = node.func
+                    cname = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+                    if cname and cname not in seen_calls:
+                        seen_calls.add(cname)
+                        calls.append(cname)
+                for ch in ast.iter_child_nodes(node):
+                    _visit_py(ch, scope)
+
+            _visit_py(tree, "")
+            calls = [c for c in calls if c not in def_names]
+            return {
+                "path": norm_path,
+                "symbols": symbols,
+                "imports": imports,
+                "calls": calls,
+                "inherits": inherits,
+            }
+
+    if lang and HAS_TREE_SITTER:
+        parser = _get_parser(lang)
+        if parser is not None:
+            raw_bytes = source.encode("utf-8", errors="replace")
+            try:
+                ts_tree = parser.parse(raw_bytes)
+                root = ts_tree.root_node
+                imports = list(_extract_file_imports(raw_bytes, root))
+                defined_syms: set[str] = set()
+
+                def _walk_ts(node: Any, scope: str = "") -> None:
+                    nt = node.type
+                    if nt in _TRANSPARENT_WRAPPERS:
+                        for ch in node.children:
+                            _walk_ts(ch, scope)
+                        return
+                    actual = node
+                    if nt in _SINGLE_WRAPPERS:
+                        for ch in node.children:
+                            if ch.type not in ("decorator", "comment", "@", "export", "default"):
+                                actual = ch
+                                break
+                    at = actual.type
+                    if at in _CONTAINER_TYPES or at in _DECL_TYPES:
+                        sname, skind = _extract_symbol_and_kind(raw_bytes, actual)
+                        if sname:
+                            sl = max(1, int(node.start_point[0]) + 1)
+                            el = min(len(lines), int(node.end_point[0]) + 1)
+                            defined_syms.add(sname)
+                            seg = "\n".join(lines[sl - 1 : el])
+                            symbols.append(
+                                SymbolDef(
+                                    name=sname,
+                                    kind=skind or at,
+                                    path=norm_path,
+                                    start_line=sl,
+                                    end_line=el,
+                                    signature=extract_signature_stub(seg, symbol_name=sname, ast_kind=skind, rel_path=norm_path),
+                                    scope=scope,
+                                )
+                            )
+                            if at in _CONTAINER_TYPES:
+                                nxt = f"{scope}::{sname}" if scope else sname
+                                for ch in actual.children:
+                                    _walk_ts(ch, nxt)
+                            return
+                    for ch in node.children:
+                        _walk_ts(ch, scope)
+
+                _walk_ts(root, "")
+                calls = list(_extract_references_for_span(raw_bytes, root, 0, len(raw_bytes), defined_syms))
+                inherits = list(_extract_inherits_for_span(raw_bytes, root, 0, len(raw_bytes), defined_syms))
+                return {
+                    "path": norm_path,
+                    "symbols": symbols,
+                    "imports": imports,
+                    "calls": calls,
+                    "inherits": inherits,
+                }
+            except Exception:
+                pass
+
+    # Regex fallback for other languages / when tree-sitter is unavailable
+    from .ast_skeleton import parse_skeleton_symbols
+
+    sk_syms = parse_skeleton_symbols(norm_path, source)
+    defined_syms = {s.name for s in sk_syms}
+    for s in sk_syms:
+        seg = "\n".join(lines[max(0, s.start_line - 1) : min(len(lines), s.end_line)])
+        symbols.append(
+            SymbolDef(
+                name=s.name,
+                kind=s.kind,
+                path=norm_path,
+                start_line=s.start_line,
+                end_line=s.end_line,
+                signature=extract_signature_stub(seg, symbol_name=s.name, ast_kind=s.kind, rel_path=norm_path),
+                scope=s.scope,
+            )
+        )
+    eff_lang = lang or "python"
+    imports = list(_regex_extract_imports(source, eff_lang))
+    calls = list(_regex_extract_refs(source, defined_syms))
+    inherits = list(_regex_extract_inherits(source, eff_lang, defined_syms))
+    return {
+        "path": norm_path,
+        "symbols": symbols,
+        "imports": imports,
+        "calls": calls,
+        "inherits": inherits,
+    }
+
+
+class LightweightSymbolGraph:
+    """Standalone fast zero-torch 1-hop symbol/import/call graph over `{rel_path: source}`."""
+
+    def __init__(self, files: dict[str, str] | None = None) -> None:
+        self.file_symbols: dict[str, list[SymbolDef]] = {}
+        self.symbol_to_defs: dict[str, list[SymbolDef]] = {}
+        self.file_imports: dict[str, list[str]] = {}
+        self.file_calls: dict[str, list[str]] = {}
+        self.file_inherits: dict[str, list[str]] = {}
+        self.outgoing: dict[str, set[str]] = {}
+        self.incoming: dict[str, set[str]] = {}
+        if files:
+            self.index_files(files)
+
+    def index_files(self, files: dict[str, str]) -> None:
+        self.file_symbols.clear()
+        self.symbol_to_defs.clear()
+        self.file_imports.clear()
+        self.file_calls.clear()
+        self.file_inherits.clear()
+        self.outgoing.clear()
+        self.incoming.clear()
+
+        for rp, src in files.items():
+            norm = str(rp).replace("\\", "/").lstrip("./")
+            info = extract_file_symbol_defs(norm, src)
+            syms: list[SymbolDef] = info["symbols"]
+            self.file_symbols[norm] = syms
+            self.file_imports[norm] = list(info["imports"])
+            self.file_calls[norm] = list(info["calls"])
+            self.file_inherits[norm] = list(info["inherits"])
+            for sd in syms:
+                self.symbol_to_defs.setdefault(sd.name, []).append(sd)
+
+        # Build file-level 1-hop outgoing/incoming edges via symbol definitions & imports
+        known_files = set(self.file_symbols.keys())
+        stem_to_files: dict[str, list[str]] = {}
+        for fp in known_files:
+            stem = posixpath.splitext(posixpath.basename(fp))[0]
+            stem_to_files.setdefault(stem, []).append(fp)
+
+        for fp in known_files:
+            outs = self.outgoing.setdefault(fp, set())
+            for ref in self.file_calls.get(fp, []) + self.file_inherits.get(fp, []):
+                for sd in self.symbol_to_defs.get(ref, ()):
+                    if sd.path != fp:
+                        outs.add(sd.path)
+                        self.incoming.setdefault(sd.path, set()).add(fp)
+            for imp in self.file_imports.get(fp, []):
+                imp_clean = imp.lstrip(".").replace(".", "/")
+                imp_base = imp_clean.rsplit("/", 1)[-1]
+                for cand in stem_to_files.get(imp_base, ()):
+                    if cand != fp:
+                        outs.add(cand)
+                        self.incoming.setdefault(cand, set()).add(fp)
+
+    def get_1hop_stubs(self, rel_path: str, *, max_stubs: int = 8) -> list[dict[str, Any]]:
+        """Return compact zero-body signature stubs for imported types, callees, and top callers of `rel_path`."""
+        norm = str(rel_path).replace("\\", "/").lstrip("./")
+        stubs: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        cap = max(1, int(max_stubs))
+
+        def _add_def(sd: SymbolDef, relation: str) -> None:
+            if len(stubs) >= cap or sd.path == norm:
+                return
+            k = (sd.path, sd.name)
+            if k in seen:
+                return
+            seen.add(k)
+            stubs.append({
+                "rel_path": sd.path,
+                "symbol": sd.name,
+                "kind": sd.kind,
+                "relation": relation,
+                "line_start": sd.start_line,
+                "line_end": sd.end_line,
+                "signature": sd.signature,
+            })
+
+        for base in self.file_inherits.get(norm, []):
+            for sd in self.symbol_to_defs.get(base, ()):
+                _add_def(sd, "inherits")
+        for callee in self.file_calls.get(norm, []):
+            for sd in self.symbol_to_defs.get(callee, ()):
+                _add_def(sd, "callee")
+        for out_fp in sorted(self.outgoing.get(norm, ())):
+            for sd in self.file_symbols.get(out_fp, ())[:2]:
+                _add_def(sd, "import")
+        for caller_fp in sorted(self.incoming.get(norm, ())):
+            for sd in self.file_symbols.get(caller_fp, ())[:2]:
+                _add_def(sd, "caller")
+        return stubs[:cap]

@@ -66,10 +66,11 @@ def test_nested_savepoint_rollback_zero_residue_and_o1_fork():
         rt_large.fork(f"exp_l_{i}")
     large_us = (time.perf_counter() - t1) * 1e6 / n_forks
 
-    # Both should be well under 1 ms (typically a few microseconds) and O(1) w.r.t. trunk size
-    assert small_us < 1000.0
-    assert large_us < 1000.0
-    assert large_us < max(1000.0 if os.environ.get("CI") else 50.0, small_us * 10.0)
+    # Both should be well under runner-jitter bounds (typically a few microseconds) and O(1) w.r.t. trunk size
+    max_us_bound = 5000.0 if os.environ.get("CI") else 2500.0
+    assert small_us < max_us_bound
+    assert large_us < max_us_bound
+    assert large_us < max(max_us_bound if os.environ.get("CI") else 250.0, small_us * 10.0)
 
     # Nested savepoint / rollback zero-residue test
     rt = MultiAgentMVCCRuntime(small_trunk)

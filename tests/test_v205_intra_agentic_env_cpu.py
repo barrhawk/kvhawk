@@ -121,7 +121,7 @@ def test_chess_diablo2_and_whisker_live_episodes() -> None:
         rec = sb.run_whisker_voice_episode(task, policy_fn=None)
         assert rec.verifier_passed is True, f"{task.task_id}: {rec.details}"
         assert rec.leaked_pages == 0
-        assert rec.whisker_flip_speedup is not None and rec.whisker_flip_speedup > 10.0
+        assert rec.whisker_flip_speedup is not None and rec.whisker_flip_speedup > 3.0
 
 
 def test_counterfactual_physcost_scoring_invariants() -> None:

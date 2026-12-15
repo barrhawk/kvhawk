@@ -501,8 +501,32 @@ def _attach_http_baseline_tokens(
     if not isinstance(out, dict):
         return out
     res = dict(out)
-    if route in ("/v1/read", "/v1/search") and not res.get("git_head_sha"):
+    if route in ("/v1/read", "/v1/read_many", "/v1/search") and not res.get("git_head_sha"):
         res["git_head_sha"] = _resolve_ws_git_head_sha(ws_cur)
+    if route == "/v1/read_many" and isinstance(res.get("spans"), list):
+        enriched_spans: list[Any] = []
+        file_baselines: dict[str, int] = {}
+        req_ns = req.get("namespace")
+        req_nss = req.get("namespaces")
+        for sp in res["spans"]:
+            if not isinstance(sp, dict):
+                enriched_spans.append(sp)
+                continue
+            sp_c = dict(sp)
+            rp = str(sp_c.get("rel_path") or "").strip()
+            ns = sp_c.get("namespace") or req_ns
+            nss = sp_c.get("namespaces") or req_nss
+            ftok = _estimate_ws_file_baseline_tokens(ws_cur, rp, namespace=ns, namespaces=nss)
+            if ftok <= 0:
+                ftok = int(sp_c.get("tokens_raw") or 0)
+            sp_c["baseline_tokens_est"] = int(ftok)
+            if rp and rp not in file_baselines:
+                file_baselines[rp] = int(ftok)
+            enriched_spans.append(sp_c)
+        res["spans"] = enriched_spans
+        res["file_baseline_tokens_est"] = file_baselines
+        res["baseline_tokens_est"] = int(sum(file_baselines.values()))
+        return res
     if route == "/v1/read":
         rp = str(res.get("rel_path") or req.get("rel_path") or "").strip()
         ns = res.get("namespace") or req.get("namespace")
@@ -1513,18 +1537,22 @@ def _build_handler_class(
                         else:
                             out = ws_cur.index_repo(req["repo_path"], max_blocks=int(req.get("max_blocks", 50000)))
                     elif path == "/v1/locate":
-                        out = ws_cur.locate(
-                            req["query"],
-                            top_k=int(req.get("top_k", 8)),
-                            namespace=req.get("namespace"),
-                            namespaces=req.get("namespaces"),
-                            expand_graph=bool(req.get("expand_graph", False)),
-                            path_glob=req.get("path_glob"),
-                            exclude_glob=req.get("exclude_glob"),
-                            include_tests=req.get("include_tests"),
-                            ast_kind=req.get("ast_kind"),
-                            rerank=req.get("rerank"),
-                        )
+                        loc_kw: dict[str, Any] = {
+                            "top_k": int(req.get("top_k", 8)),
+                            "namespace": req.get("namespace"),
+                            "namespaces": req.get("namespaces"),
+                            "expand_graph": bool(req.get("expand_graph", False)),
+                            "path_glob": req.get("path_glob"),
+                            "exclude_glob": req.get("exclude_glob"),
+                            "include_tests": req.get("include_tests"),
+                            "ast_kind": req.get("ast_kind"),
+                            "rerank": req.get("rerank"),
+                        }
+                        if "include_graph_stubs" in req:
+                            loc_kw["include_graph_stubs"] = bool(req.get("include_graph_stubs", False))
+                        if "git_recency_boost" in req:
+                            loc_kw["git_recency_boost"] = bool(req.get("git_recency_boost", True))
+                        out = ws_cur.locate(req["query"], **loc_kw)
                         out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/brief":
                         out = ws_cur.brief(
@@ -1579,6 +1607,18 @@ def _build_handler_class(
                             line_end=int(req["line_end"]) if req.get("line_end") is not None else None,
                             namespace=req.get("namespace"),
                             namespaces=req.get("namespaces"),
+                        )
+                        out = _attach_http_baseline_tokens(ws_cur, path, out, req)
+                    elif path == "/v1/read_many":
+                        out = ws_cur.read_many(
+                            req["spans"],
+                            namespace=req.get("namespace"),
+                            namespaces=req.get("namespaces"),
+                            detail=str(req.get("detail", "full")),
+                            max_tokens=int(req["max_tokens"]) if req.get("max_tokens") is not None else None,
+                            include_graph_stubs=bool(req.get("include_graph_stubs", False)),
+                            session_id=req.get("session_id"),
+                            force_full=bool(req.get("force_full", False)),
                         )
                         out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/search":

@@ -8,6 +8,7 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -37,11 +38,19 @@ from .ast_chunker import (
     format_chunk_header,
     prepend_ast_breadcrumb,
 )
-from .retrieval_rrf import classify_retrieval_domain, route_retrieval_experts, rrf_fuse_ranked_lists
+from .ast_skeleton import estimate_tokens, pack_spans_skeleton
+from .retrieval_rrf import (
+    classify_retrieval_domain,
+    parse_query_fastpath_signals,
+    route_retrieval_experts,
+    rrf_fuse_ranked_lists,
+)
+from .session_delta import SessionDeltaCursor, load_miss_calibrated_weights
 from .scopes import load_repo_scopes, path_matches_scopes
 from .firewall import IgnoreFirewall, InlineSecretScanner
 from .git_layers import (
     GitLayerManager,
+    _resolve_git_dirs_pure,
     git_diff_since,
     git_head_sha,
     git_worktree_status,
@@ -75,6 +84,16 @@ from .onnx_embedder import (
     OnnxInt8Embedder,
     resolve_onnx_model_spec,
     resolve_reranker_model_spec,
+)
+from .onnx_reranker import (
+    ONNX_RERANKER_PRESETS,
+    OnnxCrossEncoderReranker as Step1OnnxReranker,
+    blend_rerank_scores,
+    env_reranker_spec,
+    format_rerank_candidate,
+    is_reranker_available,
+    reranker_model_label,
+    score_reranker_pairs,
 )
 from .symbol_graph import SymbolGraphIndex, _is_test_block
 from .tlb import MultiMmapTLB, NumpyTokenTLB, decode_composite_bid, encode_composite_bid
@@ -1366,7 +1385,7 @@ class KVHawkWorkspace:
         use_coreml: bool = False,
         accelerator: str | None = None,
         openvino_device: str | None = None,
-        reranker: str | bool | None = None,
+        reranker: Any = None,
         reranker_top_n: int = 24,
         reranker_max_tokens: int | None = None,
         selector_adapter: str | Path | None = None,
@@ -1427,7 +1446,7 @@ class KVHawkWorkspace:
             raise ValueError(f"Unsupported secret_policy={secret_policy!r}; expected 'block' or 'redact'.")
         self.secret_policy = str(secret_policy)
         self.default_namespace = str(namespace or "default")
-        self.ast_chunking = bool(ast_chunking and HAS_TREE_SITTER)
+        self.ast_chunking = bool(ast_chunking)
         _env_bc = os.environ.get("KVHAWK_AST_BREADCRUMBS", "").strip().lower()
         self.ast_breadcrumbs = bool(ast_breadcrumbs) and (_env_bc not in ("0", "false", "no", "off"))
 
@@ -1493,6 +1512,9 @@ class KVHawkWorkspace:
         self._level0_shard_threshold = max(1, int(level0_shard_threshold))
         self._layer_stack: list[LayerRecord] = []
         self._max_idf_fallback = 12.0
+        self._session_delta = SessionDeltaCursor()
+        self._git_recency_cache: tuple[float, dict[str, float]] | None = None
+        self._git_recency_lock = threading.Lock()
 
         self._embedder: OnnxInt8Embedder | None = (
             OnnxInt8Embedder(
@@ -1509,26 +1531,50 @@ class KVHawkWorkspace:
             _CpuDenseIndex(self._embedder, default_namespace=self.default_namespace) if self._embedder is not None else None
         )
         self._reranker_top_n = max(4, int(reranker_top_n))
-        rr_spec = resolve_reranker_model_spec(reranker, reranker_max_tokens)
-        explicit_reranker = isinstance(reranker, str) and reranker.strip().lower() not in (
-            "",
-            "auto",
-            "default",
-            "true",
-            "1",
-        )
-        if rr_spec is not None and (
-            self._embedder is None
-            or (not self._embedder.is_hash_test)
-            or explicit_reranker
-            or rr_spec[0] in ("hash_reranker_test", "bge_m3_hash_test")
-        ):
-            self._reranker: OnnxCrossEncoderReranker | None = OnnxCrossEncoderReranker(
-                model_id=rr_spec[0],
-                max_tokens=rr_spec[1],
-            )
+        if reranker is None:
+            reranker = env_reranker_spec()
+        if reranker is not None and not isinstance(reranker, (str, bool, Path)) and is_reranker_available(reranker):
+            self._reranker: Any = reranker
         else:
-            self._reranker = None
+            raw_rr_str = str(reranker).strip() if isinstance(reranker, (str, Path)) else ""
+            raw_rr_low = raw_rr_str.lower()
+            is_step1_reranker = bool(
+                isinstance(reranker, Path)
+                or (
+                    isinstance(reranker, str)
+                    and (
+                        raw_rr_low in ONNX_RERANKER_PRESETS
+                        or raw_rr_low.endswith(".onnx")
+                        or (raw_rr_str and Path(raw_rr_str).expanduser().is_file())
+                    )
+                )
+            )
+            if is_step1_reranker:
+                self._reranker = Step1OnnxReranker(
+                    raw_rr_str,
+                    max_tokens=reranker_max_tokens,
+                )
+            else:
+                rr_spec = resolve_reranker_model_spec(reranker, reranker_max_tokens)
+                explicit_reranker = isinstance(reranker, str) and reranker.strip().lower() not in (
+                    "",
+                    "auto",
+                    "default",
+                    "true",
+                    "1",
+                )
+                if rr_spec is not None and (
+                    self._embedder is None
+                    or (not self._embedder.is_hash_test)
+                    or explicit_reranker
+                    or rr_spec[0] in ("hash_reranker_test", "bge_m3_hash_test")
+                ):
+                    self._reranker = OnnxCrossEncoderReranker(
+                        model_id=rr_spec[0],
+                        max_tokens=rr_spec[1],
+                    )
+                else:
+                    self._reranker = None
 
         # GPU / mock_triton mode runtime handles (lazy-loaded only when needed)
         self._rt_loaded = False
@@ -1771,7 +1817,7 @@ class KVHawkWorkspace:
                             me.ensure_loaded()
                             if not me.is_hash_test:
                                 me.encode_texts(["kvhawk warmup"], is_query=True)
-            if self._reranker is not None and self._reranker.is_available:
+            if is_reranker_available(self._reranker) and hasattr(self._reranker, "ensure_loaded"):
                 self._reranker.ensure_loaded()
             self._ensure_sym_graph_ready(need_in_edges=True)
             self._sym_graph._ensure_suffix_index()
@@ -2243,6 +2289,7 @@ class KVHawkWorkspace:
             )
             self._reset_store(stop_watcher_flag=not keep_existing_watcher)
             self.repo_path = root
+            self._warm_git_recency_map()
 
             if self.persist_enabled:
                 self._persist_dir = self._explicit_cache_dir or (root / ".kvhawk")
@@ -3055,6 +3102,68 @@ class KVHawkWorkspace:
         tail_scaled = [(min_head - 1e-4 - i * 1e-6, bid) for i, (_sc, bid) in enumerate(tail)]
         return blended + tail_scaled, rr_ms, True
 
+    def _rerank_step1_candidates(
+        self,
+        query: str,
+        scored_bids: list[tuple[float, int]],
+        active_rr: Any,
+        *,
+        top_k: int = 16,
+        alpha: float = 0.75,
+    ) -> tuple[list[tuple[float, int]], float, bool, str, dict[int, dict[str, Any]]]:
+        """Run zero-torch cross-encoder reranking over top-K candidates using compact AST+sig snippets."""
+        if not scored_bids or active_rr is None or not is_reranker_available(active_rr):
+            return scored_bids, 0.0, False, "unavailable", {}
+        k = max(1, min(len(scored_bids), int(top_k)))
+        head = scored_bids[:k]
+        tail = scored_bids[k:]
+        head_cands: list[dict[str, Any]] = []
+        passages: list[str] = []
+        for sc_i, bid in head:
+            if bid in self.blocks:
+                bm = self.blocks[bid]
+                cand = {
+                    "block_id": int(bid),
+                    "rel_path": bm.rel_path,
+                    "symbol_name": bm.symbol_name,
+                    "enclosing_scope": bm.enclosing_scope,
+                    "ast_kind": bm.ast_kind,
+                    "text": bm.text,
+                    "score": float(sc_i),
+                }
+            else:
+                cand = {
+                    "block_id": int(bid),
+                    "rel_path": "",
+                    "symbol_name": "",
+                    "enclosing_scope": "",
+                    "ast_kind": "",
+                    "text": "",
+                    "score": float(sc_i),
+                }
+            head_cands.append(cand)
+            passages.append(format_rerank_candidate(cand, max_chars=960))
+
+        tr0 = time.perf_counter()
+        logits = score_reranker_pairs(active_rr, query, passages)
+        rr_ms = round((time.perf_counter() - tr0) * 1000.0, 3)
+        if logits is None or len(logits) != len(head_cands):
+            return scored_bids, rr_ms, False, "unavailable", {}
+
+        blended_head = blend_rerank_scores(head_cands, logits, alpha=alpha)
+        reranked_head = [(float(c["score"]), int(c["block_id"])) for c in blended_head]
+        min_head = reranked_head[-1][0] if reranked_head else 0.0
+        tail_scaled = [(min_head - 1e-4 - i * 1e-6, bid) for i, (_sc, bid) in enumerate(tail)]
+        meta_by_bid = {
+            int(c["block_id"]): {
+                "stage1_score": c["stage1_score"],
+                "rerank_logit": c["rerank_logit"],
+                "rerank_score": c["rerank_score"],
+            }
+            for c in blended_head
+        }
+        return reranked_head + tail_scaled, rr_ms, True, "applied", meta_by_bid
+
     def _expand_query_with_sidecars(
         self,
         query: str,
@@ -3112,6 +3221,158 @@ class KVHawkWorkspace:
             return query, []
         return f"{query} {' '.join(extra)}", extra
 
+    def _warm_git_recency_map(self) -> dict[str, float]:
+        """Populate cached Git-diff recency prior (`git status --porcelain` + last 5 commits) at index time."""
+        now = time.monotonic()
+        if self.repo_path is None or _resolve_git_dirs_pure(self.repo_path) is None:
+            with self._git_recency_lock:
+                self._git_recency_cache = (now, {})
+            return {}
+
+        recency: dict[str, float] = {}
+        try:
+            st = subprocess.run(
+                ["git", "-C", str(self.repo_path), "status", "--porcelain"],
+                capture_output=True,
+                text=True,
+                timeout=0.6,
+                check=False,
+            )
+            if st.returncode == 0 and st.stdout:
+                for raw_line in st.stdout.splitlines():
+                    if len(raw_line) < 4:
+                        continue
+                    rel = raw_line[3:].strip()
+                    if " -> " in rel:
+                        rel = rel.split(" -> ", 1)[1].strip()
+                    rel = rel.strip('"').replace("\\", "/").lstrip("./")
+                    if rel:
+                        recency[rel] = max(recency.get(rel, 1.0), 1.15)
+        except Exception:
+            pass
+
+        try:
+            lg = subprocess.run(
+                ["git", "-C", str(self.repo_path), "log", "-n", "5", "--name-only", "--pretty=format:__KVH_COMMIT__"],
+                capture_output=True,
+                text=True,
+                timeout=0.6,
+                check=False,
+            )
+            if lg.returncode == 0 and lg.stdout:
+                commit_idx = -1
+                decay = (1.10, 1.08, 1.06, 1.05, 1.04)
+                for raw_line in lg.stdout.splitlines():
+                    s = raw_line.strip()
+                    if not s:
+                        continue
+                    if s == "__KVH_COMMIT__":
+                        commit_idx += 1
+                        continue
+                    if 0 <= commit_idx < len(decay):
+                        rel = s.replace("\\", "/").lstrip("./")
+                        if rel:
+                            recency[rel] = max(recency.get(rel, 1.0), decay[commit_idx])
+        except Exception:
+            pass
+
+        with self._git_recency_lock:
+            self._git_recency_cache = (now, recency)
+        return recency
+
+    def _get_git_recency_map(self, ttl_s: float = 30.0) -> dict[str, float]:
+        """Return cached Git-diff recency prior with zero subprocess spawns during locate/search."""
+        if self.repo_path is None:
+            return {}
+        if _resolve_git_dirs_pure(self.repo_path) is None:
+            return {}
+        with self._git_recency_lock:
+            if self._git_recency_cache is not None:
+                _ts, cached_map = self._git_recency_cache
+                return cached_map
+        return {}
+
+    def _lane1_exact_fastpath(
+        self,
+        query: str,
+        fastpath: dict[str, Any],
+        req_ns: set[str] | None,
+        allowed_bids: set[int] | None,
+        routed_mounts: set[str] | None,
+        *,
+        has_filters: bool = False,
+        path_glob: str | None = None,
+        exclude_glob: str | None = None,
+        include_tests: bool | None = None,
+        ast_kinds: set[str] | None = None,
+    ) -> tuple[list[tuple[float, int]], set[int]]:
+        """Lane-1 (<2ms) exact symbol / stacktrace `file:line` / error-code lookup."""
+        stack_bids: set[int] = set()
+        scored: dict[int, float] = {}
+
+        def _passes(b: int) -> bool:
+            if b in self.tombstones or b not in self.blocks:
+                return False
+            if allowed_bids is not None and b not in allowed_bids:
+                return False
+            if has_filters and not self._bid_passes_query_filters(b, path_glob, exclude_glob, include_tests, ast_kinds):
+                return False
+            return True
+
+        # 1. Stacktrace `file.py:line` resolution
+        for ref in fastpath.get("stacktrace_refs") or ():
+            p_hint = str(ref.get("path") or "").replace("\\", "/").lstrip("./")
+            lno = int(ref.get("line") or 1)
+            if not p_hint:
+                continue
+            matched_bids: list[int] = []
+            for b in self.file_to_bids.get(p_hint, ()):
+                if _passes(b):
+                    matched_bids.append(b)
+            if not matched_bids:
+                for b in self._sym_graph.get_file_bids(p_hint, namespaces=req_ns):
+                    if _passes(b):
+                        matched_bids.append(b)
+            if not matched_bids:
+                # Suffix fallback (e.g. `foo.py` matching `src/pkg/foo.py`)
+                sfx = "/" + p_hint
+                for rel_k, b_list in self.file_to_bids.items():
+                    if rel_k == p_hint or rel_k.endswith(sfx):
+                        for b in b_list:
+                            if _passes(b):
+                                matched_bids.append(b)
+            for b in matched_bids:
+                bm = self.blocks[b]
+                ls = int(getattr(bm, "line_start", 1) or 1)
+                le = int(getattr(bm, "line_end", ls) or ls)
+                if ls <= lno <= le:
+                    sc = 25.0
+                else:
+                    dist = min(abs(lno - ls), abs(lno - le))
+                    sc = max(12.0, 22.0 - 0.05 * dist)
+                if sc > scored.get(b, 0.0):
+                    scored[b] = sc
+                stack_bids.add(b)
+
+        # 2. Exact identifiers via symbol graph (when multi-token query contains CamelCase/snake_case symbols)
+        for ident in (fastpath.get("exact_identifiers") or ())[:4]:
+            if ident.strip() == query.strip():
+                continue
+            for b, sc_s, _sy in self._sym_graph.find_symbol(
+                ident,
+                self.tombstones,
+                allowed_bids=allowed_bids,
+                top_k=4,
+                namespaces=req_ns,
+                line_start_fn=self.blocks.get_line_start,
+                mount_names=routed_mounts,
+            ):
+                if _passes(b) and sc_s >= 7.0:
+                    scored[b] = max(scored.get(b, 0.0), float(sc_s))
+
+        ranked = sorted(((sc, b) for b, sc in scored.items()), key=lambda x: (-x[0], x[1]))
+        return ranked, stack_bids
+
     def locate(
         self,
         query: str,
@@ -3124,6 +3385,12 @@ class KVHawkWorkspace:
         include_tests: bool | None = None,
         ast_kind: str | list[str] | None = None,
         rerank: bool | None = None,
+        include_graph_stubs: bool = False,
+        git_recency_boost: bool = True,
+        reranker: Any = None,
+        rerank_top_k: int = 16,
+        rerank_alpha: float = 0.75,
+        skip_rerank_on_exact_hit: bool = True,
     ) -> dict:
         with self._rlock:
             t_req0 = time.perf_counter()
@@ -3133,7 +3400,12 @@ class KVHawkWorkspace:
                     "mode": self.mode,
                     "search_ms": 0.0,
                     "rerank_ms": 0.0,
+                    "reranker_ms": 0.0,
                     "reranked": False,
+                    "reranker_applied": False,
+                    "reranker_model": None,
+                    "reranker_status": "disabled",
+                    "reranker_skipped": None,
                     "server_total_ms": 0.0,
                     "gpu_ttft_ms": 0.0,
                     "gpu_decode_ms": 0.0,
@@ -3183,7 +3455,7 @@ class KVHawkWorkspace:
                 if l0_hits:
                     routed_mounts = {s for s, _ in l0_hits}
 
-            self._ensure_sym_graph_ready(need_in_edges=expand_graph, mount_names=routed_mounts)
+            self._ensure_sym_graph_ready(need_in_edges=(expand_graph or include_graph_stubs), mount_names=routed_mounts)
 
             # Pre-scoring candidate masking when filters are active so TLB & IVF ANN never starve on top-128!
             eff_allowed = allowed_bids
@@ -3228,6 +3500,23 @@ class KVHawkWorkspace:
                     has_ast=bool(self.ast_breadcrumbs),
                     dense_domain=getattr(self._embedder, "domain", None),
                     wants_docs=wants_docs,
+                )
+                fastpath_sig = moe_route.get("fastpath_signals") or parse_query_fastpath_signals(query)
+                lane1_ranked, lane1_stack_bids = (
+                    self._lane1_exact_fastpath(
+                        query,
+                        fastpath_sig,
+                        req_ns,
+                        eff_allowed,
+                        routed_mounts,
+                        has_filters=has_filters,
+                        path_glob=path_glob,
+                        exclude_glob=exclude_glob,
+                        include_tests=include_tests,
+                        ast_kinds=ast_kinds,
+                    )
+                    if fastpath_sig.get("has_exact_signal")
+                    else ([], set())
                 )
                 eff_query, sidecar_expansions = self._expand_query_with_sidecars(query, req_ns, routed_mounts)
                 eff_lex_query = " ".join(_expand_nl_stems(nl_query_words)) if (is_nl and nl_query_words) else lex_query
@@ -3568,6 +3857,63 @@ class KVHawkWorkspace:
                     if score_map_for_exp is not None:
                         score_map_for_exp = {bid: sc for sc, bid in top_seeds}
 
+                # Lane-1 stacktrace `file:line` + error-code exact fusion
+                if lane1_ranked:
+                    seed_map = {bid: sc for sc, bid in top_seeds}
+                    top_cur = max(seed_map.values(), default=1.0)
+                    for r_idx, (l1_sc, l1_bid) in enumerate(lane1_ranked):
+                        if l1_bid in lane1_stack_bids:
+                            seed_map[l1_bid] = max(seed_map.get(l1_bid, 0.0), top_cur + 10.0 + l1_sc - r_idx * 0.1)
+                        elif not strong_sym_bids and l1_sc >= 8.5:
+                            seed_map[l1_bid] = max(seed_map.get(l1_bid, 0.0), top_cur * 0.95 + 0.04 - r_idx * 0.002)
+                    top_seeds = sorted(((sc, bid) for bid, sc in seed_map.items()), key=lambda x: (-x[0], x[1]))
+                    if score_map_for_exp is not None:
+                        score_map_for_exp = {bid: sc for sc, bid in top_seeds}
+
+                err_codes = fastpath_sig.get("error_codes") or ()
+                if err_codes and top_seeds:
+                    err_boosted: list[tuple[float, int]] = []
+                    for sc, bid in top_seeds:
+                        txt_b = self.blocks[bid].text if bid in self.blocks else ""
+                        if txt_b and any(ec in txt_b for ec in err_codes):
+                            sc *= 1.35
+                        err_boosted.append((sc, bid))
+                    err_boosted.sort(key=lambda x: (-x[0], x[1]))
+                    top_seeds = err_boosted
+                    if score_map_for_exp is not None:
+                        score_map_for_exp = {bid: sc for sc, bid in top_seeds}
+
+                # Git-diff recency prior + local miss-log calibration (no-op when outside git / no misses)
+                recency_map = self._get_git_recency_map() if git_recency_boost else {}
+                miss_calib = load_miss_calibrated_weights(self.repo_path) if self.repo_path is not None else {}
+                has_miss_calib = bool(miss_calib.get("total_misses", 0))
+                if (recency_map or has_miss_calib) and top_seeds:
+                    p_boosts = miss_calib.get("path_boosts", {}) if has_miss_calib else {}
+                    d_boosts = miss_calib.get("dir_boosts", {}) if has_miss_calib else {}
+                    e_boosts = miss_calib.get("ext_boosts", {}) if has_miss_calib else {}
+                    boosted_seeds: list[tuple[float, int]] = []
+                    for sc, bid in top_seeds:
+                        meta = _cached_meta(bid)
+                        rel_p = meta[0] if meta is not None else (self.blocks[bid].rel_path if bid in self.blocks else "")
+                        if rel_p:
+                            norm_r = rel_p.replace("\\", "/").lstrip("./")
+                            if norm_r in recency_map and bid not in lane1_stack_bids:
+                                sc *= recency_map[norm_r]
+                            if has_miss_calib:
+                                if norm_r in p_boosts:
+                                    sc *= p_boosts[norm_r]
+                                par_d = norm_r.rsplit("/", 1)[0] if "/" in norm_r else ""
+                                if par_d and par_d in d_boosts:
+                                    sc *= d_boosts[par_d]
+                                ext_r = Path(norm_r).suffix.lower()
+                                if ext_r and ext_r in e_boosts:
+                                    sc *= e_boosts[ext_r]
+                        boosted_seeds.append((sc, bid))
+                    boosted_seeds.sort(key=lambda x: (-x[0], x[1]))
+                    top_seeds = boosted_seeds
+                    if score_map_for_exp is not None:
+                        score_map_for_exp = {bid: sc for sc, bid in top_seeds}
+
                 if has_filters:
                     top_seeds = [
                         (sc, bid) for sc, bid in top_seeds
@@ -3576,32 +3922,109 @@ class KVHawkWorkspace:
 
                 rerank_ms = 0.0
                 did_rerank = False
-                skip_exact_fastpath = (
+                reranker_status = "disabled"
+                reranker_skipped: str | None = None
+                rerank_meta_by_bid: dict[int, dict[str, Any]] = {}
+
+                active_rr: Any = None
+                if rerank is False:
+                    active_rr = None
+                elif reranker is not None:
+                    if reranker is False or (
+                        isinstance(reranker, str)
+                        and reranker.strip().lower() in ("off", "none", "false", "0", "disabled")
+                    ):
+                        active_rr = None
+                    elif isinstance(reranker, (str, Path)):
+                        active_rr = Step1OnnxReranker(str(reranker))
+                    else:
+                        active_rr = reranker
+                elif self._reranker is not None:
+                    active_rr = self._reranker
+                else:
+                    env_rr = env_reranker_spec()
+                    if env_rr:
+                        active_rr = Step1OnnxReranker(env_rr)
+
+                reranker_model_name = reranker_model_label(active_rr) if active_rr is not None else None
+
+                # Rule 1 (Fast-path bypass): if lane1_exact returned an unambiguous exact file:line
+                # stacktrace or exact symbol definition hit at rank 1, skip cross-encoder completely.
+                rank1_bid = top_seeds[0][1] if top_seeds else -1
+                unambiguous_stack = bool(
+                    top_seeds
+                    and rank1_bid in lane1_stack_bids
+                    and (
+                        len(lane1_stack_bids) == 1
+                        or (len(lane1_ranked) >= 2 and lane1_ranked[0][0] > lane1_ranked[1][0])
+                    )
+                )
+                unambiguous_sym = bool(
+                    top_seeds
+                    and not is_nl
+                    and rank1_bid in strong_sym_bids
+                    and (
+                        len(strong_sym_bids) == 1
+                        or (len(sym_matches) >= 2 and sym_matches[0][1] > sym_matches[1][1])
+                    )
+                )
+                unambiguous_l1_ident = bool(
+                    top_seeds
+                    and not is_nl
+                    and lane1_ranked
+                    and rank1_bid == lane1_ranked[0][1]
+                    and lane1_ranked[0][0] >= 8.5
+                    and (len(lane1_ranked) == 1 or lane1_ranked[0][0] > lane1_ranked[1][0])
+                )
+                legacy_short_ident_skip = bool(
                     rerank is None
+                    and reranker is None
                     and not is_nl
                     and (
                         bool(strong_sym_bids)
+                        or bool(lane1_stack_bids)
                         or (len(re.findall(r"[A-Za-z0-9_.:/-]+", query)) <= 2 and bool(_CODE_IDENT_RE.search(query)))
                     )
-                    and not getattr(self._reranker, "is_hash_test", False)
                 )
-                if (
-                    rerank is not False
-                    and not skip_exact_fastpath
-                    and self._reranker is not None
-                    and self._reranker.is_available
-                    and top_seeds
-                ):
-                    top_seeds, rerank_ms, did_rerank = self._rerank_stage2_cpu(
-                        query,
-                        top_seeds,
-                        is_nl=is_nl,
-                        strong_sym_bids=strong_sym_bids,
-                        demote_tests=demote_tests,
-                        wants_docs=wants_docs,
-                        query_words=nl_query_words,
-                        meta_cache=meta_cache,
+                is_hash_rr = bool(getattr(active_rr, "is_hash_test", False))
+                skip_exact_fastpath = bool(
+                    active_rr is not None
+                    and not is_hash_rr
+                    and rerank is not True
+                    and (
+                        (skip_rerank_on_exact_hit and (unambiguous_stack or unambiguous_sym or unambiguous_l1_ident))
+                        or legacy_short_ident_skip
                     )
+                )
+
+                if active_rr is not None and not is_reranker_available(active_rr):
+                    reranker_status = "unavailable"
+                elif skip_exact_fastpath:
+                    reranker_status = "skipped"
+                    reranker_skipped = "lane1_exact"
+                elif active_rr is not None and is_reranker_available(active_rr) and top_seeds:
+                    if isinstance(active_rr, OnnxCrossEncoderReranker) and active_rr is self._reranker:
+                        top_seeds, rerank_ms, did_rerank = self._rerank_stage2_cpu(
+                            query,
+                            top_seeds,
+                            is_nl=is_nl,
+                            strong_sym_bids=strong_sym_bids,
+                            demote_tests=demote_tests,
+                            wants_docs=wants_docs,
+                            query_words=nl_query_words,
+                            meta_cache=meta_cache,
+                        )
+                        reranker_status = "applied" if did_rerank else "unavailable"
+                    else:
+                        top_seeds, rerank_ms, did_rerank, reranker_status, rerank_meta_by_bid = (
+                            self._rerank_step1_candidates(
+                                query,
+                                top_seeds,
+                                active_rr,
+                                top_k=rerank_top_k,
+                                alpha=rerank_alpha,
+                            )
+                        )
                     if did_rerank:
                         score_map_for_exp = {bid: sc for sc, bid in top_seeds}
 
@@ -3633,13 +4056,33 @@ class KVHawkWorkspace:
                         top = self._apply_per_file_diversity_cap(top, is_nl=True, meta_cache=meta_cache)[:tk]
                 search_ms = round((time.perf_counter() - t0) * 1000.0, 3)
                 hits = [self._hit_dict(i + 1, bid, sc) for i, (sc, bid) in enumerate(top)]
+                if rerank_meta_by_bid:
+                    for h in hits:
+                        rm = rerank_meta_by_bid.get(int(h["block_id"]))
+                        if rm is not None:
+                            h.update(rm)
+                graph_stubs: list[dict[str, Any]] = []
+                if include_graph_stubs and top:
+                    graph_stubs = self._sym_graph.pack_1hop_stubs(
+                        [bid for _, bid in top[:4]],
+                        self.tombstones,
+                        allowed_bids=eff_allowed,
+                        blocks=self.blocks,
+                        max_stubs=8,
+                        mount_names=routed_mounts,
+                    )
                 srv_ms = round((time.perf_counter() - t_req0) * 1000.0, 2)
-                return {
+                out_loc = {
                     "query": query,
                     "mode": self.mode,
                     "search_ms": search_ms,
                     "rerank_ms": rerank_ms,
+                    "reranker_ms": rerank_ms,
                     "reranked": did_rerank,
+                    "reranker_applied": did_rerank,
+                    "reranker_model": reranker_model_name,
+                    "reranker_status": reranker_status,
+                    "reranker_skipped": reranker_skipped,
                     "sidecar_expanded": bool(sidecar_expansions),
                     "sidecar_expansions": sidecar_expansions,
                     "server_total_ms": srv_ms,
@@ -3648,12 +4091,19 @@ class KVHawkWorkspace:
                     "tombstoned_skipped": len(self.tombstones),
                     "retrieval_route": {
                         "domain": moe_route["domain"],
+                        "primary_lane": moe_route.get("primary_lane", "lane2_code"),
+                        "lanes": moe_route.get("lanes", {}),
+                        "exact_lane_active": bool(moe_route.get("exact_lane_active", False)),
                         "dense_expert": moe_route["dense_expert"],
                         "fallback_mode": moe_route["fallback_mode"],
+                        "git_recency_active": bool(recency_map),
                     },
                     "graph_dependencies": dep_ptrs,
                     "hits": hits,
                 }
+                if include_graph_stubs:
+                    out_loc["graph_stubs"] = graph_stubs
+                return out_loc
 
             import torch
             import stage2_nope_kv_router as S2
@@ -3798,8 +4248,7 @@ class KVHawkWorkspace:
         """Select optimal code blocks via Tier-1.5 cross-encoder+graph (`bge-reranker-v2-m3`) or Tier-2 3-bit KV."""
         backend_req = str(selector_backend or "auto").strip().lower()
         use_tier15_reranker = (
-            self._reranker is not None
-            and self._reranker.is_available
+            is_reranker_available(self._reranker)
             and (
                 backend_req == "reranker"
                 or (backend_req == "auto" and bool(getattr(self._reranker, "is_strong_code_reranker", False)))
@@ -4575,6 +5024,122 @@ class KVHawkWorkspace:
             if len(matched_namespaces) > 1:
                 res_out["matching_namespaces"] = matched_namespaces
             return res_out
+
+    def read_many(
+        self,
+        spans: list[dict[str, Any]],
+        *,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+        detail: str = "full",
+        max_tokens: int | None = None,
+        include_graph_stubs: bool = False,
+        session_id: str | None = None,
+        force_full: bool = False,
+        max_spans: int = 20,
+    ) -> dict[str, Any]:
+        """Batch-read spans with optional 3-tier AST skeletonization, 1-hop graph stubs, and session delta dedup."""
+        if not isinstance(spans, list) or not spans:
+            raise ValueError("read_many requires a non-empty 'spans' list.")
+        with self._rlock:
+            cap = max(1, int(max_spans))
+            truncated = len(spans) > cap
+            work_spans = spans[:cap]
+            raw_results: list[dict[str, Any]] = []
+            seed_bids: list[int] = []
+            seen_seed: set[int] = set()
+            for idx, item in enumerate(work_spans):
+                if not isinstance(item, dict) or not str(item.get("rel_path") or "").strip():
+                    raise ValueError(f"read_many spans[{idx}] must be an object with a non-empty 'rel_path'.")
+                ls = int(item["line_start"]) if item.get("line_start") is not None else 1
+                le = int(item["line_end"]) if item.get("line_end") is not None else None
+                ns = item["namespace"] if item.get("namespace") is not None else namespace
+                nss = item["namespaces"] if item.get("namespaces") is not None else namespaces
+                sp_res = self.read_file_span(
+                    str(item["rel_path"]),
+                    line_start=ls,
+                    line_end=le,
+                    namespace=ns,
+                    namespaces=nss,
+                )
+                if item.get("match_lines") is not None:
+                    sp_res["match_lines"] = item["match_lines"]
+                if item.get("match_symbols") is not None:
+                    sp_res["match_symbols"] = item["match_symbols"]
+                raw_results.append(sp_res)
+                for b in sp_res.get("blocks_read") or ():
+                    bi = int(b)
+                    if bi not in seen_seed:
+                        seen_seed.add(bi)
+                        seed_bids.append(bi)
+
+            raw_tokens_total = sum(estimate_tokens(str(s.get("text") or "")) for s in raw_results)
+
+            eff_detail = (detail or "full").lower().strip()
+            if eff_detail != "full" or max_tokens is not None:
+                sk_packed = pack_spans_skeleton(raw_results, detail=eff_detail, max_tokens=max_tokens)
+                packed_spans = sk_packed["spans"]
+            else:
+                packed_spans = raw_results
+
+            sid = str(session_id).strip() if session_id is not None and str(session_id).strip() else None
+            if sid:
+                # Preserve pre-skeleton raw token counts before session delta runs
+                for sp_i, raw_sp in zip(packed_spans, raw_results):
+                    sp_i["tokens_raw"] = estimate_tokens(str(raw_sp.get("text") or ""))
+                final_spans, delta_meta = self._session_delta.apply(sid, packed_spans, force_full=bool(force_full))
+                tokens_packed = int(delta_meta["tokens_packed"])
+            else:
+                final_spans = packed_spans
+                for sp_i, raw_sp in zip(final_spans, raw_results):
+                    r_t = estimate_tokens(str(raw_sp.get("text") or ""))
+                    p_t = estimate_tokens(str(sp_i.get("text") or ""))
+                    sp_i.setdefault("tokens_raw", r_t)
+                    sp_i.setdefault("tokens_packed", p_t)
+                    sp_i.setdefault("tokens_saved", max(0, r_t - p_t))
+                tokens_packed = sum(int(sp.get("tokens_packed") or 0) for sp in final_spans)
+                delta_meta = {}
+
+            for sp in final_spans:
+                sp.pop("match_lines", None)
+                sp.pop("match_symbols", None)
+
+            tokens_saved = max(0, raw_tokens_total - tokens_packed)
+            first_sha = next(
+                (s.get("git_head_sha") for s in final_spans if isinstance(s, dict) and s.get("git_head_sha")),
+                None,
+            )
+            out_many: dict[str, Any] = {
+                "spans": final_spans,
+                "n_spans": len(final_spans),
+                "git_head_sha": first_sha,
+                "detail": eff_detail,
+                "tokens_raw": raw_tokens_total,
+                "tokens_packed": tokens_packed,
+                "tokens_saved": tokens_saved,
+            }
+            if sid:
+                out_many["session_id"] = sid
+                out_many["session_turn"] = delta_meta.get("turn", 1)
+                out_many["unchanged_count"] = delta_meta.get("unchanged_count", 0)
+                out_many["diff_count"] = delta_meta.get("diff_count", 0)
+            if include_graph_stubs and seed_bids:
+                self._ensure_sym_graph_ready(need_in_edges=True)
+                _req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+                out_many["graph_stubs"] = self._sym_graph.pack_1hop_stubs(
+                    seed_bids,
+                    self.tombstones,
+                    allowed_bids=allowed_bids,
+                    blocks=self.blocks,
+                    max_stubs=8,
+                )
+            elif include_graph_stubs:
+                out_many["graph_stubs"] = []
+            if truncated:
+                out_many["truncated"] = True
+                out_many["requested_spans"] = len(spans)
+                out_many["max_spans"] = cap
+            return out_many
 
     def estimate_file_baseline_tokens(
         self,
@@ -6325,8 +6890,8 @@ class KVHawkWorkspace:
                 "dense_model": self.dense_model,
                 "dense_max_tokens": int(self.dense_max_tokens),
                 "dense_backend": ("onnx_int8" if (self._embedder and not self._embedder.is_hash_test) else (self.dense_model or "none")),
-                "reranker_model": self._reranker.model_id if (self._reranker is not None and self._reranker.is_available) else None,
-                "reranker_active": bool(self._reranker is not None and self._reranker.is_available),
+                "reranker_model": reranker_model_label(self._reranker) if is_reranker_available(self._reranker) else None,
+                "reranker_active": is_reranker_available(self._reranker),
                 "selector_adapter": self.selector_adapter,
                 "selector_adapter_loaded": bool(self._selector_adapter_loaded),
                 "persist_dir": str(self._persist_dir) if self._persist_dir else None,

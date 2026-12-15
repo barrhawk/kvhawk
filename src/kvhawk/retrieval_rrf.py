@@ -43,6 +43,75 @@ _CODE_BODY_HINT_RE = re.compile(
     re.MULTILINE,
 )
 
+# Lane-1 fast-path regexes: stacktraces (`file.py:123`, `File "path", line 42`), error codes, CamelCase / snake_case
+_STACKTRACE_COLON_RE = re.compile(
+    r"([A-Za-z0-9_./\\-]+\.(?:py|pyi|c|cc|cpp|cxx|cu|h|hpp|hh|hxx|go|rs|ts|tsx|js|jsx|java|rb|sh|md)):(\d{1,7})(?::(\d{1,5}))?"
+)
+_STACKTRACE_PY_FILE_RE = re.compile(
+    r'File\s+"([^"]+)"\s*,\s*line\s+(\d{1,7})',
+    re.IGNORECASE,
+)
+_ERROR_CODE_RE = re.compile(
+    r"\b(?:E\d{3,5}|ERR_[A-Z0-9_]{2,}|[A-Z][A-Z0-9_]{2,}_(?:ERR|ERROR|FAILED|TIMEOUT)|"
+    r"(?:Value|Type|Key|Index|Attribute|Runtime|Import|FileNotFound|Permission|Timeout|Connection|OS|HTTP|Syntax)Error|"
+    r"HTTP\s*[45]\d\d|0x[0-9a-fA-F]{4,16})\b"
+)
+_CAMEL_IDENT_RE = re.compile(r"\b(?:[A-Z][a-z0-9]+){2,}[A-Za-z0-9]*\b")
+_SNAKE_IDENT_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+_QUALIFIED_IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+\b")
+
+
+def parse_query_fastpath_signals(query: str) -> dict[str, Any]:
+    """Extract Lane-1 fast-path signals (<1ms): stacktrace file:line, exact identifiers, and error codes."""
+    q = str(query or "").strip()
+    if not q:
+        return {
+            "stacktrace_refs": [],
+            "exact_identifiers": [],
+            "error_codes": [],
+            "has_exact_signal": False,
+        }
+
+    stack_refs: list[dict[str, Any]] = []
+    seen_refs: set[tuple[str, int]] = set()
+    for m in _STACKTRACE_PY_FILE_RE.finditer(q):
+        p = m.group(1).replace("\\", "/").lstrip("./")
+        lno = int(m.group(2))
+        if (p, lno) not in seen_refs:
+            seen_refs.add((p, lno))
+            stack_refs.append({"path": p, "line": lno})
+    for m in _STACKTRACE_COLON_RE.finditer(q):
+        p = m.group(1).replace("\\", "/").lstrip("./")
+        lno = int(m.group(2))
+        if (p, lno) not in seen_refs:
+            seen_refs.add((p, lno))
+            stack_refs.append({"path": p, "line": lno})
+
+    error_codes: list[str] = []
+    seen_err: set[str] = set()
+    for m in _ERROR_CODE_RE.finditer(q):
+        code = m.group(0).strip()
+        if code and code not in seen_err:
+            seen_err.add(code)
+            error_codes.append(code)
+
+    exact_idents: list[str] = []
+    seen_id: set[str] = set()
+    for pat in (_QUALIFIED_IDENT_RE, _CAMEL_IDENT_RE, _SNAKE_IDENT_RE):
+        for m in pat.finditer(q):
+            tok = m.group(0).strip()
+            if tok and tok not in seen_id and tok not in seen_err:
+                seen_id.add(tok)
+                exact_idents.append(tok)
+
+    has_exact = bool(stack_refs or exact_idents or error_codes)
+    return {
+        "stacktrace_refs": stack_refs,
+        "exact_identifiers": exact_idents,
+        "error_codes": error_codes,
+        "has_exact_signal": has_exact,
+    }
+
 
 def classify_retrieval_domain(
     query: str = "",
@@ -99,28 +168,53 @@ def route_retrieval_experts(
     dense_domain: str | None = None,
     wants_docs: bool | None = None,
 ) -> dict[str, Any]:
-    """Compute MoE-Lite expert weights and domain multipliers for code vs docs retrieval.
+    """Compute 3-lane MoE-Lite expert weights for exact/stacktrace, code semantic/AST, and docs retrieval.
+
+    Lane 1 (`exact`): Stacktrace `file:line`, CamelCase/snake_case exact identifiers, error codes.
+    Lane 2 (`code_semantic`): Lexical + Dense + AST code retrieval.
+    Lane 3 (`docs`): Documentation / natural-language intent routing.
 
     Gracefully falls back to lexical + AST routing when ONNX dense models are unavailable.
     """
+    fastpath = parse_query_fastpath_signals(query)
+    exact_active = bool(fastpath["has_exact_signal"])
     domain = "docs" if wants_docs is True else classify_retrieval_domain(query)
-    if domain == "docs":
+
+    if domain == "docs" and not fastpath["stacktrace_refs"] and not fastpath["error_codes"]:
+        w_exact = 0.45 if exact_active else 0.0
         w_lex = 1.25
         w_den = 0.85 if has_dense else 0.0
         w_ast = 0.35 if has_ast else 0.0
         domain_multipliers = {"code": 0.70, "docs": 1.35}
         dense_expert = "prose" if has_dense else "none"
+        primary_lane = "lane3_docs"
     else:
+        if fastpath["stacktrace_refs"] or fastpath["error_codes"] or fastpath["exact_identifiers"]:
+            w_exact = 1.65 if fastpath["stacktrace_refs"] else 1.40
+            primary_lane = "lane1_exact"
+        else:
+            w_exact = 0.0
+            primary_lane = "lane2_code"
         w_lex = 0.65 if has_dense else 1.0
         w_den = (1.45 if dense_domain == "code" else 1.35) if has_dense else 0.0
         w_ast = 1.25 if has_ast else 0.0
         domain_multipliers = {"code": 1.15, "docs": 0.75}
         dense_expert = "code" if (has_dense and dense_domain == "code") else ("hybrid_dense" if has_dense else "none")
+        if fastpath["stacktrace_refs"]:
+            domain = "code"
 
     fallback_mode = "hybrid_moe_rrf" if has_dense else ("lexical+ast" if has_ast else "lexical")
     return {
         "domain": domain,
-        "weights": {"lexical": w_lex, "dense": w_den, "ast": w_ast},
+        "primary_lane": primary_lane,
+        "exact_lane_active": exact_active,
+        "fastpath_signals": fastpath,
+        "lanes": {
+            "lane1_exact": w_exact,
+            "lane2_code": round(w_lex + w_den + w_ast, 4),
+            "lane3_docs": float(domain_multipliers["docs"]) if domain == "docs" else 0.0,
+        },
+        "weights": {"exact": w_exact, "lexical": w_lex, "dense": w_den, "ast": w_ast},
         "domain_multipliers": domain_multipliers,
         "ast_boost": w_ast,
         "dense_expert": dense_expert,

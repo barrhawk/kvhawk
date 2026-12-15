@@ -5,6 +5,7 @@ import ast
 import os
 import platform
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -564,6 +565,71 @@ def render_vs_raw_bench_card(
         f"Est. TTFT speedup: {speedup:.2f}x (prefill token reduction {raw_tok:,} -> {paged_tok:,})",
     ]
     out = "\n".join(tui._box(lines, tui._term_width(), pal, title="KVHawk bench --vs-raw"))
+    if not pal.on or not tui._supports_unicode(sys.stdout):
+        out = "".join(tui._ASCII_MAP.get(c, c) for c in out)
+    return tui._encode_safe(out)
+
+
+def run_git_eval_bench(
+    project_dir: str | Path = ".",
+    *,
+    max_commits: int = 25,
+    top_k: int = 10,
+    reranker: Any = None,
+    export_hard_negatives: str | Path | None = None,
+) -> dict[str, Any]:
+    """Run git-commit localization benchmark and optional hard-negative mining."""
+    from .git_commit_eval import run_git_localization_eval
+
+    return run_git_localization_eval(
+        project_dir,
+        max_commits=max_commits,
+        top_k=top_k,
+        reranker=reranker,
+        export_hard_negatives=export_hard_negatives,
+    )
+
+
+def render_git_eval_bench_card(
+    result: dict[str, Any],
+    *,
+    markdown: bool = False,
+    color: bool | None = None,
+) -> str:
+    """Format git-commit localization eval metrics cleanly (ASCII-safe on cp1252)."""
+    n = int(result.get("tasks_evaluated") or 0)
+    r1 = float(result.get("recall_at_1") or 0.0)
+    r3 = float(result.get("recall_at_3") or 0.0)
+    r5 = float(result.get("recall_at_5") or 0.0)
+    mrr = float(result.get("mrr") or 0.0)
+    p50 = float(result.get("p50_ms") or 0.0)
+    p95 = float(result.get("p95_ms") or 0.0)
+    rr_model = result.get("reranker_model") or "none"
+    hn_path = result.get("hard_negatives_path")
+    hn_cnt = int(result.get("hard_negatives_records") or 0)
+
+    if markdown:
+        lines = [
+            "| Tasks | Recall@1 | Recall@3 | Recall@5 | MRR | p50 | p95 | Reranker |",
+            "|---|---|---|---|---|---|---|---|",
+            f"| {n} | {r1:.4f} | {r3:.4f} | {r5:.4f} | {mrr:.4f} | {p50:.2f} ms | {p95:.2f} ms | {rr_model} |",
+        ]
+        if hn_path:
+            lines.append("")
+            lines.append(f"Hard negatives exported: {hn_cnt} records -> `{hn_path}`")
+        return "\n".join(lines) + "\n"
+
+    from . import tui
+
+    pal = tui._Pal(tui._use_color() if color is None else color)
+    lines = [
+        f"tasks {n} | reranker={rr_model} (applied={result.get('reranker_applied_count', 0)}, skipped={result.get('reranker_skipped_count', 0)})",
+        f"Recall@1={r1:.4f}  Recall@3={r3:.4f}  Recall@5={r5:.4f}  MRR={mrr:.4f}",
+        f"Latency  p50={p50:.2f}ms  p95={p95:.2f}ms  total={float(result.get('elapsed_ms') or 0.0):.1f}ms",
+    ]
+    if hn_path:
+        lines.append(f"Hard negatives: {hn_cnt} records -> {hn_path}")
+    out = "\n".join(tui._box(lines, tui._term_width(), pal, title="KVHawk bench --git-eval"))
     if not pal.on or not tui._supports_unicode(sys.stdout):
         out = "".join(tui._ASCII_MAP.get(c, c) for c in out)
     return tui._encode_safe(out)

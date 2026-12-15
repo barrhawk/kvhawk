@@ -150,6 +150,10 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("--max-tokens", type=int, default=600)
     p.add_argument("--retrieval", action="store_true", help="Run zero-torch retrieval benchmark (lexical vs AST+RRF routing: Recall@5, MRR, p50)")
     p.add_argument("--vs-raw", action="store_true", dest="vs_raw", help="Compare raw full-file stuffing vs KVHawk-paged context (tokens cut, TTFT speedup, Recall@5)")
+    p.add_argument("--git-eval", action="store_true", dest="git_eval", help="Evaluate retrieval on real git commit localization tasks (Recall@1/3/5, MRR, latency)")
+    p.add_argument("--commits", type=int, default=25, help="Max git commits to mine for --git-eval (default: 25)")
+    p.add_argument("--reranker", default=None, help="Optional cross-encoder reranker preset (minilm, bge-base, hawk-code) or .onnx path for --git-eval")
+    p.add_argument("--export-hard-negatives", default=None, dest="export_hard_negatives", help="Write hard-negative mining JSONL for --git-eval")
     p.add_argument("--markdown", action="store_true")
     p.add_argument("--share", action="store_true", help="Print copy-pasteable Markdown rig benchmark block for GitHub Discussions")
     p.add_argument("--json", action="store_true", dest="json")
@@ -420,12 +424,27 @@ def _run_v270(args: Any) -> int | None:
     if cmd == "bench":
         from .bench_cli import (
             render_bench_card,
+            render_git_eval_bench_card,
             render_retrieval_bench_card,
             render_vs_raw_bench_card,
+            run_git_eval_bench,
             run_repo_bench,
             run_retrieval_bench,
             run_vs_raw_bench,
         )
+
+        if getattr(args, "git_eval", False):
+            res = run_git_eval_bench(
+                args.path,
+                max_commits=args.commits,
+                reranker=args.reranker,
+                export_hard_negatives=args.export_hard_negatives,
+            )
+            if args.json:
+                _jprint(res)
+            else:
+                _safe_print(render_git_eval_bench_card(res, markdown=args.markdown))
+            return 0 if res.get("ok", True) else 1
 
         if getattr(args, "vs_raw", False):
             res = run_vs_raw_bench(

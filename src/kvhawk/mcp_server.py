@@ -246,6 +246,16 @@ TOOLS_SPEC = [
                     "description": "Optional list of repo namespaces to search.",
                 },
                 "expand_graph": {"type": "boolean", "default": False, "description": "Expand top hits across 1-hop AST symbol/import edges."},
+                "include_graph_stubs": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Attach compact zero-body signature stubs of 1-hop imported types, callees, and top callers.",
+                },
+                "git_recency_boost": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Gently boost files modified in git working tree or recent 5 commits.",
+                },
                 "path_glob": {"type": "string"},
                 "exclude_glob": {"type": "string"},
                 "include_tests": {"type": "boolean"},
@@ -295,12 +305,44 @@ TOOLS_SPEC = [
                             "line_end": {"type": "integer", "description": "Optional 1-based inclusive ending line number."},
                             "namespace": {"type": "string", "description": "Optional repo/cartridge namespace filter."},
                             "namespaces": {"type": "array", "items": {"type": "string"}},
+                            "match_lines": {
+                                "description": "Optional [start, end] line range to keep Tier-0 full body when detail='focused'.",
+                            },
+                            "match_symbols": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Optional symbol names to keep Tier-0 full body when detail='focused'.",
+                            },
                         },
                         "required": ["rel_path"],
                     },
                 },
                 "namespace": {"type": "string", "description": "Optional default namespace when omitted on a span item."},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
+                "detail": {
+                    "type": "string",
+                    "enum": ["full", "focused", "skeleton"],
+                    "default": "full",
+                    "description": "AST packing tier: 'full' (verbatim), 'focused' (matched full + collapsed signatures), or 'skeleton' (signatures + docstrings).",
+                },
+                "max_tokens": {
+                    "type": "integer",
+                    "description": "Optional hard token budget cap across returned spans (progressively degrades overflow spans to Tier 1/2).",
+                },
+                "include_graph_stubs": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Include compact zero-body signature stubs of 1-hop imported types, callees, and top callers.",
+                },
+                "session_id": {
+                    "type": "string",
+                    "description": "Optional session ID enabling Merkle hash unchanged-stub dedup and unified diff delta responses.",
+                },
+                "force_full": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Bypass session delta dedup and force full span bodies.",
+                },
             },
             "required": ["spans"],
         },
@@ -964,6 +1006,8 @@ class _RemoteKVHawkClient:
         include_tests: bool | None = None,
         ast_kind: str | list[str] | None = None,
         rerank: bool | None = None,
+        include_graph_stubs: bool = False,
+        git_recency_boost: bool = True,
     ) -> dict:
         payload: dict = {"query": query, "top_k": int(top_k)}
         if namespace is not None:
@@ -972,6 +1016,10 @@ class _RemoteKVHawkClient:
             payload["namespaces"] = list(namespaces)
         if expand_graph:
             payload["expand_graph"] = True
+        if include_graph_stubs:
+            payload["include_graph_stubs"] = True
+        if not git_recency_boost:
+            payload["git_recency_boost"] = False
         if path_glob is not None:
             payload["path_glob"] = path_glob
         if exclude_glob is not None:
@@ -1104,6 +1152,33 @@ class _RemoteKVHawkClient:
         if namespaces is not None:
             payload["namespaces"] = list(namespaces)
         return self._req("POST", "/v1/read", payload)
+
+    def read_many(
+        self,
+        spans: list[dict[str, Any]],
+        *,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+        detail: str = "full",
+        max_tokens: int | None = None,
+        include_graph_stubs: bool = False,
+        session_id: str | None = None,
+        force_full: bool = False,
+    ) -> dict:
+        payload: dict[str, Any] = {"spans": spans, "detail": str(detail or "full")}
+        if namespace is not None:
+            payload["namespace"] = namespace
+        if namespaces is not None:
+            payload["namespaces"] = list(namespaces)
+        if max_tokens is not None:
+            payload["max_tokens"] = int(max_tokens)
+        if include_graph_stubs:
+            payload["include_graph_stubs"] = True
+        if session_id is not None:
+            payload["session_id"] = session_id
+        if force_full:
+            payload["force_full"] = True
+        return self._req("POST", "/v1/read_many", payload)
 
     def patch_file(self, path: str) -> dict:
         return self._req("POST", "/v1/patch", {"path": path})
@@ -1363,7 +1438,8 @@ def _format_skew_warning(local_sha: str, remote_sha: str) -> str:
 
 
 _DOGFOOD_MCP_TOOLS = frozenset({
-    "kvhawk_search", "kvhawk_brief", "kvhawk_read", "kvhawk_read_many", "kvhawk_graph", "kvhawk_impact",
+    "kvhawk_search", "kvhawk_locate", "kvhawk_select",
+    "kvhawk_brief", "kvhawk_read", "kvhawk_read_many", "kvhawk_graph", "kvhawk_impact",
     "kvhawk_preflight", "kvhawk_select_tests", "kvhawk_remember", "kvhawk_recall",
     "kvhawk_forget", "kvhawk_handoff", "kvhawk_pickup",
 })
@@ -1411,6 +1487,7 @@ class MCPServer:
         self._agent_bus = agent_bus
         self._store_dir = Path(store_dir).expanduser().resolve() if store_dir is not None else None
         self._active_root: str | None = None
+        self._fallback_session_delta: Any = None
 
     def _dogfood_log(self, tname: Any, targs: Any, out: Any, t0: float, err: Any) -> None:
         """Privacy-safe dogfood row for real work tools. Never raises."""
@@ -1906,6 +1983,27 @@ class MCPServer:
                 raise ValueError("kvhawk_read_many requires a non-empty 'spans' list.")
             default_ns = args.get("namespace")
             default_nss = args.get("namespaces")
+            detail = str(args.get("detail") or "full")
+            max_tokens = int(args["max_tokens"]) if args.get("max_tokens") is not None else None
+            include_graph_stubs = bool(args.get("include_graph_stubs", False))
+            session_id = args.get("session_id")
+            force_full = bool(args.get("force_full", False))
+
+            if hasattr(self.backend, "read_many"):
+                return self.backend.read_many(
+                    raw_spans,
+                    namespace=default_ns,
+                    namespaces=default_nss,
+                    detail=detail,
+                    max_tokens=max_tokens,
+                    include_graph_stubs=include_graph_stubs,
+                    session_id=session_id,
+                    force_full=force_full,
+                )
+
+            from .ast_skeleton import estimate_tokens, pack_spans_skeleton
+            from .session_delta import SessionDeltaCursor
+
             truncated = len(raw_spans) > MAX_READ_MANY_SPANS
             work_spans = raw_spans[:MAX_READ_MANY_SPANS]
             span_results: list[dict[str, Any]] = []
@@ -1923,7 +2021,26 @@ class MCPServer:
                     namespace=ns,
                     namespaces=nss,
                 )
-                span_results.append(dict(span_out) if isinstance(span_out, dict) else {"result": span_out})
+                d_sp = dict(span_out) if isinstance(span_out, dict) else {"result": span_out}
+                if item.get("match_lines") is not None:
+                    d_sp["match_lines"] = item["match_lines"]
+                if item.get("match_symbols") is not None:
+                    d_sp["match_symbols"] = item["match_symbols"]
+                span_results.append(d_sp)
+            tokens_raw = sum(estimate_tokens(str(s.get("text") or "")) for s in span_results)
+            if detail != "full" or max_tokens is not None:
+                sk_out = pack_spans_skeleton(span_results, detail=detail, max_tokens=max_tokens)
+                span_results = sk_out["spans"]
+            if session_id is not None and str(session_id).strip():
+                if self._fallback_session_delta is None:
+                    self._fallback_session_delta = SessionDeltaCursor()
+                span_results, _dm = self._fallback_session_delta.apply(
+                    str(session_id), span_results, force_full=force_full
+                )
+            for s in span_results:
+                s.pop("match_lines", None)
+                s.pop("match_symbols", None)
+            tokens_packed = sum(estimate_tokens(str(s.get("text") or "")) for s in span_results)
             first_sha = next(
                 (s.get("git_head_sha") for s in span_results if isinstance(s, dict) and s.get("git_head_sha")),
                 None,
@@ -1932,6 +2049,10 @@ class MCPServer:
                 "spans": span_results,
                 "n_spans": len(span_results),
                 "git_head_sha": first_sha,
+                "detail": detail,
+                "tokens_raw": tokens_raw,
+                "tokens_packed": tokens_packed,
+                "tokens_saved": max(0, tokens_raw - tokens_packed),
             }
             if truncated:
                 out_many["truncated"] = True
@@ -1953,18 +2074,27 @@ class MCPServer:
                     return self.backend.index_files(files, repo_label=str(local_root), max_blocks=max_b)
             return self.backend.index_repo(args["repo_path"], max_blocks=max_b)
         if name == "kvhawk_locate":
-            return self.backend.locate(
-                args["query"],
-                top_k=int(args.get("top_k", 8)),
-                namespace=args.get("namespace"),
-                namespaces=args.get("namespaces"),
-                expand_graph=bool(args.get("expand_graph", False)),
-                path_glob=args.get("path_glob"),
-                exclude_glob=args.get("exclude_glob"),
-                include_tests=args.get("include_tests"),
-                ast_kind=args.get("ast_kind"),
-                rerank=args.get("rerank"),
-            )
+            loc_kw: dict[str, Any] = {
+                "top_k": int(args.get("top_k", 8)),
+                "namespace": args.get("namespace"),
+                "namespaces": args.get("namespaces"),
+                "expand_graph": bool(args.get("expand_graph", False)),
+                "path_glob": args.get("path_glob"),
+                "exclude_glob": args.get("exclude_glob"),
+                "include_tests": args.get("include_tests"),
+                "ast_kind": args.get("ast_kind"),
+                "rerank": args.get("rerank"),
+            }
+            if args.get("include_graph_stubs"):
+                loc_kw["include_graph_stubs"] = True
+            if "git_recency_boost" in args and not bool(args.get("git_recency_boost", True)):
+                loc_kw["git_recency_boost"] = False
+            try:
+                return self.backend.locate(args["query"], **loc_kw)
+            except TypeError:
+                loc_kw.pop("include_graph_stubs", None)
+                loc_kw.pop("git_recency_boost", None)
+                return self.backend.locate(args["query"], **loc_kw)
         if name == "kvhawk_brief":
             if args.get("task"):
                 return self._get_chief_of_staff().brief(
@@ -2370,15 +2500,16 @@ class MCPServer:
                         n_lines = max(1, int(sp.get("n_lines") or 0))
                         total = int(sp.get("total_indexed_lines") or 0)
                         srv_b = int(sp.get("baseline_tokens_est") or 0)
+                        raw_sp_t = int(sp.get("tokens_raw") or ret_i)
                         if srv_b > 0:
                             base_i = srv_b
                         elif has_est_fn and rp_s:
                             est_b = int(
                                 self.backend.estimate_file_baseline_tokens(rp_s, namespace=sp.get("namespace")) or 0
                             )
-                            base_i = est_b if est_b > 0 else (ret_i * total // n_lines if total > n_lines else ret_i)
+                            base_i = est_b if est_b > 0 else (raw_sp_t * total // n_lines if total > n_lines else raw_sp_t)
                         else:
-                            base_i = ret_i * total // n_lines if total > n_lines else ret_i
+                            base_i = raw_sp_t * total // n_lines if total > n_lines else raw_sp_t
                         file_baselines[fkey] = max(ret_i, base_i)
                     cleaned_spans.append(
                         {

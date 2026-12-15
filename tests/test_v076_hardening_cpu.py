@@ -594,12 +594,20 @@ def test_backpressure_503_and_upstream_retry(tmp_path: Path):
         st_r, body_r = _http_json(
             f"{base}/v1/chat/completions",
             {"model": "mock-gpt", "messages": [{"role": "user", "content": "Refactor checksum.py cleanly."}]},
+            timeout_s=10.0,
         )
         assert st_r == 200
         assert attempt_counter["n"] == 2
         assert body_r["choices"][0]["message"]["content"] == "OK"
 
-        st_st, stats = _http_json(f"{base}/v1/stats")
+        # Wait briefly if handler thread is still unwinding `finally: concurrency_sem.release()`
+        st_st, stats = 503, {}
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            st_st, stats = _http_json(f"{base}/v1/stats", timeout_s=5.0)
+            if st_st != 503:
+                break
+            time.sleep(0.02)
         assert st_st == 200
         assert stats["upstream_retries"] == 1
 

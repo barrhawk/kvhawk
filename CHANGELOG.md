@@ -4,6 +4,15 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.7.7] - 2026-12-15
+
+- **1-Hop AST Symbol & Call-Graph Stubs:** Added `LightweightSymbolGraph` and `SymbolGraphIndex.pack_1hop_stubs(...)` wired into `kvhawk_locate` and `kvhawk_read_many` (`include_graph_stubs=True`) to pack zero-body signature stubs of imported types, callees, and callers in a single round trip.
+- **3-Tier Token-Budgeted AST Skeletonizer:** `kvhawk_read_many` now supports `detail="full" | "focused" | "skeleton"` and `max_tokens` (Tier 0 full body, Tier 1 collapsed signatures/docstrings, Tier 2 1-line outline) with exact token-savings telemetry (`src/kvhawk/ast_skeleton.py`).
+- **3-Lane Query Router & Git-Diff Recency Prior:** Sub-2 ms `lane1_exact` stacktrace/symbol fast path alongside code and docs lanes, plus zero-subprocess index-warmed `git_recency_boost` scoring.
+- **Session-Aware Merkle Delta/Dedup Cursor & Local Miss-Logging:** Per-session `[UNCHANGED]` and unified-diff delta responses in `kvhawk_read_many` and `POST /v1/read_many` (`src/kvhawk/session_delta.py`), plus local `.kvhawk/retrieval_misses.jsonl` weight calibration.
+- **Zero-Torch ONNX Cross-Encoder Reranker & `kvhawk bench --git-eval`:** Plug-and-play `onnx_reranker.py` (`minilm`, `bge-base`, `hawk-code`, or local `.onnx` path with `lane1_exact` bypass) plus real git-commit localization benchmarking (`Recall@1/3/5`, `MRR`, `p50`/`p95` ms, and `--export-hard-negatives`).
+- **Cross-Platform CI Stability:** Hardened three timing-sensitive CPU tests against GitHub-runner CPU jitter (`test_v211_mvcc_ipc_cpu.py`, `test_v076_hardening_cpu.py`, `test_v205_intra_agentic_env_cpu.py`).
+
 ## [2.7.6] - 2026-12-14
 
 - **Cross-Platform CI & Windows/macOS Polish:** ASCII sparkline fallback on non-UTF-8 (`cp1252`) terminals, rebalanced code/docs retrieval routing (Recall@5 `1.00`, MRR `0.80`), and short macOS-safe UDS socket test paths.
