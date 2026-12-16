@@ -154,6 +154,10 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("--commits", type=int, default=25, help="Max git commits to mine for --git-eval (default: 25)")
     p.add_argument("--reranker", default=None, help="Optional cross-encoder reranker preset (minilm, bge-base, hawk-code) or .onnx path for --git-eval")
     p.add_argument("--export-hard-negatives", default=None, dest="export_hard_negatives", help="Write hard-negative mining JSONL for --git-eval")
+    p.add_argument("--soak", action="store_true", help="Run multi-day LSM compaction, sticky-taint & CoW slab-isolation soak benchmark")
+    p.add_argument("--days", type=int, default=7, help="Simulated days for --soak (default: 7)")
+    p.add_argument("--ticks-per-day", type=int, default=288, dest="ticks_per_day", help="Ticks per simulated day for --soak (default: 288)")
+    p.add_argument("--rollbacks", type=int, default=40, help="CoW fork/compact/rollback cycles for --soak (default: 40)")
     p.add_argument("--markdown", action="store_true")
     p.add_argument("--share", action="store_true", help="Print copy-pasteable Markdown rig benchmark block for GitHub Discussions")
     p.add_argument("--json", action="store_true", dest="json")
@@ -426,12 +430,26 @@ def _run_v270(args: Any) -> int | None:
             render_bench_card,
             render_git_eval_bench_card,
             render_retrieval_bench_card,
+            render_soak_bench_card,
             render_vs_raw_bench_card,
             run_git_eval_bench,
             run_repo_bench,
             run_retrieval_bench,
+            run_soak_bench,
             run_vs_raw_bench,
         )
+
+        if getattr(args, "soak", False):
+            res = run_soak_bench(
+                days=args.days,
+                ticks_per_day=args.ticks_per_day,
+                cow_rollbacks=args.rollbacks,
+            )
+            if args.json:
+                _jprint(res)
+            else:
+                _safe_print(render_soak_bench_card(res, markdown=args.markdown))
+            return 0 if res.get("passed", False) else 1
 
         if getattr(args, "git_eval", False):
             res = run_git_eval_bench(

@@ -990,9 +990,15 @@ def _build_handler_class(
             self._req_t0 = time.perf_counter()
             self._req_method = method
             self._structured_logged = False
+            self._acquired_concurrency_slot = False
             parsed = urlsplit(self.path)
             self._req_route = parsed.path or "/"
             return self._req_route, parsed.query
+
+        def _release_concurrency_slot(self) -> None:
+            if getattr(self, "_acquired_concurrency_slot", False) and concurrency_sem is not None:
+                self._acquired_concurrency_slot = False
+                concurrency_sem.release()
 
         def _send_bytes(
             self,
@@ -1034,6 +1040,9 @@ def _build_handler_class(
                 self.send_header("Connection", "close")
             else:
                 self.send_header("Connection", "keep-alive")
+            # Release the concurrency slot before writing response headers so sequential
+            # clients reading the response never race ahead of `finally: release()`.
+            self._release_concurrency_slot()
             self.end_headers()
             self.wfile.write(payload_bytes)
 
@@ -1069,6 +1078,7 @@ def _build_handler_class(
                 self.send_header("Connection", "close")
             else:
                 self.send_header("Connection", "keep-alive")
+            self._release_concurrency_slot()
             self.end_headers()
 
         def _send_json(self, status: int, payload: Any, extra_headers: dict[str, str] | None = None) -> None:
@@ -1193,7 +1203,6 @@ def _build_handler_class(
                     extra_headers={"Allow": "POST, DELETE"},
                 )
                 return
-            acquired_slot = False
             if concurrency_sem is not None and path not in ("/health", "/healthz", "/v1/health", "/v1/kv/stream"):
                 acquired_slot = concurrency_sem.acquire(blocking=False)
                 if not acquired_slot:
@@ -1203,11 +1212,11 @@ def _build_handler_class(
                         extra_headers={"Retry-After": "1"},
                     )
                     return
+                self._acquired_concurrency_slot = True
             try:
                 self._handle_get_inner(path, query_str)
             finally:
-                if acquired_slot and concurrency_sem is not None:
-                    concurrency_sem.release()
+                self._release_concurrency_slot()
 
         def do_DELETE(self) -> None:
             path, _ = self._begin_request("DELETE")
@@ -1366,7 +1375,6 @@ def _build_handler_class(
                 self.close_connection = True
                 self._send_json(403, {"error": f"Forbidden: read-only token cannot access {path}"})
                 return
-            acquired_slot = False
             if concurrency_sem is not None:
                 acquired_slot = concurrency_sem.acquire(blocking=False)
                 if not acquired_slot:
@@ -1377,14 +1385,14 @@ def _build_handler_class(
                         extra_headers={"Retry-After": "1"},
                     )
                     return
+                self._acquired_concurrency_slot = True
             try:
                 if path == "/mcp":
                     self._handle_mcp_post(role)
                 else:
                     self._handle_post_inner(path)
             finally:
-                if acquired_slot and concurrency_sem is not None:
-                    concurrency_sem.release()
+                self._release_concurrency_slot()
 
         def _handle_mcp_post(self, role: str) -> None:
             try:

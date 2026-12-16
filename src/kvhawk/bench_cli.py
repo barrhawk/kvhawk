@@ -633,3 +633,69 @@ def render_git_eval_bench_card(
     if not pal.on or not tui._supports_unicode(sys.stdout):
         out = "".join(tui._ASCII_MAP.get(c, c) for c in out)
     return tui._encode_safe(out)
+
+
+def run_soak_bench(
+    *,
+    days: int = 7,
+    ticks_per_day: int = 288,
+    cow_rollbacks: int = 40,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Run the synthetic 7-day LSM compaction, sticky-taint, and CoW rollback soak."""
+    from .soak_bench import run_compaction_soak_bench
+
+    return run_compaction_soak_bench(
+        days=days,
+        ticks_per_day=ticks_per_day,
+        cow_rollbacks=cow_rollbacks,
+        seed=seed,
+    )
+
+
+def render_soak_bench_card(
+    result: dict[str, Any],
+    *,
+    markdown: bool = False,
+    color: bool | None = None,
+) -> str:
+    """Format 7-day compaction soak & CoW isolation results (ASCII-safe on cp1252)."""
+    days = int(result.get("days") or 0)
+    ticks = int(result.get("total_ticks") or 0)
+    comps = int(result.get("compactions") or 0)
+    max_gen = int(result.get("max_compaction_gen") or 0)
+    rbs = int(result.get("cow_rollbacks") or 0)
+    t_chk = int(result.get("taint_checks") or 0)
+    t_rate = float(result.get("taint_preserved_rate") or 0.0)
+    leaks = int(result.get("slab_leak_count") or 0)
+    leak_mib = float(result.get("leak_mib") or 0.0)
+    d1_ms = float(result.get("day1_mean_tick_ms") or 0.0)
+    dn_ms = float(result.get("dayN_mean_tick_ms") or 0.0)
+    verdict = "PASS" if result.get("passed") else "FAIL"
+
+    if markdown:
+        lines = [
+            "| Metric | Value |",
+            "|---|---|",
+            f"| Verdict | {verdict} |",
+            f"| Duration | {days} days ({ticks} ticks) |",
+            f"| Compactions / Max Gen | {comps} / {max_gen} |",
+            f"| CoW Rollbacks | {rbs} |",
+            f"| Taint Preserved | {t_rate:.4f} ({t_chk} checks) |",
+            f"| Slab Leaks / Mem Delta | {leaks} / {leak_mib:.4f} MiB |",
+            f"| Day1 vs Day{days} Tick Mean | {d1_ms:.4f} ms -> {dn_ms:.4f} ms |",
+        ]
+        return "\n".join(lines) + "\n"
+
+    from . import tui
+
+    pal = tui._Pal(tui._use_color() if color is None else color)
+    lines = [
+        f"verdict={verdict} | {days} days ({ticks} ticks) | total={float(result.get('elapsed_ms') or 0.0):.1f}ms",
+        f"compactions={comps} (max_gen={max_gen}) | cow_rollbacks={rbs} | slab_leaks={leaks} | leak_mib={leak_mib:.4f}",
+        f"taint_checks={t_chk} | taint_preserved_rate={t_rate:.4f} | day1={d1_ms:.4f}ms -> day{days}={dn_ms:.4f}ms",
+    ]
+    out = "\n".join(tui._box(lines, tui._term_width(), pal, title="KVHawk bench --soak"))
+    if not pal.on or not tui._supports_unicode(sys.stdout):
+        out = "".join(tui._ASCII_MAP.get(c, c) for c in out)
+    return tui._encode_safe(out)

@@ -24,7 +24,9 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
+
+from .taint_guard import merge_taint_bits
 
 KV_LSM_COMPACTOR_SCHEMA = "kvhawk.kv_lsm_compactor/v1"
 
@@ -75,6 +77,7 @@ class BlockEntry:
     version: int
     content_sha256: str
     dirty: bool = False
+    tainted: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,6 +118,15 @@ class KVSlabGeneration:
             sorted(bid for bid, entry in self.active_blocks.items() if entry.dirty)
         )
 
+    @property
+    def tainted_count(self) -> int:
+        return sum(1 for entry in self.active_blocks.values() if entry.tainted)
+
+    def tainted_block_ids(self) -> tuple[int, ...]:
+        return tuple(
+            sorted(bid for bid, entry in self.active_blocks.items() if entry.tainted)
+        )
+
     def get_block(self, block_id: int) -> BlockEntry | None:
         if block_id in self.tombstones:
             return None
@@ -137,6 +149,9 @@ class LSMCompactionTelemetry:
     mid_compaction_merges: int = 0
     last_swap_ns: int = 0
     last_compaction_error: str | None = None
+    taint_preserved_count: int = 0
+    taint_violations_detected: int = 0
+    taint_preserved: bool = True
     schema: str = KV_LSM_COMPACTOR_SCHEMA
 
     def to_dict(self) -> dict[str, Any]:
@@ -154,6 +169,9 @@ class LSMCompactionTelemetry:
             "mid_compaction_merges": int(self.mid_compaction_merges),
             "last_swap_ns": int(self.last_swap_ns),
             "last_compaction_error": self.last_compaction_error,
+            "taint_preserved_count": int(self.taint_preserved_count),
+            "taint_violations_detected": int(self.taint_violations_detected),
+            "taint_preserved": bool(self.taint_preserved),
         }
 
 
@@ -164,6 +182,7 @@ class _InflightMutation:
     new_text: str
     content_sha256: str
     is_delete: bool
+    tainted: bool = False
 
 
 class _ReaderThreadStats:
@@ -192,6 +211,9 @@ def _default_extract_fn(dirty_blocks: dict[int, BlockEntry]) -> dict[str, Any]:
         "extracted_versions": {
             bid: entry.version for bid, entry in sorted(dirty_blocks.items())
         },
+        "tainted_block_ids": tuple(
+            sorted(bid for bid, entry in dirty_blocks.items() if entry.tainted)
+        ),
         "built_at_ns": time.time_ns(),
     }
 
@@ -214,6 +236,7 @@ class BackgroundKVLSMCompactor:
         config: LSMCompactionConfig | None = None,
         *,
         initial_blocks: Mapping[int, str] | None = None,
+        initial_tainted_blocks: Sequence[int] | set[int] | frozenset[int] | None = None,
         initial_slab_handle: Any = None,
         extract_fn: Callable[[dict[int, BlockEntry]], Any] | None = None,
         swap_pool0_fn: Callable[[Any], None] | None = None,
@@ -240,24 +263,29 @@ class BackgroundKVLSMCompactor:
         self._compaction_in_flight: bool = False
         self._inflight_ops: list[_InflightMutation] = []
         self._committed_oracle: dict[int, tuple[int, str | None]] = {}
+        self._tainted_oracle: dict[int, bool] = {}
         self._retained_generations: deque[KVSlabGeneration] = deque(
             maxlen=self.config.max_pending_generations
         )
 
+        init_tainted_set = {int(b) for b in (initial_tainted_blocks or ())}
         init_active: dict[int, BlockEntry] = {}
         if initial_blocks:
             for bid, text in sorted(initial_blocks.items()):
                 ib = int(bid)
                 txt = str(text)
                 sha = _sha256_text(txt)
+                is_tainted = ib in init_tainted_set
                 init_active[ib] = BlockEntry(
                     block_id=ib,
                     text=txt,
                     version=0,
                     content_sha256=sha,
                     dirty=False,
+                    tainted=is_tainted,
                 )
                 self._committed_oracle[ib] = (0, sha)
+                self._tainted_oracle[ib] = is_tainted
 
         self._pool0_block_ids: set[int] = set(init_active.keys())
         self._transient_erratum_counts: dict[int, int] = {}
@@ -317,6 +345,9 @@ class BackgroundKVLSMCompactor:
                 mid_compaction_merges=t.mid_compaction_merges,
                 last_swap_ns=t.last_swap_ns,
                 last_compaction_error=t.last_compaction_error,
+                taint_preserved_count=t.taint_preserved_count,
+                taint_violations_detected=t.taint_violations_detected,
+                taint_preserved=(t.taint_violations_detected == 0),
             )
 
     def acquire_snapshot(self) -> KVSlabGeneration:
@@ -358,6 +389,8 @@ class BackgroundKVLSMCompactor:
         block_id: int,
         new_text: str = "",
         is_delete: bool = False,
+        *,
+        tainted: bool = False,
     ) -> KVSlabGeneration:
         """Record a foreground update/insert or tombstone delete into the `.kvlayer` delta."""
         bid = int(block_id)
@@ -379,6 +412,7 @@ class BackgroundKVLSMCompactor:
             new_active = dict(cur.active_blocks)
             new_tombstones = set(cur.tombstones)
             new_erratum = cur.erratum_count
+            effective_tainted = False
 
             if is_delete:
                 new_active.pop(bid, None)
@@ -391,7 +425,10 @@ class BackgroundKVLSMCompactor:
                     removed_transient = self._transient_erratum_counts.pop(bid, 0)
                     new_erratum = max(0, new_erratum - removed_transient)
                 self._committed_oracle[bid] = (seq, None)
+                self._tainted_oracle[bid] = False
             else:
+                prev_entry = cur.active_blocks.get(bid)
+                effective_tainted = merge_taint_bits([prev_entry, bool(tainted)])
                 new_tombstones.discard(bid)
                 new_active[bid] = BlockEntry(
                     block_id=bid,
@@ -399,6 +436,7 @@ class BackgroundKVLSMCompactor:
                     version=seq,
                     content_sha256=sha,
                     dirty=True,
+                    tainted=effective_tainted,
                 )
                 new_erratum += 1
                 if bid not in self._pool0_block_ids:
@@ -406,6 +444,7 @@ class BackgroundKVLSMCompactor:
                         self._transient_erratum_counts.get(bid, 0) + 1
                     )
                 self._committed_oracle[bid] = (seq, sha)
+                self._tainted_oracle[bid] = effective_tainted
 
             next_gen = KVSlabGeneration(
                 generation_id=gen_id,
@@ -428,6 +467,7 @@ class BackgroundKVLSMCompactor:
                         new_text=txt,
                         content_sha256=sha,
                         is_delete=bool(is_delete),
+                        tainted=effective_tainted,
                     )
                 )
 
@@ -436,6 +476,27 @@ class BackgroundKVLSMCompactor:
         if trigger:
             self._wake_event.set()
         return next_gen
+
+    def merge_blocks(
+        self,
+        target_block_id: int,
+        source_block_ids: Sequence[int],
+        merged_text: str,
+        *,
+        tainted: bool = False,
+    ) -> KVSlabGeneration:
+        """Merge source blocks into `target_block_id` while enforcing sticky taint provenance."""
+        snap = self._current_generation
+        sources: list[Any] = [snap.active_blocks.get(int(sid)) for sid in source_block_ids]
+        sources.append(snap.active_blocks.get(int(target_block_id)))
+        sources.append(bool(tainted))
+        sticky_tainted = merge_taint_bits(sources)
+        return self.record_mutation(
+            int(target_block_id),
+            merged_text,
+            is_delete=False,
+            tainted=sticky_tainted,
+        )
 
     def compact_once(self, *, force: bool = False) -> bool:
         """Execute one deterministic LSM compaction + atomic Pool 0 swap cycle.
@@ -510,6 +571,7 @@ class BackgroundKVLSMCompactor:
                             version=entry.version,
                             content_sha256=entry.content_sha256,
                             dirty=False,
+                            tainted=bool(entry.tainted),
                         )
                         for bid, entry in base_gen.active_blocks.items()
                     }
@@ -532,12 +594,15 @@ class BackgroundKVLSMCompactor:
                                 merged_erratum = max(0, merged_erratum - removed)
                         else:
                             merged_tombstones.discard(op.block_id)
+                            prev_merged = merged_blocks.get(op.block_id)
+                            sticky_taint = merge_taint_bits([prev_merged, op.tainted])
                             merged_blocks[op.block_id] = BlockEntry(
                                 block_id=op.block_id,
                                 text=op.new_text,
                                 version=op.seq,
                                 content_sha256=op.content_sha256,
                                 dirty=True,
+                                tainted=sticky_taint,
                             )
                             merged_erratum += 1
                             if op.block_id not in compacted_pool0_ids:
@@ -545,11 +610,14 @@ class BackgroundKVLSMCompactor:
                                     merged_transient_counts.get(op.block_id, 0) + 1
                                 )
 
-                    # Audit LSM merge invariants against the committed write oracle.
+                    # Audit LSM merge invariants & sticky-taint provenance against committed oracle.
                     lost = 0
+                    taint_violations = 0
+                    taint_preserved_now = 0
                     prunable_deleted_ids: list[int] = []
                     for bid, (exp_seq, exp_sha) in self._committed_oracle.items():
                         actual = merged_blocks.get(bid)
+                        exp_tainted = bool(self._tainted_oracle.get(bid, False))
                         if exp_sha is None:
                             if actual is not None:
                                 lost += 1
@@ -562,10 +630,19 @@ class BackgroundKVLSMCompactor:
                                 or actual.content_sha256 != exp_sha
                             ):
                                 lost += 1
+                            elif exp_tainted:
+                                if actual.tainted:
+                                    taint_preserved_now += 1
+                                else:
+                                    taint_violations += 1
                     if not merged_tombstones.isdisjoint(merged_blocks):
                         self._telemetry.stale_reads_detected += 1
                     if lost > 0:
                         self._telemetry.lost_writes_detected += lost
+                    if taint_violations > 0:
+                        self._telemetry.taint_violations_detected += taint_violations
+                        self._telemetry.taint_preserved = False
+                    self._telemetry.taint_preserved_count += taint_preserved_now
 
                     swap_t0 = time.perf_counter_ns()
                     self._swap_pool0_fn(new_handle)
@@ -576,6 +653,7 @@ class BackgroundKVLSMCompactor:
                     if lost == 0:
                         for dead_bid in prunable_deleted_ids:
                             self._committed_oracle.pop(dead_bid, None)
+                            self._tainted_oracle.pop(dead_bid, None)
 
                     prev_gen = self._current_generation
                     self._generation_id += 1

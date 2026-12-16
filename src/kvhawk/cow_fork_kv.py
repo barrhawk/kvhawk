@@ -388,6 +388,7 @@ class CoWKVTree:
             bf16_nb = int(bf16_nbytes) if bf16_nbytes is not None else tc * self.bytes_per_token_bf16
             ptr_val = int(dptr) if dptr is not None else _infer_payload_data_ptr(payload, pid)
             digest = _compute_content_digest(payload, pid)
+            stored_payload = dict(payload) if isinstance(payload, dict) else payload
             page = KVSegmentPage(
                 page_id=pid,
                 file_key=fk,
@@ -396,7 +397,7 @@ class CoWKVTree:
                 bf16_equiv_nbytes=bf16_nb,
                 is_base=True,
                 refcount=1,
-                payload=payload,
+                payload=stored_payload,
                 data_ptr=ptr_val,
                 content_digest=digest,
                 generation_id=0,
@@ -428,7 +429,7 @@ class CoWKVTree:
             parent_branch_id=None,
             tenant_id=tenant_id,
             generation_id=0,
-            virtual_map=virtual_map,
+            virtual_map=dict(virtual_map),
             commits=[snap],
             commit_index={cid: 0},
             page_table_mac=mac,
@@ -474,7 +475,7 @@ class CoWKVTree:
             new_page_id=None,
             replaced_page_id=None,
             generation_id=0,
-            virtual_map=vmap,
+            virtual_map=dict(vmap),
             page_table_mac=mac,
             timestamp_ns=now_ns,
         )
@@ -533,6 +534,7 @@ class CoWKVTree:
         )
         ptr_val = int(data_ptr) if data_ptr is not None else _infer_payload_data_ptr(new_segment_kv, new_pid)
         digest = _compute_content_digest(new_segment_kv, new_pid)
+        stored_payload = dict(new_segment_kv) if isinstance(new_segment_kv, dict) else new_segment_kv
 
         new_page = KVSegmentPage(
             page_id=new_pid,
@@ -542,7 +544,7 @@ class CoWKVTree:
             bf16_equiv_nbytes=bf16_nb,
             is_base=False,
             refcount=1,
-            payload=new_segment_kv,
+            payload=stored_payload,
             data_ptr=ptr_val,
             content_digest=digest,
             generation_id=new_gen,
@@ -576,7 +578,7 @@ class CoWKVTree:
             page_table_mac=mac,
             timestamp_ns=now_ns,
         )
-        st.virtual_map = new_vmap
+        st.virtual_map = dict(new_vmap)
         st.generation_id = new_gen
         st.page_table_mac = mac
         st.cached_pt_u64 = pt_u64
@@ -584,6 +586,97 @@ class CoWKVTree:
         st.commit_index[cid] = len(st.commits)
         st.commits.append(snap)
         return snap
+
+    def evict_delta_segment(self, branch_id: str, file_key: str) -> KVCommitSnapshot:
+        """Evict a branch-local delta for `file_key` back to its base page without mutating parent slabs."""
+        if branch_id not in self._branches:
+            raise KeyError(f"Unknown branch {branch_id!r}")
+        if branch_id == self._base_branch_id:
+            raise PermissionError("Cannot evict segments from immutable base branch.")
+        st = self._branches[branch_id]
+        if file_key not in st.virtual_map:
+            raise KeyError(f"Unknown file_key {file_key!r} in branch {branch_id!r}")
+        self._verify_branch_state(st)
+
+        base_st = self._branches.get(self._base_branch_id) if self._base_branch_id is not None else None
+        restore_pid = (
+            base_st.virtual_map[file_key]
+            if base_st is not None and file_key in base_st.virtual_map
+            else st.commits[0].virtual_map[file_key]
+        )
+        old_pid = st.virtual_map[file_key]
+        new_gen = st.generation_id + 1
+        new_vmap = dict(st.virtual_map)
+        new_vmap[file_key] = restore_pid
+        self._incref_map(new_vmap)
+
+        cid = self._next_commit_id(branch_id)
+        mac, pt_u64, total_tokens = self._sign_branch(st.tenant_id, branch_id, new_vmap, generation_id=new_gen)
+        now_ns = time.perf_counter_ns()
+        snap = KVCommitSnapshot(
+            commit_id=cid,
+            branch_id=branch_id,
+            parent_commit_id=st.commits[-1].commit_id,
+            mutated_file_key=file_key,
+            new_page_id=restore_pid,
+            replaced_page_id=old_pid,
+            generation_id=new_gen,
+            virtual_map=dict(new_vmap),
+            page_table_mac=mac,
+            timestamp_ns=now_ns,
+        )
+        st.virtual_map = dict(new_vmap)
+        st.generation_id = new_gen
+        st.page_table_mac = mac
+        st.cached_pt_u64 = pt_u64
+        st.cached_total_tokens = total_tokens
+        st.commit_index[cid] = len(st.commits)
+        st.commits.append(snap)
+        return snap
+
+    def compact_branch(self, branch_id: str, *, keep_base_commit: bool = True) -> dict[str, Any]:
+        """Compact intermediate branch commit snapshots with defensive shallow-copy isolation."""
+        if branch_id not in self._branches:
+            raise KeyError(f"Unknown branch {branch_id!r}")
+        if branch_id == self._base_branch_id:
+            raise PermissionError("Cannot compact immutable base branch.")
+        st = self._branches[branch_id]
+        min_commits = 2 if keep_base_commit else 1
+        if len(st.commits) <= min_commits:
+            return {
+                "branch_id": branch_id,
+                "commits_compacted": 0,
+                "freed_page_ids": [],
+                "freed_pages_count": 0,
+                "freed_bytes": 0,
+                "remaining_commits": len(st.commits),
+            }
+
+        if keep_base_commit:
+            kept = [st.commits[0], st.commits[-1]]
+            dropped = st.commits[1:-1]
+        else:
+            kept = [st.commits[-1]]
+            dropped = st.commits[:-1]
+
+        freed_ids: list[str] = []
+        freed_bytes = 0
+        for snap in dropped:
+            f_ids, f_nb = self._decref_map(dict(snap.virtual_map))
+            freed_ids.extend(f_ids)
+            freed_bytes += f_nb
+
+        st.commits = list(kept)
+        st.commit_index = {c.commit_id: idx for idx, c in enumerate(st.commits)}
+        st.virtual_map = dict(st.commits[-1].virtual_map)
+        return {
+            "branch_id": branch_id,
+            "commits_compacted": len(dropped),
+            "freed_page_ids": freed_ids,
+            "freed_pages_count": len(freed_ids),
+            "freed_bytes": freed_bytes,
+            "remaining_commits": len(st.commits),
+        }
 
     def rollback(self, branch_id: str, commit_id: str) -> dict[str, Any]:
         """`O(1)` instant rollback (`< 50 us`), restoring prior virtual map and freeing orphaned deltas."""

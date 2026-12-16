@@ -394,6 +394,19 @@ def main(argv: list[str] | None = None):
     )
     add_proxy_arguments(p_proxy)
 
+    p_gbnf = sub.add_parser("gbnf", help="Gemma-4 native tool-call GBNF compiler and argument healer")
+    gbnf_sub = p_gbnf.add_subparsers(dest="gbnf_cmd", required=True)
+    p_gbnf_compile = gbnf_sub.add_parser("compile", help="Compile OpenAI/JSON-Schema tools JSON into Gemma-4 .gbnf grammar")
+    p_gbnf_compile.add_argument("--tools", required=True, help="Path to tools schema JSON file")
+    p_gbnf_compile.add_argument("--out", default=None, help="Output .gbnf file path (prints to stdout if omitted)")
+    p_gbnf_compile.add_argument("--no-parallel", action="store_true", help="Disallow multiple parallel tool calls per turn")
+    p_gbnf_compile.add_argument("--force-tool", action="store_true", help="Disable direct-text abstention branch")
+    p_gbnf_heal = gbnf_sub.add_parser("heal", help="Parse, heal minor key/enum typos, and validate Gemma-4 tool calls")
+    p_gbnf_heal.add_argument("--tools", required=True, help="Path to tools schema JSON file")
+    p_gbnf_heal.add_argument("--text", required=True, help="Raw Gemma-4 tool-call text or JSON payload")
+    p_gbnf_heal.add_argument("--max-edit-distance", type=int, default=2, help="Max Levenshtein distance for key/enum repair (default: 2)")
+    p_gbnf_heal.add_argument("--json", action="store_true", help="Emit structured JSON result")
+
     args = ap.parse_args(argv)
     if args.cmd is None:
         from .tui import run_skipcutscene, run_walkthrough
@@ -424,6 +437,50 @@ def main(argv: list[str] | None = None):
         from .proxy_server import run_proxy_cli
 
         sys.exit(run_proxy_cli(args))
+
+    if args.cmd == "gbnf":
+        from .gemma4_gbnf import compile_gemma4_tools_to_gbnf, heal_and_validate_tool_calls
+
+        raw_tools = json.loads(Path(args.tools).read_text(encoding="utf-8"))
+        if isinstance(raw_tools, dict):
+            tools_list = raw_tools["tools"] if "tools" in raw_tools else [raw_tools]
+        else:
+            tools_list = list(raw_tools)
+
+        if args.gbnf_cmd == "compile":
+            gbnf_txt = compile_gemma4_tools_to_gbnf(
+                tools_list,
+                allow_parallel=not bool(args.no_parallel),
+                allow_text_abstention=not bool(args.force_tool),
+            )
+            if args.out:
+                out_path = Path(args.out)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(gbnf_txt, encoding="utf-8")
+                print(f"Wrote Gemma-4 GBNF grammar ({len(gbnf_txt)} bytes) -> {out_path}")
+            else:
+                sys.stdout.write(gbnf_txt)
+            return
+
+        if args.gbnf_cmd == "heal":
+            healed, err = heal_and_validate_tool_calls(
+                args.text,
+                tools_list,
+                max_edit_distance=int(args.max_edit_distance),
+            )
+            ok = err is None
+            if args.json:
+                _print_json({"ok": ok, "calls": healed, "error": err})
+            else:
+                if ok:
+                    print(f"OK: healed {len(healed)} tool call(s)")
+                    for c in healed:
+                        print(f"  {c['name']}({json.dumps(c['arguments'])})")
+                else:
+                    print(f"REJECTED: {err}")
+            if not ok:
+                sys.exit(1)
+            return
 
     if args.cmd == "daemon":
         from .server import main as server_main

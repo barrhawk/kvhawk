@@ -1,8 +1,13 @@
-# Byte-compiled / cache
+# Byte-compiled / caches
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
 
 # Virtual environments & build outputs
 .venv/
@@ -11,13 +16,47 @@ venv/
 dist/
 build/
 
-# Large KV shards & ephemeral cartridges
+# Secrets & credentials
+.env
+.env.*
+!.env.example
+.pypirc
+*.pypirc
+*.pem
+*.key
+secrets/
+
+# Model weights, ONNX exports & large KV shards
 *.bin
+*.onnx
+*.onnx.data
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.ckpt
 *.kvrepo/
 /tmp/
 
-# Local agent / workspace state (untracked)
+# Local runtime DBs, logs & mined training dumps
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*hard_negatives*.jsonl
+dogfood*.jsonl
+
+# OS, editor & local agent workspace state
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
 .mcp.json
 .kvhawk/
 .cursor/
 .gemini/
+.claude/
+.codex/
+.opencode/

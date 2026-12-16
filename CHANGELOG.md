@@ -4,6 +4,14 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.7.8] - 2026-12-16
+
+- **Gemma-4 Native Tool-Call GBNF Compiler & Argument Healer (`kvhawk gbnf`):** Zero-torch schema-to-GBNF compiler (`compile_gemma4_tools_to_gbnf`, `Gemma4ToolPrefixAcceptor`), parser, and Levenshtein `<= 2` key/enum argument healer (`kvhawk gbnf compile` / `kvhawk gbnf heal`, `src/kvhawk/gemma4_gbnf.py`).
+- **Cryptographic Sticky-Taint Provenance Guard (`taint_guard.py`):** AES-256-GCM AAD `taint_bit` binding (`seal_tainted_block` / `open_tainted_block`) rejecting taint-laundering & bit flips (`InvalidTag`), plus sticky merge invariant (`tainted |= any(src.tainted)`) wired through `kv_lsm_compactor.py`.
+- **7-Day Compaction Soak & CoW Slab-Isolation Gate (`kvhawk bench --soak`):** Defensive `dict(...)` shallow-copy isolation across `CoWKVTree` fork/commit/rollback/evict/compact plus a fast deterministic 7-day soak (`2,016` ticks, `40` CoW rollbacks, `0` slab leaks, `100%` taint preserved; `src/kvhawk/soak_bench.py`).
+- **HTTP Concurrency Race Fix (`server.py`):** Released `concurrency_sem` immediately before `end_headers()` to eliminate sequential-client `503` races under `max_concurrent_requests=1`.
+- **Refreshed `README.md` & Hardened `.gitignore`:** Added PyPI downloads badge, refreshed 3-Persona hero/workflows for `v2.7.8`, and expanded `.gitignore` for secrets, model weights, local DBs, logs, and agent dirs.
+
 ## [2.7.7] - 2026-12-15
 
 - **1-Hop AST Symbol & Call-Graph Stubs:** Added `LightweightSymbolGraph` and `SymbolGraphIndex.pack_1hop_stubs(...)` wired into `kvhawk_locate` and `kvhawk_read_many` (`include_graph_stubs=True`) to pack zero-body signature stubs of imported types, callees, and callers in a single round trip.

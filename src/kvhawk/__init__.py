@@ -343,10 +343,30 @@ from .ridge_kv_bridge import (
     unapply_rope_torch,
 )
 from .symbol_graph import SymbolGraphIndex
+from .gemma4_gbnf import (
+    GEMMA4_GBNF_SCHEMA,
+    Gemma4ToolPrefixAcceptor,
+    compile_gemma4_tools_to_gbnf,
+    find_missing_or_placeholder_required,
+    heal_and_validate_tool_calls,
+    is_placeholder_value,
+    parse_gemma4_tool_calls,
+    validate_tool_call_arguments,
+)
+from .soak_bench import SOAK_BENCH_SCHEMA, run_compaction_soak_bench
+from .taint_guard import (
+    TAINT_GUARD_SCHEMA,
+    SealedTaintBlock,
+    TaintIntegrityError,
+    merge_taint_bits,
+    open_tainted_block,
+    run_taint_integrity_self_test,
+    seal_tainted_block,
+)
 from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
-__version__ = "2.7.7"
+__version__ = "2.7.8"
 
 from .facade import DailyWorkspace, open_workspace  # noqa: E402
 
@@ -626,6 +646,23 @@ __all__ = [
     "low_rank_frobenius_norm",
     "low_rank_spectral_norm",
     "quantize_3bit_groupwise",
+    "GEMMA4_GBNF_SCHEMA",
+    "Gemma4ToolPrefixAcceptor",
+    "compile_gemma4_tools_to_gbnf",
+    "parse_gemma4_tool_calls",
+    "is_placeholder_value",
+    "find_missing_or_placeholder_required",
+    "validate_tool_call_arguments",
+    "heal_and_validate_tool_calls",
+    "TAINT_GUARD_SCHEMA",
+    "TaintIntegrityError",
+    "SealedTaintBlock",
+    "seal_tainted_block",
+    "open_tainted_block",
+    "merge_taint_bits",
+    "run_taint_integrity_self_test",
+    "SOAK_BENCH_SCHEMA",
+    "run_compaction_soak_bench",
     *_LAZY_GPU_EXPORTS.keys(),
 ]
 

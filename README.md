@@ -1,8 +1,9 @@
 # KVHawk
 
 [![PyPI](https://img.shields.io/pypi/v/kvhawk?color=0ea5e9&label=PyPI)](https://pypi.org/project/kvhawk/)
+[![PyPI Downloads](https://img.shields.io/pypi/dm/kvhawk?color=10b981&label=downloads)](https://pypi.org/project/kvhawk/)
 [![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v2.7.1%20KV--Space%20IDE%20%2B%20Daily%20Driver%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.7.8%20GBNF%20%2B%20Sticky--Taint%20%2B%20Daily%20Driver%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
@@ -13,23 +14,24 @@ Mount, patch, fork, inhibit, and hand off live AI working memory, from zero-GPU 
 
 ---
 
-**v2.7.1 — `kvhawk top` KV-Space IDE (`--demo3` `KV_GREP` / `IRQ_ACK`) + Daily Driver & Dogfood Suite + Plato's Light**
+**v2.7.8 — Zero-GPU AST Symbol-Graph + 3-Tier Skeletonizer + Merkle Delta (`98–99.5%` Token Savings) · Gemma-4 GBNF + `kvhawk proxy` · AES-256-GCM Sticky-Taint + 7-Day Soak · `kvhawk top` Live SSE + Plato's Light**
 
 ## 30-Second Daily Driver (0 GPU — Cloud CLIs & Local AIs)
 
-KVHawk pre-compiles your repo into AST blocks and persistent "superfact" memory, so Claude Code, Cursor, Antigravity (`agy`), Hermes, Codex, and Ollama/local LLMs stop re-reading and re-tokenizing whole files every turn. Pure CPU (ONNX INT8 + Tree-sitter), zero PyTorch.
+KVHawk pre-compiles your repo into 1-hop AST symbol graphs, 3-tier token-budgeted skeletons, and persistent "superfact" memory with session Merkle delta dedup (**`98–99.5%` measured token savings**), so Claude Code, Cursor, OpenCode, Antigravity (`agy`), Hermes, Codex, and Ollama/`llama.cpp` stop re-reading and re-tokenizing whole files every turn. Pure CPU (ONNX INT8 + Tree-sitter), zero PyTorch.
 
-### Pick Your Workflow (TUI Step 0)
+### Pick Your Workflow
 
-| Persona | Who It Is For | Tailored 3-Command Flow |
+| Persona | Who It Is For | Core Commands & Capabilities |
 | :--- | :--- | :--- |
-| **`[1] Coding Agents (0 GPU)`** *(default)* | Claude Code, Cursor, Codex, Antigravity (`agy`), Hermes | `kvhawk brief` · `kvhawk handoff --to codex` · `kvhawk test --base HEAD --run` |
-| **`[2] Local LLM Builder`** | Ollama, `llama.cpp`, LM Studio, Open WebUI | `kvhawk prompt --local` (`<350`-tok) · `kvhawk up .` · `kvhawk brief` |
-| **`[3] KV-Native / Research`** | 3-bit `.kvimage` / `.kvlight`, Triton mount, CoW fork & Plato's Light | `kvhawk demo --gpu` · `kvhawk build . -t repo:v1` · `audit_platos_light_receipts.py` |
+| **`[1] Coding Agents (0 GPU)`** *(default)* | Claude Code, OpenCode, Cursor, Codex, Antigravity (`agy`), Hermes | `kvhawk up --auto` · `kvhawk top` *(live SSE + multi-agent `Tab` switcher)* · `kvhawk statusline` · `kvhawk scope` · 1-hop AST symbol-graph stubs + 3-tier skeletonizer + session Merkle delta dedup (**`98–99.5%` savings**) · zero-torch ONNX cross-encoder reranker (`KVHAWK_RERANKER`) |
+| **`[2] Local LLM Builders`** | Ollama, `llama.cpp`, `llama-server`, LM Studio, Open WebUI | `kvhawk proxy --upstream http://localhost:11434 --max-ctx 8192` · `kvhawk gbnf compile` / `kvhawk gbnf heal` *(Gemma-4 native tool-call GBNF compiler + Levenshtein `<=2` argument healer)* · `kvhawk bench --vs-raw` |
+| **`[3] Systems / Security / Research`** | Provenance security, CoW virtual memory, 3-bit `.kvimage`/`.kvlight` & Plato's Light | Cryptographic AES-256-GCM AAD sticky-taint provenance guard (`taint_guard.py`) · `kvhawk bench --soak --days 7` *(`2,016` ticks, `40` CoW rollbacks, `0` slab leaks, `100%` taint preserved)* · `kvhawk bench --git-eval --export-hard-negatives` |
 
 ```bash
 pip install kvhawk
-kvhawk                      # guided walkthrough (Step 0 persona + Steps 1-3; or kvhawk --skipcutscene)
+kvhawk up --auto            # auto-detect coding agents, wire MCP, warm AST index & start gateway
+kvhawk                      # or run guided walkthrough (Step 0 persona + Steps 1-3; or kvhawk --skipcutscene)
 ```
 
 0. **Pick your persona:** `[1] Coding Agents (0 GPU)`, `[2] Local LLM Builder`, or `[3] KV-Native / Research` (persisted in `~/.kvhawk/config.json` so `--skipcutscene` remembers it).
@@ -58,32 +60,32 @@ handoff kvp_fc86630b114a: agent -> codex (hmac ok, 153 B)
   pickup: kvhawk pickup --agent codex
 ```
 
-### Daily Commands & Python API
+### Daily Commands & Quickstart Recipes
 
 ```bash
-kvhawk top --demo3                     # AI-native KV-Space IDE (--demo1, --demo2, --demo3, --popthehood)
-kvhawk brief "fix login timeout"        # compact, disk-verified context pack + token-savings footer
-kvhawk scope . --out brain.html         # interactive HTML brain scan & symbol-graph map
-kvhawk bench .                          # local context-savings & latency benchmark
-kvhawk check --base main                # pre-commit impact, secret-wall & contract check
-kvhawk handoff "auth half done" --to codex   # signed handoff to another agent
-kvhawk pickup --agent codex             # ...picked up on the other side
-kvhawk relay                            # multi-agent KV/context relay & algebra (`kvhawk algebra`, `kvhawk audit`)
-kvhawk impact --base main               # blast radius of your diff
-kvhawk test --base main --run           # run only the affected tests
-kvhawk remember "tokens expire in 15m"  # durable repo invariant (survives /compact)
-kvhawk recall tokens
-kvhawk calibrate                        # measure GO/CONDITIONAL/NO-GO savings on your repo
-kvhawk watch                            # live background dogfood & watcher telemetry
-kvhawk ollama wrap                      # wrap local Ollama / Hermes / Open WebUI workflows
-kvhawk install-skills --dry-run         # preview target paths + create/update/unchanged actions (0 writes)
-kvhawk install-skills                   # write SKILL.md / Cursor rule / AGENTS.md for your clients
-kvhawk prompt --local                   # <350-tok system prompt for Ollama / LM Studio / llama.cpp
+# [1] Coding Agents (0 GPU)
+kvhawk up --auto                       # auto-detect agents, wire MCP, warm index & start gateway
+kvhawk top                             # live SSE telemetry + multi-agent Tab switcher (--demo1/2/3, --popthehood)
+kvhawk statusline --format plain       # 1-line token-savings ticker (Claude Code / tmux / Starship / JSON)
+kvhawk scope add src/                  # pin monorepo hot subdir (1.35x boost); `kvhawk scope . --out brain.html`
+KVHAWK_RERANKER=minilm kvhawk brief "fix login timeout"  # optional zero-torch ONNX cross-encoder reranking
+kvhawk handoff "auth half done" --to codex   # signed handoff (`kvhawk pickup --agent codex`)
+kvhawk test --base main --run          # run only AST-impacted tests (`kvhawk check --base main`)
+
+# [2] Local LLM Builders
+kvhawk proxy --upstream http://localhost:11434 --max-ctx 8192  # OpenAI/Ollama proxy + compaction & SSE
+kvhawk gbnf compile --tools tools.json --out tools.gbnf        # Gemma-4 native tool-call GBNF compiler
+kvhawk gbnf heal --tools tools.json --text "$RAW_CALL"         # Levenshtein <=2 key/enum argument healer
+kvhawk bench --vs-raw                                          # raw full-file stuffing vs KVHawk-paged proof
+
+# [3] Systems / Security / Research
+kvhawk bench --soak --days 7                                   # 2,016 ticks, 40 CoW rollbacks, 0 slab leaks, 100% taint
+kvhawk bench --git-eval --export-hard-negatives hard_negs.jsonl # real git-commit localization Recall@1/3/5 + MRR
 ```
 
 ```python
 import kvhawk
-ws = kvhawk.open(".")                   # lazy, CPU-only
+ws = kvhawk.open(".")                   # lazy, CPU-only (Zero-PyTorch)
 print(ws.brief("fix login timeout")["context_packet"])
 ```
 
@@ -102,19 +104,21 @@ Every time you switch models, restart a coding session, or hand off a task betwe
 - **Fork and roll back in microseconds:** Spawn isolated copy-on-write agent branches in `25–44 µs` without duplicating VRAM.
 - **Zero-GPU local runtime + skeptic auditor included:** `pip install kvhawk` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`) and MCP server with zero PyTorch dependency; cloning the repo also includes the zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
 
-### What is new in `v2.7.0` & Plato's Light (`v2.4.5`–`v2.7.0`)
+### What is new in `v2.7.8` & Plato's Light (`v2.4.5`–`v2.7.8`)
 
-`v2.7.0` unifies the `kvhawk-top` v0.4.0 AI-native KV-Space IDE, full daily-driver & dogfood tooling, and new public silicon receipts on top of `v2.6.0`'s zero-GPU daily driver and `v2.4.5`'s Plato's Light breakthroughs:
+`v2.7.8` builds on `v2.7.0`–`v2.7.7` to unify Gemma-4 native GBNF tooling, AES-256-GCM sticky-taint security, 1-hop AST symbol-graph & Merkle delta context packing, transparent local-LLM proxying, and live SSE multi-agent telemetry:
 
-- **`kvhawk top` / `kvhawk-top` v0.4.0 AI-Native KV-Space IDE (`src/kvhawk/top/`):** Zero-PyTorch dual-mode TUI (`utility` + 24-bit TrueColor Braille `max`), interactive demos (`--demo1` Superthread + HeadMem Sonar, `--demo2` Async Whisker + Taint Firewall + `.kvnots`, `--demo3` `KV_GREP` `< 1.5 ms` / `20,764×` HeadMem Sonar → silent `KV_WAIT` / `25 µs` `CoWKVTree` spec fork → Zone-1 `3.8 ms` splice + `0.075 ms` `IRQ_ACK` → `t=33` zero-restart resume), `--popthehood` zero-config discovery, Zone-1 IRQ badge & `< 5 ms` critical-path pause readout, and a 16-tool AI-Scientist MCP server (`--mcp`).
-- **Daily-Driver, Showstoppers & Dogfood Suite (`src/kvhawk/{cli_daily,dogfood,scope_viz,bench_cli,precommit_check,kv_algebra,updater}.py`, `integrations/`):** `kvhawk scope` interactive HTML brain scan, `kvhawk bench`, `kvhawk check`, `kvhawk relay`, `kvhawk algebra`, `kvhawk audit`, `kvhawk ollama wrap`, `kvhawk calibrate` (`GO`/`CONDITIONAL`/`NO-GO` savings calibration), `kvhawk watch`, `kvhawk update`, `kvhawk feedback`, live UDS-MCP dogfood logging (`~/.kvhawk/dogfood.jsonl` with flock rotation), and Hermes / Open WebUI integrations.
-- **Verified Public Silicon Receipt Highlights (`v2.7.0`):**
+- **Gemma-4 Native Tool-Call GBNF Compiler, Levenshtein Healer & AES-256-GCM Sticky-Taint Guard (`v2.7.8`, `src/kvhawk/{gemma4_gbnf,taint_guard,soak_bench}.py`):** `kvhawk gbnf compile` / `heal` generates constrained `.gbnf` grammars for Gemma-4 tool calls and repairs minor key/enum typos (`Levenshtein <= 2`). `taint_guard.py` binds provenance `taint_bit` + `context_id` into AES-256-GCM AAD (`seal_tainted_block` / `open_tainted_block`), verified alongside CoW slab isolation via `kvhawk bench --soak --days 7` (`2,016` ticks, `40` CoW rollbacks, `0` slab leaks, `100%` taint preserved) plus server `503` readiness race hardening.
+- **1-Hop AST Symbol-Graph Stubs, 3-Tier Skeletonizer, Session Merkle Delta & ONNX Reranker (`v2.7.7`, `src/kvhawk/{symbol_graph,ast_skeleton,session_delta,onnx_reranker,git_commit_eval}.py`):** `kvhawk_locate` and `kvhawk_read_many` pack 1-hop callee/caller signature stubs (`include_graph_stubs=True`), 3-tier token-budgeted AST skeletons (`detail="full"|"focused"|"skeleton"`), and session Merkle delta `[UNCHANGED]`/unified-diff dedup (**`98–99.5%` measured token savings**), with plug-and-play zero-torch ONNX cross-encoder reranking (`KVHAWK_RERANKER=minilm|bge-base|hawk-code|<path.onnx>`) and `kvhawk bench --git-eval --export-hard-negatives`.
+- **Transparent Local-LLM Proxy, `up --auto`, `statusline`, Scopes & `doctor --fix` (`v2.7.5`–`v2.7.6`, `src/kvhawk/{proxy_server,up,scopes,bench_cli}.py`):** `kvhawk proxy --upstream http://localhost:11434 --max-ctx 8192` compacts overflowing context while emitting `X-KVHawk-Tokens-Saved` and live `kvhawk top` SSE frames; `kvhawk up --auto` auto-wires coding clients; `kvhawk statusline` prints a 1-line savings widget; `kvhawk scope add|rm|list` pins monorepo hot subdirs; `kvhawk bench --vs-raw` proves paged vs raw stuffing; `kvhawk doctor --fix` self-heals stale UDS sockets and MCP configs.
+- **`kvhawk top` / `kvhawk-top` AI-Native KV-Space IDE (`src/kvhawk/top/`):** Zero-PyTorch dual-mode TUI (`utility` + 24-bit TrueColor Braille `max`), live SSE `/v1/kv/snapshot` & `/v1/kv/stream` auto-attach with multi-agent `Tab` switcher, 7-day savings sparkline, `D` frame delta overlay, `E` dark-mode SVG/HTML card export, interactive demos (`--demo1` Superthread + HeadMem Sonar, `--demo2` Async Whisker + Taint Firewall, `--demo3` `KV_GREP` `< 1.5 ms` / `20,764×` HeadMem Sonar → silent `KV_WAIT` / `25 µs` `CoWKVTree` spec fork → Zone-1 `3.8 ms` splice + `0.075 ms` `IRQ_ACK` → `t=33` zero-restart resume), `--popthehood` zero-config discovery, and a 16-tool AI-Scientist MCP server (`--mcp`).
+- **Daily-Driver, Showstoppers & Dogfood Suite (`src/kvhawk/{cli_daily,dogfood,scope_viz,bench_cli,precommit_check,kv_algebra,updater,episode_ingest}.py`, `integrations/`):** `kvhawk scope` interactive HTML brain scan, `kvhawk bench`, `kvhawk check`, `kvhawk logs`, `kvhawk relay`, `kvhawk algebra`, `kvhawk audit`, `kvhawk ollama wrap`, `kvhawk calibrate` (`GO`/`CONDITIONAL`/`NO-GO`), `kvhawk watch`, `kvhawk update`, `kvhawk feedback`, live UDS-MCP dogfood logging (`~/.kvhawk/dogfood.jsonl` with flock rotation), and Hermes / Open WebUI integrations.
+- **Verified Public Silicon Receipt Highlights:**
   - **`#17b` Fused Triton SRAM `Spoke+RoPE`:** **`82–95×`** fused SRAM speedup vs unfused eager baseline.
   - **`#L1` `DEREF` `<CODEWRITE>` + `K=6` Spec:** **`7.05×`** speedup with **`100%`** greedy parity.
   - **`#S3` 12B Cartridge Stdlib (`.kvcritic` / `.kvcontrast` / `.kvexpert`):** **`100%`** pass on 12B SealKV 4-bit cartridges.
   - **`#M4b` 12B Byte-Exact Graft:** **`95.8%`** exact graft fidelity on 12B SealKV 4-bit (remaining misses logged honestly on edge-case boundary spans).
   - **`#K1c` Modular 4-Bit Hot-Swap:** **`100%`** modular 4-bit cartridge hot-swap with **`20,764×`** HeadMem Sonar peak SNR.
-  - **`#W2-v2` Whitened `.kvnots`:** **`100%`** suppression with **`0/200`** false positives on clean prompts.
   - **`#W1c-v3` Closed-Loop Whisker Relay:** **`13/13`** open-vocabulary closed-loop relay passes with **`0.074 ms`** hardware `IRQ-ACK` wakeup.
 - **`v2.6.0` Daily Driver TUI (`kvhawk`, `--skipcutscene`), Agent Skills & Daily CLI (`src/kvhawk/tui.py`, `src/kvhawk/agent_kits/`, `src/kvhawk/cli_daily.py`, `src/kvhawk/facade.py`):** Step 0 persona selector (`Coding Agents (0 GPU)`, `Local LLM Builder`, `KV-Native / Research`) persisted in `~/.kvhawk/config.json`, exact ONNX tier download sizes (`~33 MB` / `~56 MB` / `0 MB`), tailored 3-command cheat sheets, `--dry-run` previews (`create`/`update`/`unchanged`) for `kvhawk install-skills`, native MCP `initialize` instructions + `prompts`, `kvhawk.open(".")`, and `Whisker-Live` reactive voice + world-state daemon preview (`src/kvhawk/live/`).
 
@@ -389,10 +393,10 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 
 ```bibtex
 @software{kvhawk2026,
-  title   = {KVHawk v2.6.0: Latent Memory as Programmatic State — Daily Driver, Agent Skills, and Plato's Light 3-Bit KV Swapping},
+  title   = {KVHawk v2.7.8: Latent Memory as Programmatic State — Zero-GPU Daily Driver, Gemma-4 GBNF, Sticky-Taint Guard & Plato's Light},
   author  = {KVHawk Contributors (barrhawk)},
   year    = {2026},
-  version = {2.6.0},
+  version = {2.7.8},
   url     = {https://github.com/barrhawk/kvhawk},
   license = {Apache-2.0}
 }

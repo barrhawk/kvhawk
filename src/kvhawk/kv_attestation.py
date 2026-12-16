@@ -31,6 +31,15 @@ from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 
+from .taint_guard import (
+    SealedTaintBlock,
+    TaintIntegrityError,
+    merge_taint_bits,
+    open_tainted_block,
+    run_taint_integrity_self_test,
+    seal_tainted_block,
+)
+
 KV_ATTESTATION_SCHEMA = "kvhawk.kv_attestation/v1"
 _LEAF_DOMAIN_PREFIX = b"\x00"
 _NODE_DOMAIN_PREFIX = b"\x01"
@@ -1296,4 +1305,10 @@ __all__ = [
     "verify_signature",
     "spot_check_mount_attestation",
     "compute_auroc",
+    "TaintIntegrityError",
+    "SealedTaintBlock",
+    "seal_tainted_block",
+    "open_tainted_block",
+    "merge_taint_bits",
+    "run_taint_integrity_self_test",
 ]
