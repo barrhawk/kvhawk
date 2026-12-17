@@ -46,6 +46,7 @@ def _open_workspace(
     require_signature: bool = False,
     key_path: str | None = None,
     reranker: str | bool | None = None,
+    max_blocks: int = 50000,
 ):
     from .workspace import KVHawkWorkspace
 
@@ -63,6 +64,7 @@ def _open_workspace(
             accelerator=accelerator,
             openvino_device=openvino_device,
             reranker=reranker,
+            max_blocks=int(max_blocks),
         )
     else:
         ws = KVHawkWorkspace(
@@ -147,6 +149,12 @@ def main(argv: list[str] | None = None):
         if rc:
             raise SystemExit(rc)
         return
+    if raw_argv and raw_argv[0] == "mcp":
+        from .mcp_server import main as mcp_main
+
+        sys.argv = ["kvhawk mcp", *raw_argv[1:]]
+        mcp_main()
+        return
     if raw_argv in (["-h"], ["--help"]):
         from .tui import render_fancy_help
 
@@ -175,6 +183,22 @@ def main(argv: list[str] | None = None):
 
     add_daily_parsers(sub)
     sub.add_parser("top", help="Launch kvhawk-top KV-Space IDE & Terminal KV-State Visualizer")
+    sub.add_parser("mcp", help="Launch KVHawk stdio MCP server (alias for kvhawk-mcp)")
+
+    p_pack = sub.add_parser("pack", help="Pack repo into a token-budgeted, secret-scrubbed prompt bundle")
+    p_pack.add_argument("path", nargs="?", default=".", help="Repository or file path (default: .)")
+    p_pack.add_argument("--max-tokens", type=int, default=16000, help="Maximum packed token budget (default: 16000)")
+    p_pack.add_argument("--detail", default="skeleton", choices=["skeleton", "focused", "full"], help="AST packing detail tier (default: skeleton)")
+    p_pack.add_argument("-o", "--out", default=None, help="Optional output file path")
+    p_pack.add_argument("--copy", action="store_true", help="Copy packed context to system clipboard")
+    p_pack.add_argument("--no-scrub", action="store_true", help="Disable outbound secret redaction")
+    p_pack.add_argument("--json", action="store_true", help="Emit structured JSON summary + packed text")
+
+    p_warm = sub.add_parser("warm", help="Warm .kvhawk mmap cache for a repository")
+    p_warm.add_argument("path", nargs="?", default=".", help="Repository path (default: .)")
+    p_warm.add_argument("--mode", default="lexical", choices=["lexical", "hybrid_cpu", "auto"])
+    p_warm.add_argument("--max-blocks", type=int, default=50000)
+    p_warm.add_argument("--json", action="store_true")
 
     p_build = sub.add_parser("build", help="Compile a directory into a portable SHA-256 verified .kvimage")
     p_build.add_argument("path", help="Source repository or markdown vault path")
@@ -296,6 +320,8 @@ def main(argv: list[str] | None = None):
     p_init.add_argument("--resolve-python", action="store_true", help="Resolve full venv executable and absolute project path")
     p_init.add_argument("--remote-url", default=None, help="Configure MCP thin proxy targeting remote kvhawkd URL")
     p_init.add_argument("--token", default=None, help="Optional Bearer token written to remote proxy config")
+    p_init.add_argument("--git-hooks", action="store_true", help="Install non-destructive post-commit/post-checkout git hooks for silent background reindexing")
+    p_init.add_argument("--remove-git-hooks", action="store_true", help="Remove KVHawk-managed git hooks cleanly")
     p_init.add_argument("--write", action="store_true", help="Write/merge config files atomically")
 
     p_run = sub.add_parser("run", help="Launch kvhawk-mcp stdio server against a repo, .kvimage, or local UDS daemon")
@@ -546,6 +572,53 @@ def main(argv: list[str] | None = None):
             _print_json(pull_onnx_model(args.preset_or_id, cache_dir=args.cache_dir))
             return
 
+    if args.cmd == "pack":
+        from .pack_cmd import pack_repository
+        from .tui import _encode_safe
+
+        res = pack_repository(
+            args.path,
+            max_tokens=int(args.max_tokens),
+            detail=args.detail,
+            out_path=args.out,
+            copy=bool(args.copy),
+            scrub=not bool(args.no_scrub),
+        )
+        if args.json:
+            _print_json(res)
+        else:
+            if not args.out:
+                print(_encode_safe(res["text"], sys.stdout), end="" if res["text"].endswith("\n") else "\n")
+            else:
+                print(
+                    _encode_safe(
+                        f"Packed {res['files_included']}/{res['files_total']} files "
+                        f"({res['tokens_packed']} tok, saved {res['tokens_saved']} tok, "
+                        f"secrets_redacted={res['secrets_redacted']}) -> {res['out_path']}",
+                        sys.stdout,
+                    )
+                )
+            if args.copy and res.get("clipboard_message"):
+                sys.stderr.write(_encode_safe(res["clipboard_message"] + "\n", sys.stderr))
+        return
+
+    if args.cmd == "warm":
+        ws = _open_workspace(
+            args.path,
+            mode=args.mode,
+            persist=_is_repo_dir(args.path),
+            max_blocks=int(args.max_blocks),
+        )
+        try:
+            st = ws.stats()
+            if args.json:
+                _print_json({"ok": True, "stats": st})
+            else:
+                print(f"Warmed {args.path} ({st.get('n_files', 0)} files, {st.get('n_blocks', 0)} blocks)")
+        finally:
+            ws.close()
+        return
+
     if args.cmd == "init":
         clients = tuple(args.clients) if args.clients else ("claude", "cursor", "antigravity")
         if args.auto and not args.clients:
@@ -568,6 +641,8 @@ def main(argv: list[str] | None = None):
                 profile=profile,
                 install_skills=args.skills,
                 skills_scope=args.skills_scope,
+                install_git_hooks=bool(args.git_hooks),
+                remove_git_hooks=bool(args.remove_git_hooks),
             )
         )
         return

@@ -924,6 +924,14 @@ def run_up_gateway(args: argparse.Namespace) -> int:
 
     try:
         info = gw.start()
+        if getattr(args, "remove_git_hooks", False):
+            from .git_hooks import install_git_hooks as _manage_git_hooks
+
+            info["git_hooks"] = _manage_git_hooks(repo_p, remove=True)
+        elif getattr(args, "git_hooks", False):
+            from .git_hooks import install_git_hooks as _manage_git_hooks
+
+            info["git_hooks"] = _manage_git_hooks(repo_p, remove=False)
         if wire_res is not None:
             info["auto"] = True
             info["dry_run"] = False

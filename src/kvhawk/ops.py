@@ -510,6 +510,8 @@ def init_mcp_config(
     profile: str = "agent",
     install_skills: bool = False,
     skills_scope: str = "project",
+    install_git_hooks: bool = False,
+    remove_git_hooks: bool = False,
 ) -> dict[str, Any]:
     """Build slim `kvhawk run ... --profile <agent|daily|full>` (or remote proxy) MCP configs and merge atomically.
 
@@ -606,6 +608,14 @@ def init_mcp_config(
             clients=skill_clients or None,
             scope=skills_scope,
             write=bool(write),
+        )
+    if remove_git_hooks or install_git_hooks:
+        from .git_hooks import install_git_hooks as _manage_git_hooks
+
+        hook_root = Path(project_dir) if str(project_dir) != "." or is_single_file else target_p
+        result["git_hooks"] = _manage_git_hooks(
+            hook_root,
+            remove=bool(remove_git_hooks),
         )
     return result
 

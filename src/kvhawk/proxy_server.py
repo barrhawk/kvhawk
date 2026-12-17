@@ -441,12 +441,14 @@ class KVHawkProxyServer:
         port: int = DEFAULT_PROXY_PORT,
         max_ctx: int = DEFAULT_MAX_CTX,
         timeout_s: float = 120.0,
+        scrub_secrets: bool | None = None,
     ) -> None:
         self.upstream_url = str(upstream_url).rstrip("/")
         self.host = str(host)
         self.port = int(port)
         self.max_ctx = max(32, int(max_ctx))
         self.timeout_s = float(timeout_s)
+        self.scrub_secrets = scrub_secrets
         self.bridge = _ProxyTelemetryBridge(model_name="kvhawk-proxy")
         self._stats_lock = threading.Lock()
         self.requests_total = 0
@@ -454,6 +456,7 @@ class KVHawkProxyServer:
         self.tokens_saved_total = 0
         self.raw_tokens_total = 0
         self.compacted_tokens_total = 0
+        self.secrets_redacted_total = 0
         self._httpd: _ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -480,10 +483,18 @@ class KVHawkProxyServer:
                 "raw_tokens_total": self.raw_tokens_total,
                 "compacted_tokens_total": self.compacted_tokens_total,
                 "tokens_saved_total": self.tokens_saved_total,
+                "secrets_redacted_total": self.secrets_redacted_total,
                 "kv_emitter": self.bridge.stats(),
             }
 
-    def _record_metrics(self, *, raw_tokens: int, compacted_tokens: int, tokens_saved: int) -> None:
+    def _record_metrics(
+        self,
+        *,
+        raw_tokens: int,
+        compacted_tokens: int,
+        tokens_saved: int,
+        secrets_redacted: int = 0,
+    ) -> None:
         with self._stats_lock:
             self.requests_total += 1
             if tokens_saved > 0:
@@ -491,6 +502,7 @@ class KVHawkProxyServer:
             self.raw_tokens_total += max(0, int(raw_tokens))
             self.compacted_tokens_total += max(0, int(compacted_tokens))
             self.tokens_saved_total += max(0, int(tokens_saved))
+            self.secrets_redacted_total += max(0, int(secrets_redacted))
 
     def start(self) -> dict[str, Any]:
         proxy_ref = self
@@ -576,19 +588,34 @@ class KVHawkProxyServer:
                 raw_tokens = 0
                 compacted_tokens = 0
                 tokens_saved = 0
+                secrets_redacted = 0
                 model_name = "unknown"
 
                 out_payload = payload
                 if payload is not None:
+                    from .secret_scrubber import scrub_secrets as _scrub_text, scrub_secrets_in_obj
+
                     out_payload = copy.deepcopy(payload)
                     model_name = str(out_payload.get("model") or "local-llm")
                     if path in ("/v1/chat/completions", "/api/chat") and isinstance(out_payload.get("messages"), list):
+                        scrubbed_msgs, s_findings = scrub_secrets_in_obj(
+                            out_payload["messages"],
+                            enabled=proxy_ref.scrub_secrets,
+                        )
+                        secrets_redacted = len(s_findings)
+                        out_payload["messages"] = scrubbed_msgs
                         comp_msgs, cstats = compact_messages_to_budget(out_payload["messages"], proxy_ref.max_ctx)
                         out_payload["messages"] = comp_msgs
                         raw_tokens = cstats["raw_tokens"]
                         compacted_tokens = cstats["compacted_tokens"]
                         tokens_saved = cstats["tokens_saved"]
                     elif path in ("/v1/completions", "/api/generate") and isinstance(out_payload.get("prompt"), str):
+                        scrubbed_prompt, s_findings = _scrub_text(
+                            out_payload["prompt"],
+                            enabled=proxy_ref.scrub_secrets,
+                        )
+                        secrets_redacted = len(s_findings)
+                        out_payload["prompt"] = scrubbed_prompt
                         comp_prompt, cstats = compact_prompt_to_budget(out_payload["prompt"], proxy_ref.max_ctx)
                         out_payload["prompt"] = comp_prompt
                         raw_tokens = cstats["raw_tokens"]
@@ -612,7 +639,27 @@ class KVHawkProxyServer:
                     "X-KVHawk-Ctx-Budget": str(proxy_ref.max_ctx),
                     "X-KVHawk-Raw-Tokens": str(raw_tokens),
                     "X-KVHawk-Compacted-Tokens": str(compacted_tokens),
+                    "X-KVHawk-Secrets-Redacted": str(secrets_redacted),
                 }
+
+                def _emit_post_metrics() -> None:
+                    if method == "POST":
+                        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                        proxy_ref._record_metrics(
+                            raw_tokens=raw_tokens,
+                            compacted_tokens=compacted_tokens,
+                            tokens_saved=tokens_saved,
+                            secrets_redacted=secrets_redacted,
+                        )
+                        proxy_ref.bridge.emit_proxy_event(
+                            route=path,
+                            model=model_name,
+                            raw_tokens=raw_tokens,
+                            compacted_tokens=compacted_tokens,
+                            tokens_saved=tokens_saved,
+                            max_ctx=proxy_ref.max_ctx,
+                            elapsed_ms=elapsed_ms,
+                        )
 
                 try:
                     with urllib.request.urlopen(req, timeout=proxy_ref.timeout_s) as resp:
@@ -631,10 +678,12 @@ class KVHawkProxyServer:
                                     break
                                 self.wfile.write(f"{len(chunk):X}\r\n".encode("ascii") + chunk + b"\r\n")
                                 self.wfile.flush()
+                            _emit_post_metrics()
                             self.wfile.write(b"0\r\n\r\n")
                             self.wfile.flush()
                         else:
                             resp_bytes = resp.read()
+                            _emit_post_metrics()
                             self.send_response(status)
                             self.send_header("Content-Type", ctype)
                             self.send_header("Content-Length", str(len(resp_bytes)))
@@ -644,6 +693,7 @@ class KVHawkProxyServer:
                             self.wfile.write(resp_bytes)
                 except urllib.error.HTTPError as exc:
                     err_bytes = exc.read()
+                    _emit_post_metrics()
                     self.send_response(int(exc.code))
                     self.send_header("Content-Type", exc.headers.get("Content-Type") or "application/json")
                     self.send_header("Content-Length", str(len(err_bytes)))
@@ -652,27 +702,11 @@ class KVHawkProxyServer:
                     self.end_headers()
                     self.wfile.write(err_bytes)
                 except Exception as exc:
+                    _emit_post_metrics()
                     self._send_json(
                         502,
                         {"error": "upstream_unreachable", "upstream": target_url, "detail": str(exc)},
                         extra_headers=extra_hdrs,
-                    )
-
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                if method == "POST":
-                    proxy_ref._record_metrics(
-                        raw_tokens=raw_tokens,
-                        compacted_tokens=compacted_tokens,
-                        tokens_saved=tokens_saved,
-                    )
-                    proxy_ref.bridge.emit_proxy_event(
-                        route=path,
-                        model=model_name,
-                        raw_tokens=raw_tokens,
-                        compacted_tokens=compacted_tokens,
-                        tokens_saved=tokens_saved,
-                        max_ctx=proxy_ref.max_ctx,
-                        elapsed_ms=elapsed_ms,
                     )
 
         self._httpd = _ThreadingHTTPServer((self.host, self.port), _Handler)

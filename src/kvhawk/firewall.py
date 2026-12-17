@@ -35,6 +35,30 @@ DEFAULT_SKIP_GENERATED_GLOBS: tuple[str, ...] = (
     "*_pb2_grpc.py",
 )
 
+DEFAULT_SKIP_DATA_BLOB_EXTS: frozenset[str] = frozenset({
+    ".jsonl",
+    ".json",
+    ".csv",
+    ".tsv",
+    ".txt",
+    ".log",
+})
+
+DEFAULT_MAX_DATA_BLOB_BYTES: int = 256 * 1024
+
+
+def is_oversized_data_blob(
+    path_or_name: str,
+    size_bytes: int,
+    max_bytes: int = DEFAULT_MAX_DATA_BLOB_BYTES,
+) -> bool:
+    """Return True if `path_or_name` is a non-code data/trace blob exceeding `max_bytes`."""
+    if size_bytes <= max_bytes:
+        return False
+    low = str(path_or_name or "").lower()
+    dot = low.rfind(".")
+    return dot > 0 and low[dot:] in DEFAULT_SKIP_DATA_BLOB_EXTS
+
 HARD_SECRET_FILE_GLOBS: tuple[str, ...] = (
     ".env",
     ".env.*",
@@ -257,10 +281,12 @@ class IgnoreFirewall:
         repo_root: Path | None = None,
         block_secrets: bool = True,
         skip_generated: bool = True,
+        max_data_blob_bytes: int = DEFAULT_MAX_DATA_BLOB_BYTES,
     ):
         self.repo_root = Path(repo_root).resolve() if repo_root is not None else None
         self.block_secrets = bool(block_secrets)
         self.skip_generated = bool(skip_generated)
+        self.max_data_blob_bytes = max(0, int(max_data_blob_bytes))
         self._dir_rules_cache: dict[str, list[_IgnoreRule]] = {}
         if self.repo_root is not None or self.skip_generated:
             self._load_dir_rules("")
@@ -322,10 +348,24 @@ class IgnoreFirewall:
         rules = self.rules_for_path(norm)
         return self.is_ignored_with_rules(norm, rules, is_dir=is_dir)
 
-    def should_skip(self, rel_path: str, is_dir: bool = False) -> tuple[bool, str]:
-        """Return (skip, reason) where reason is 'secret_filename', 'ignored', or 'ok'."""
+    def should_skip(
+        self,
+        rel_path: str,
+        is_dir: bool = False,
+        *,
+        file_size: int | None = None,
+    ) -> tuple[bool, str]:
+        """Return (skip, reason) where reason is 'secret_filename', 'oversized_data_blob', 'ignored', or 'ok'."""
         if self.block_secrets and not is_dir and is_secret_filename(rel_path):
             return True, "secret_filename"
+        if (
+            self.skip_generated
+            and not is_dir
+            and file_size is not None
+            and self.max_data_blob_bytes > 0
+            and is_oversized_data_blob(rel_path, int(file_size), max_bytes=self.max_data_blob_bytes)
+        ):
+            return True, "oversized_data_blob"
         if self.is_ignored(rel_path, is_dir=is_dir):
             return True, "ignored"
         return False, "ok"

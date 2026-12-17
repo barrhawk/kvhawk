@@ -12,6 +12,7 @@ import numpy as np
 
 from .ast_chunker import format_ast_breadcrumb
 from .onnx_embedder import (
+    _load_hf_tokenizer,
     _recommended_cpu_threads,
     _safe_cache_dir,
     _select_onnx_candidates,
@@ -81,6 +82,25 @@ _MIRROR_BY_REPO: dict[str, str] = {
 @runtime_checkable
 class RerankerProtocol(Protocol):
     """Lightweight protocol for custom or mock cross-encoder rerankers."""
+
+    def _read_platt_metadata(self, sess: Any) -> None:
+        """Read optional Platt scaling (platt_T, platt_b) from ONNX custom_metadata_map."""
+        self.platt_T = 1.0
+        self.platt_b = 0.0
+        try:
+            meta = sess.get_modelmeta() if hasattr(sess, "get_modelmeta") else None
+            cmap = getattr(meta, "custom_metadata_map", None) or {}
+            if "platt_T" in cmap:
+                t_val = float(cmap["platt_T"])
+                if math.isfinite(t_val) and t_val > 1e-6:
+                    self.platt_T = t_val
+            if "platt_b" in cmap:
+                b_val = float(cmap["platt_b"])
+                if math.isfinite(b_val):
+                    self.platt_b = b_val
+        except Exception:
+            self.platt_T = 1.0
+            self.platt_b = 0.0
 
     def score_pairs(self, query: str, texts: list[str]) -> Sequence[float] | np.ndarray | None:
         ...
@@ -266,29 +286,65 @@ def blend_rerank_scores(
     hits: Sequence[dict[str, Any]],
     rerank_logits: Sequence[float] | None,
     alpha: float = 0.75,
+    blend_mode: str = "score",
+    platt_T: float = 1.0,
+    platt_b: float = 0.0,
+    rrf_k: int = 60,
 ) -> list[dict[str, Any]]:
-    """Blend Stage-1 scores and cross-encoder logits using sigmoid + min-max normalization."""
+    """Blend Stage-1 scores and cross-encoder logits via score min-max or Reciprocal Rank Fusion."""
     if not hits:
         return []
     out = [dict(h) for h in hits]
     if rerank_logits is None or len(rerank_logits) != len(out):
         return out
 
-    a = max(0.0, min(1.0, float(alpha)))
-    base_scores = [float(h.get("score", 0.0)) for h in out]
-    base_norm = _minmax(base_scores)
+    mode_key = str(blend_mode or "score").strip().lower()
+    if mode_key not in ("score", "rank_rrf"):
+        raise ValueError(f"Unsupported blend_mode={blend_mode!r}; expected 'score' or 'rank_rrf'.")
 
-    sig_scores = [_sigmoid(float(x)) for x in rerank_logits]
-    if len(sig_scores) > 1 and (max(sig_scores) - min(sig_scores)) > 1e-9:
-        rr_norm = _minmax(sig_scores)
+    a = max(0.0, min(1.0, float(alpha)))
+    safe_T = float(platt_T)
+    if not math.isfinite(safe_T) or safe_T <= 1e-6:
+        safe_T = 1.0
+    safe_b = float(platt_b)
+    if not math.isfinite(safe_b):
+        safe_b = 0.0
+
+    base_scores = [float(h.get("score", 0.0)) for h in out]
+    cal_logits = [(float(x) - safe_b) / safe_T for x in rerank_logits]
+    sig_scores = [_sigmoid(x) for x in cal_logits]
+
+    if mode_key == "rank_rrf":
+        n = len(out)
+        k_val = max(1, int(rrf_k))
+        s1_order = sorted(range(n), key=lambda i: (-base_scores[i], i))
+        s1_ranks = [0] * n
+        for r_idx, orig_i in enumerate(s1_order, start=1):
+            s1_ranks[orig_i] = r_idx
+
+        rr_order = sorted(range(n), key=lambda i: (-cal_logits[i], s1_ranks[i], i))
+        rr_ranks = [0] * n
+        for r_idx, orig_i in enumerate(rr_order, start=1):
+            rr_ranks[orig_i] = r_idx
+
+        norm_scale = float(k_val + 1)
+        blended_vals = [
+            (a / (k_val + rr_ranks[i]) + (1.0 - a) / (k_val + s1_ranks[i])) * norm_scale
+            for i in range(n)
+        ]
     else:
-        rr_norm = sig_scores
+        base_norm = _minmax(base_scores)
+        if len(sig_scores) > 1 and (max(sig_scores) - min(sig_scores)) > 1e-9:
+            rr_norm = _minmax(sig_scores)
+        else:
+            rr_norm = sig_scores
+        blended_vals = [a * rr_norm[i] + (1.0 - a) * base_norm[i] for i in range(len(out))]
 
     scored: list[tuple[float, int, dict[str, Any]]] = []
     for idx, item in enumerate(out):
-        blended = a * rr_norm[idx] + (1.0 - a) * base_norm[idx]
+        blended = blended_vals[idx]
         item["stage1_score"] = round(base_scores[idx], 4)
-        item["rerank_logit"] = round(float(rerank_logits[idx]), 4)
+        item["rerank_logit"] = round(cal_logits[idx], 4)
         item["rerank_score"] = round(sig_scores[idx], 4)
         item["score"] = round(blended, 4)
         scored.append((blended, idx, item))
@@ -365,6 +421,8 @@ class OnnxCrossEncoderReranker:
 
         self.onnx_variant = "unloaded"
         self.last_status = "disabled" if self.disabled_reason else "unloaded"
+        self.platt_T: float = 1.0
+        self.platt_b: float = 0.0
         self._lock = threading.Lock()
         self._tok = None
         self._sess = None
@@ -484,7 +542,7 @@ class OnnxCrossEncoderReranker:
                 return True
             try:
                 import onnxruntime as ort
-                from tokenizers import Tokenizer
+                from tokenizers import Tokenizer as _Tokenizer_chk  # noqa: F401
 
                 tok_path, onnx_path, selected = self._resolve_files()
                 if selected.endswith("model.onnx") and not Path(self.model_id).is_file():
@@ -503,9 +561,7 @@ class OnnxCrossEncoderReranker:
                         onnx_path = q_out
                         selected = f"{selected}->dynamic_quint8"
 
-                tok = Tokenizer.from_file(str(tok_path))
-                tok.enable_truncation(max_length=self.max_tokens)
-                tok.no_padding()
+                tok = _load_hf_tokenizer(tok_path, self.max_tokens)
 
                 so = ort.SessionOptions()
                 so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -526,6 +582,7 @@ class OnnxCrossEncoderReranker:
                 self._tok = tok
                 self._sess = sess
                 self._input_names = {inp.name for inp in sess.get_inputs()}
+                self._read_platt_metadata(sess)
                 active_ep = sess.get_providers()[0] if sess.get_providers() else "CPUExecutionProvider"
                 self.onnx_variant = f"{selected}@{active_ep}" if active_ep != "CPUExecutionProvider" else selected
                 self.last_status = "ready"
@@ -534,6 +591,25 @@ class OnnxCrossEncoderReranker:
                 self.disabled_reason = f"unavailable: {exc}"
                 self.last_status = "unavailable"
                 return False
+
+    def _read_platt_metadata(self, sess: Any) -> None:
+        """Read optional Platt scaling (platt_T, platt_b) from ONNX custom_metadata_map."""
+        self.platt_T = 1.0
+        self.platt_b = 0.0
+        try:
+            meta = sess.get_modelmeta() if hasattr(sess, "get_modelmeta") else None
+            cmap = getattr(meta, "custom_metadata_map", None) or {}
+            if "platt_T" in cmap:
+                t_val = float(cmap["platt_T"])
+                if math.isfinite(t_val) and t_val > 1e-6:
+                    self.platt_T = t_val
+            if "platt_b" in cmap:
+                b_val = float(cmap["platt_b"])
+                if math.isfinite(b_val):
+                    self.platt_b = b_val
+        except Exception:
+            self.platt_T = 1.0
+            self.platt_b = 0.0
 
     def score_pairs(
         self,
@@ -581,6 +657,8 @@ class OnnxCrossEncoderReranker:
                 sc = logits[:, 1] - logits[:, 0]
             else:
                 sc = logits.reshape(-1)
+            if self.platt_T != 1.0 or self.platt_b != 0.0:
+                sc = (sc - np.float32(self.platt_b)) / np.float32(self.platt_T)
             out[s0 : s0 + cur_bs] = sc
         return [float(x) for x in out.tolist()]
 
@@ -591,6 +669,7 @@ class OnnxCrossEncoderReranker:
         top_k: int = 16,
         alpha: float = 0.75,
         max_chars: int = 960,
+        blend_mode: str = "score",
     ) -> list[dict[str, Any]]:
         """Rerank the top-K candidates in `hits` and blend with Stage-1 scores.
 
@@ -611,7 +690,7 @@ class OnnxCrossEncoderReranker:
             self.last_status = "unavailable"
             return hit_list
 
-        blended_head = blend_rerank_scores(head, logits, alpha=alpha)
+        blended_head = blend_rerank_scores(head, logits, alpha=alpha, blend_mode=blend_mode)
         min_head = float(blended_head[-1]["score"]) if blended_head else 0.0
         for idx, item in enumerate(tail):
             item["stage1_score"] = round(float(item.get("score", 0.0)), 4)

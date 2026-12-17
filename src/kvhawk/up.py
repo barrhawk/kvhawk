@@ -1676,6 +1676,8 @@ def add_up_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--auto", action="store_true", help="Auto-detect installed coding agents, wire MCP configs safely, warm index, and start gateway")
     p.add_argument("--dry-run", action="store_true", help="With --auto: preview detected agents and MCP config updates without writing or starting server")
     p.add_argument("--mcp-root", action="append", default=None, help="Root directory for MCP config wiring with --auto (repeatable)")
+    p.add_argument("--git-hooks", action="store_true", help="Install non-destructive post-commit/post-checkout git hooks for silent background reindexing")
+    p.add_argument("--remove-git-hooks", action="store_true", help="Remove KVHawk-managed git hooks cleanly")
     p.add_argument("--once", action="store_true", help="Mount, run live HTTP self-check, print endpoints/configs, and exit 0")
     p.add_argument("--json", action="store_true", help="Emit JSON output (useful with --once or --print-configs)")
 

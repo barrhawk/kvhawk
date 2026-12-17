@@ -301,8 +301,197 @@ def _parse_regex_skeleton_symbols(source: str, lang: str | None) -> list[Skeleto
     return out
 
 
+def _parse_markdown_skeleton_symbols(source: str) -> list[SkeletonSymbol]:
+    """Parse ATX headings (`#`, `##`, `###`, ...) into non-overlapping Markdown sections."""
+    lines = source.splitlines()
+    n_lines = len(lines)
+    if n_lines <= 4:
+        return []
+
+    heading_re = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
+    headings: list[tuple[int, int, str]] = []  # (lno, level, title)
+    in_fence = False
+    for idx, raw_ln in enumerate(lines, start=1):
+        st = raw_ln.strip()
+        if st.startswith("```") or st.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = heading_re.match(raw_ln.rstrip("\r\n"))
+        if m:
+            headings.append((idx, len(m.group(1)), m.group(2).strip()))
+
+    if not headings:
+        return []
+
+    out: list[SkeletonSymbol] = []
+    stack: list[tuple[int, str]] = []
+    for i, (h_line, level, title) in enumerate(headings):
+        next_line = headings[i + 1][0] if (i + 1) < len(headings) else (n_lines + 1)
+        end_l = next_line - 1
+        while end_l > h_line and not lines[end_l - 1].strip():
+            end_l -= 1
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        scope = "::".join(t for _, t in stack)
+        stack.append((level, title))
+        out.append(
+            SkeletonSymbol(
+                name=title,
+                kind=f"h{level}",
+                start_line=h_line,
+                end_line=max(h_line, end_l),
+                sig_end_line=h_line,
+                docstring_end_line=None,
+                scope=scope,
+            )
+        )
+    return out
+
+
+def _parse_toml_skeleton_symbols(source: str) -> list[SkeletonSymbol]:
+    """Parse TOML `[table]` and `[[array_table]]` sections cleanly."""
+    lines = source.splitlines()
+    n_lines = len(lines)
+    if n_lines == 0:
+        return []
+
+    table_re = re.compile(r"^\s*(\[{1,2})\s*([^\]]+?)\s*(\]{1,2})\s*(?:#.*)?$")
+    tables: list[tuple[int, str, str]] = []  # (lno, kind, name)
+    in_ml: str | None = None
+    for idx, raw_ln in enumerate(lines, start=1):
+        st = raw_ln.strip()
+        if in_ml is not None:
+            if in_ml in raw_ln:
+                in_ml = None
+            continue
+        if not st or st.startswith("#"):
+            continue
+        m = table_re.match(raw_ln)
+        if m and len(m.group(1)) == len(m.group(3)):
+            kind = "array_table" if len(m.group(1)) == 2 else "table"
+            tables.append((idx, kind, m.group(2).strip()))
+            continue
+        for q3 in ('"""', "'''"):
+            if q3 in raw_ln and raw_ln.count(q3) % 2 == 1:
+                in_ml = q3
+                break
+
+    if not tables:
+        return []
+
+    out: list[SkeletonSymbol] = []
+    for i, (t_line, kind, name) in enumerate(tables):
+        next_line = tables[i + 1][0] if (i + 1) < len(tables) else (n_lines + 1)
+        end_l = next_line - 1
+        while end_l > t_line and not lines[end_l - 1].strip():
+            end_l -= 1
+        out.append(
+            SkeletonSymbol(
+                name=name,
+                kind=kind,
+                start_line=t_line,
+                end_line=max(t_line, end_l),
+                sig_end_line=t_line,
+                docstring_end_line=None,
+                scope="",
+            )
+        )
+    return out
+
+
+def _parse_yaml_skeleton_symbols(source: str) -> list[SkeletonSymbol]:
+    """Parse YAML top-level keys and 1-level nested mapping keys cleanly."""
+    lines = source.splitlines()
+    n_lines = len(lines)
+    if n_lines == 0:
+        return []
+
+    top_key_re = re.compile(r"""^([A-Za-z0-9_.-]+|"[^"\n]+"|'[^'\n]+')\s*:(?:\s+(.*))?$""")
+    sub_key_re = re.compile(r"""^( {2,4}|\t)([A-Za-z0-9_.-]+|"[^"\n]+"|'[^'\n]+')\s*:(?:\s+(.*))?$""")
+    top_keys: list[tuple[int, str, str]] = []  # (lno, name, inline_val)
+    for idx, raw_ln in enumerate(lines, start=1):
+        st = raw_ln.strip()
+        if not st or st.startswith("#") or st in ("---", "..."):
+            continue
+        if raw_ln[0] in (" ", "\t", "-"):
+            continue
+        m = top_key_re.match(raw_ln.rstrip("\r\n"))
+        if m:
+            kname = m.group(1).strip().strip("'\"")
+            val = (m.group(2) or "").strip()
+            top_keys.append((idx, kname, val))
+
+    if not top_keys:
+        return []
+
+    out: list[SkeletonSymbol] = []
+    for i, (k_line, kname, val) in enumerate(top_keys):
+        next_line = top_keys[i + 1][0] if (i + 1) < len(top_keys) else (n_lines + 1)
+        end_l = next_line - 1
+        while end_l > k_line and not lines[end_l - 1].strip():
+            end_l -= 1
+        end_l = max(k_line, end_l)
+        is_block = (end_l > k_line) and (not val or val.startswith(("#", "|", ">")))
+        kind = "section" if is_block else "key"
+        out.append(
+            SkeletonSymbol(
+                name=kname,
+                kind=kind,
+                start_line=k_line,
+                end_line=end_l,
+                sig_end_line=k_line,
+                docstring_end_line=None,
+                scope="",
+            )
+        )
+        if is_block:
+            sub_keys: list[tuple[int, str]] = []
+            child_indent: str | None = None
+            for j in range(k_line + 1, end_l + 1):
+                sub_ln = lines[j - 1]
+                sst = sub_ln.strip()
+                if not sst or sst.startswith("#"):
+                    continue
+                ms = sub_key_re.match(sub_ln.rstrip("\r\n"))
+                if ms:
+                    ind_str = ms.group(1)
+                    if child_indent is None:
+                        child_indent = ind_str
+                    if ind_str == child_indent:
+                        sub_keys.append((j, ms.group(2).strip().strip("'\"")))
+            if len(sub_keys) >= 2:
+                for si, (slno, sname) in enumerate(sub_keys):
+                    snext = sub_keys[si + 1][0] if (si + 1) < len(sub_keys) else (end_l + 1)
+                    send_l = snext - 1
+                    while send_l > slno and not lines[send_l - 1].strip():
+                        send_l -= 1
+                    out.append(
+                        SkeletonSymbol(
+                            name=sname,
+                            kind="key",
+                            start_line=slno,
+                            end_line=max(slno, send_l),
+                            sig_end_line=slno,
+                            docstring_end_line=None,
+                            scope=kname,
+                        )
+                    )
+    out.sort(key=lambda s: (s.start_line, -s.end_line))
+    return out
+
+
 def parse_skeleton_symbols(rel_path: str, source: str) -> list[SkeletonSymbol]:
-    """Parse symbol spans for skeletonization using Python `ast`, `tree-sitter`, or regex fallback."""
+    """Parse symbol spans for skeletonization using Python `ast`, `tree-sitter`, Markdown/YAML/TOML, or regex fallback."""
+    low = str(rel_path or "").strip().lower()
+    if low.endswith((".md", ".mdx", ".markdown")):
+        return _parse_markdown_skeleton_symbols(source)
+    if low.endswith(".toml"):
+        return _parse_toml_skeleton_symbols(source)
+    if low.endswith((".yaml", ".yml")):
+        return _parse_yaml_skeleton_symbols(source)
+
     lang = detect_language(rel_path)
     if lang == "python":
         syms = _parse_python_skeleton_symbols(source)
@@ -361,6 +550,20 @@ def format_tier2_outline(rel_path: str, source: str, symbols: Sequence[SkeletonS
     return f"{rel_path}: {', '.join(names)}"
 
 
+def _fmt_numbered_line(lno: int, raw_line: str, use_line_nums: bool) -> str:
+    if not use_line_nums:
+        return raw_line
+    eol = "\r\n" if raw_line.endswith("\r\n") else ("\n" if raw_line.endswith("\n") else "")
+    body = raw_line[: len(raw_line) - len(eol)] if eol else raw_line
+    return f"L{lno}: {body}{eol}" if body else f"L{lno}:{eol}"
+
+
+def _format_skeleton_symbol_name(s: SkeletonSymbol) -> str:
+    if s.scope and not s.kind.startswith("h"):
+        return f"{s.scope.replace('::', '.')}.{s.name}"
+    return s.name
+
+
 def skeletonize_source(
     rel_path: str,
     source: str,
@@ -369,15 +572,18 @@ def skeletonize_source(
     match_lines: tuple[int, int] | Sequence[tuple[int, int]] | None = None,
     match_symbols: Sequence[str] | None = None,
     line_offset: int = 1,
+    line_numbers: bool | None = None,
 ) -> dict[str, Any]:
     """Pack a single file or span into Tier 0 (full) / Tier 1 (signatures+docstrings) / Tier 2 (outline).
 
-    Returns `{text, tier, collapsed_lines, tokens_raw, tokens_packed, tokens_saved, symbols}`.
+    Returns `{text, tier, collapsed_lines, tokens_raw, tokens_packed, tokens_saved, symbols, collapsed_symbols}`.
     """
     eff_detail = (detail or "focused").lower().strip()
     if eff_detail not in _VALID_DETAILS:
         raise ValueError(f"Unsupported detail={detail!r}; expected one of {sorted(_VALID_DETAILS)}")
 
+    use_line_nums = (eff_detail in ("focused", "skeleton")) if line_numbers is None else bool(line_numbers)
+    shift = max(0, int(line_offset) - 1)
     tokens_raw = estimate_tokens(source)
     if not source:
         return {
@@ -389,18 +595,25 @@ def skeletonize_source(
             "tokens_packed": 0,
             "tokens_saved": 0,
             "symbols": [],
+            "collapsed_symbols": [],
         }
 
     if eff_detail == "full":
+        out_text = source
+        if use_line_nums:
+            lines_f = source.splitlines(keepends=True)
+            out_text = "".join(_fmt_numbered_line(shift + i, ln, True) for i, ln in enumerate(lines_f, start=1))
+        t_packed = estimate_tokens(out_text) if use_line_nums else tokens_raw
         return {
             "rel_path": rel_path,
-            "text": source,
+            "text": out_text,
             "tier": 0,
             "collapsed_lines": 0,
             "tokens_raw": tokens_raw,
-            "tokens_packed": tokens_raw,
-            "tokens_saved": 0,
+            "tokens_packed": t_packed,
+            "tokens_saved": max(0, tokens_raw - t_packed),
             "symbols": [],
+            "collapsed_symbols": [],
         }
 
     lines = source.splitlines(keepends=True)
@@ -410,7 +623,7 @@ def skeletonize_source(
 
     if not syms:
         if eff_detail == "skeleton" and n_lines > 8:
-            head = "".join(lines[:3])
+            head = "".join(_fmt_numbered_line(shift + i, lines[i - 1], use_line_nums) for i in range(1, 4))
             collapsed = n_lines - 3
             packed = f"{head}# ... ({collapsed} lines collapsed)\n"
             t_packed = estimate_tokens(packed)
@@ -423,22 +636,29 @@ def skeletonize_source(
                 "tokens_packed": t_packed,
                 "tokens_saved": max(0, tokens_raw - t_packed),
                 "symbols": sym_names,
+                "collapsed_symbols": [],
             }
+        out_txt = (
+            "".join(_fmt_numbered_line(shift + i, ln, True) for i, ln in enumerate(lines, start=1))
+            if use_line_nums
+            else source
+        )
+        t_packed = estimate_tokens(out_txt) if use_line_nums else tokens_raw
         return {
             "rel_path": rel_path,
-            "text": source,
+            "text": out_txt,
             "tier": 0,
             "collapsed_lines": 0,
             "tokens_raw": tokens_raw,
-            "tokens_packed": tokens_raw,
-            "tokens_saved": 0,
+            "tokens_packed": t_packed,
+            "tokens_saved": max(0, tokens_raw - t_packed),
             "symbols": sym_names,
+            "collapsed_symbols": [],
         }
 
     # Convert 1-based file-relative match_lines to local 1..n_lines indices
     raw_ranges = _normalize_match_ranges(match_lines)
     local_ranges: list[tuple[int, int]] = []
-    shift = max(0, int(line_offset) - 1)
     for r0, r1 in raw_ranges:
         lr0 = max(1, r0 - shift)
         lr1 = min(n_lines, r1 - shift)
@@ -453,9 +673,10 @@ def skeletonize_source(
             return False
         if match_sym_set:
             full_n = f"{s.scope}::{s.name}" if s.scope else s.name
-            if s.name in match_sym_set or full_n in match_sym_set:
+            dot_n = _format_skeleton_symbol_name(s)
+            if s.name in match_sym_set or full_n in match_sym_set or dot_n in match_sym_set:
                 return True
-            if s.name.lower() in match_sym_low or full_n.lower() in match_sym_low:
+            if s.name.lower() in match_sym_low or full_n.lower() in match_sym_low or dot_n.lower() in match_sym_low:
                 return True
         if local_ranges:
             return _spans_overlap(s.start_line, s.end_line, local_ranges)
@@ -469,19 +690,19 @@ def skeletonize_source(
             continue
         top_syms.append(s)
 
-    # If detail="focused" and a child method inside a class matched (or match_lines hit inside class),
-    # expand nested symbols inside that class cleanly.
+    # If detail="focused" and a child method inside a class/section matched (or match_lines hit inside),
+    # expand nested symbols inside that container cleanly.
     effective_syms: list[SkeletonSymbol] = []
     for s in top_syms:
-        if s.kind == "class" and eff_detail == "focused":
+        if s.kind in ("class", "section") and eff_detail == "focused":
             children = [c for c in syms if c is not s and s.start_line <= c.start_line and c.end_line <= s.end_line]
             if children and any(_is_matched_sym(c) for c in children):
-                # Emit class header, then let children be handled individually
+                # Emit class/section header, then let children be handled individually
                 hdr_end = max(s.sig_end_line, s.docstring_end_line or s.sig_end_line)
                 effective_syms.append(
                     SkeletonSymbol(
                         name=s.name,
-                        kind="class_header",
+                        kind="container_header",
                         start_line=s.start_line,
                         end_line=hdr_end,
                         sig_end_line=hdr_end,
@@ -502,24 +723,52 @@ def skeletonize_source(
 
     out_chunks: list[str] = []
     collapsed_total = 0
+    collapsed_syms: list[dict[str, Any]] = []
     matched_any = False
     cursor = 1
 
     for s in effective_syms:
         if s.start_line > cursor:
-            out_chunks.extend(lines[cursor - 1 : s.start_line - 1])
-        is_hit = (s.kind == "class_header") or _is_matched_sym(s)
+            for lno_i in range(cursor, s.start_line):
+                out_chunks.append(_fmt_numbered_line(shift + lno_i, lines[lno_i - 1], use_line_nums))
+        is_hit = (s.kind == "container_header") or _is_matched_sym(s)
         if is_hit:
-            if s.kind != "class_header":
+            if s.kind != "container_header":
                 matched_any = True
-            out_chunks.extend(lines[s.start_line - 1 : s.end_line])
+            for lno_i in range(s.start_line, s.end_line + 1):
+                out_chunks.append(_fmt_numbered_line(shift + lno_i, lines[lno_i - 1], use_line_nums))
         else:
             keep_end = max(s.sig_end_line, s.docstring_end_line or s.sig_end_line)
             keep_end = min(keep_end, s.end_line)
-            out_chunks.extend(lines[s.start_line - 1 : keep_end])
+            for lno_i in range(s.start_line, keep_end + 1):
+                out_chunks.append(_fmt_numbered_line(shift + lno_i, lines[lno_i - 1], use_line_nums))
             n_col = s.end_line - keep_end
             if n_col > 0:
                 collapsed_total += n_col
+                collapsed_syms.append(
+                    {
+                        "name": _format_skeleton_symbol_name(s),
+                        "kind": s.kind,
+                        "line_start": shift + s.start_line,
+                        "line_end": shift + s.end_line,
+                    }
+                )
+                if s.kind in ("class", "section"):
+                    for c in syms:
+                        if (
+                            c is not s
+                            and s.start_line <= c.start_line
+                            and c.end_line <= s.end_line
+                            and len(collapsed_syms) < 48
+                        ):
+                            collapsed_syms.append(
+                                {
+                                    "name": _format_skeleton_symbol_name(c),
+                                    "kind": c.kind,
+                                    "line_start": shift + c.start_line,
+                                    "line_end": shift + c.end_line,
+                                }
+                            )
                 indent = ""
                 if keep_end < s.end_line:
                     sample = lines[keep_end] if keep_end < n_lines else lines[s.start_line - 1]
@@ -536,7 +785,8 @@ def skeletonize_source(
         cursor = max(cursor, s.end_line + 1)
 
     if cursor <= n_lines:
-        out_chunks.extend(lines[cursor - 1 :])
+        for lno_i in range(cursor, n_lines + 1):
+            out_chunks.append(_fmt_numbered_line(shift + lno_i, lines[lno_i - 1], use_line_nums))
 
     packed_text = "".join(out_chunks)
     t_packed = estimate_tokens(packed_text)
@@ -550,6 +800,7 @@ def skeletonize_source(
         "tokens_packed": t_packed,
         "tokens_saved": max(0, tokens_raw - t_packed),
         "symbols": sym_names,
+        "collapsed_symbols": collapsed_syms[:48],
     }
 
 
@@ -558,6 +809,7 @@ def pack_spans_skeleton(
     *,
     detail: str = "full",
     max_tokens: int | None = None,
+    line_numbers: bool | None = None,
 ) -> dict[str, Any]:
     """Pack a list of span dicts (`{rel_path, text, line_start?, line_end?, match_lines?, match_symbols?}`)
     under optional `max_tokens` using the 3-tier AST skeleton packer.
@@ -581,7 +833,7 @@ def pack_spans_skeleton(
         m_syms = it.get("match_symbols")
 
         if eff_detail == "full":
-            sk = skeletonize_source(rp, raw_t, detail="full", line_offset=ls)
+            sk = skeletonize_source(rp, raw_t, detail="full", line_offset=ls, line_numbers=line_numbers)
         elif eff_detail == "focused":
             # Default: first span gets Tier 0 if no explicit match_lines/match_symbols provided,
             # or uses match_lines / match_symbols to keep matched symbols Tier 0 and rest Tier 1.
@@ -595,9 +847,10 @@ def pack_spans_skeleton(
                 match_lines=eff_ml,
                 match_symbols=m_syms,
                 line_offset=ls,
+                line_numbers=line_numbers,
             )
         else:
-            sk = skeletonize_source(rp, raw_t, detail="skeleton", line_offset=ls)
+            sk = skeletonize_source(rp, raw_t, detail="skeleton", line_offset=ls, line_numbers=line_numbers)
 
         item_out = dict(it)
         item_out["text"] = sk["text"]
@@ -606,6 +859,8 @@ def pack_spans_skeleton(
         item_out["tokens_raw"] = sk["tokens_raw"]
         item_out["tokens_packed"] = sk["tokens_packed"]
         item_out["tokens_saved"] = sk["tokens_saved"]
+        if sk.get("collapsed_symbols"):
+            item_out["collapsed_symbols"] = sk["collapsed_symbols"]
         packed_items.append(item_out)
 
     def _total_packed() -> int:
@@ -623,13 +878,15 @@ def pack_spans_skeleton(
                 rp = str(packed_items[i].get("rel_path") or "")
                 raw_t = raw_texts[i]
                 ls = int(packed_items[i].get("line_start") or 1)
-                sk1 = skeletonize_source(rp, raw_t, detail="skeleton", line_offset=ls)
+                sk1 = skeletonize_source(rp, raw_t, detail="skeleton", line_offset=ls, line_numbers=line_numbers)
                 if sk1["tokens_packed"] < packed_items[i]["tokens_packed"]:
                     packed_items[i]["text"] = sk1["text"]
                     packed_items[i]["tier"] = 1
                     packed_items[i]["collapsed_lines"] = sk1["collapsed_lines"]
                     packed_items[i]["tokens_packed"] = sk1["tokens_packed"]
                     packed_items[i]["tokens_saved"] = max(0, packed_items[i]["tokens_raw"] - sk1["tokens_packed"])
+                    if sk1.get("collapsed_symbols"):
+                        packed_items[i]["collapsed_symbols"] = sk1["collapsed_symbols"]
 
     if budget is not None and _total_packed() > budget:
         for i in range(len(packed_items) - 1, -1, -1):
@@ -637,7 +894,10 @@ def pack_spans_skeleton(
                 break
             rp = str(packed_items[i].get("rel_path") or "")
             raw_t = raw_texts[i]
-            outline = format_tier2_outline(rp, raw_t)
+            ls = int(packed_items[i].get("line_start") or 1)
+            shift_i = max(0, ls - 1)
+            syms_i = parse_skeleton_symbols(rp, raw_t)
+            outline = format_tier2_outline(rp, raw_t, symbols=syms_i)
             t_out = estimate_tokens(outline)
             if t_out <= packed_items[i]["tokens_packed"]:
                 packed_items[i]["text"] = outline
@@ -645,6 +905,16 @@ def pack_spans_skeleton(
                 packed_items[i]["collapsed_lines"] = max(0, len(raw_t.splitlines()) - 1)
                 packed_items[i]["tokens_packed"] = t_out
                 packed_items[i]["tokens_saved"] = max(0, packed_items[i]["tokens_raw"] - t_out)
+                if syms_i:
+                    packed_items[i]["collapsed_symbols"] = [
+                        {
+                            "name": _format_skeleton_symbol_name(s),
+                            "kind": s.kind,
+                            "line_start": shift_i + s.start_line,
+                            "line_end": shift_i + s.end_line,
+                        }
+                        for s in syms_i[:48]
+                    ]
 
     if budget is not None and _total_packed() > budget:
         for i in range(len(packed_items) - 1, -1, -1):

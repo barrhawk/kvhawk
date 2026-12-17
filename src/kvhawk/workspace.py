@@ -47,7 +47,12 @@ from .retrieval_rrf import (
 )
 from .session_delta import SessionDeltaCursor, load_miss_calibrated_weights
 from .scopes import load_repo_scopes, path_matches_scopes
-from .firewall import IgnoreFirewall, InlineSecretScanner
+from .firewall import (
+    DEFAULT_MAX_DATA_BLOB_BYTES,
+    IgnoreFirewall,
+    InlineSecretScanner,
+    is_oversized_data_blob,
+)
 from .git_layers import (
     GitLayerManager,
     _resolve_git_dirs_pure,
@@ -82,6 +87,7 @@ from .onnx_embedder import (
     QUANT_DTYPE_INT8,
     OnnxCrossEncoderReranker,
     OnnxInt8Embedder,
+    has_local_onnx_model,
     resolve_onnx_model_spec,
     resolve_reranker_model_spec,
 )
@@ -93,6 +99,7 @@ from .onnx_reranker import (
     format_rerank_candidate,
     is_reranker_available,
     reranker_model_label,
+    resolve_onnx_reranker_spec,
     score_reranker_pairs,
 )
 from .symbol_graph import SymbolGraphIndex, _is_test_block
@@ -357,14 +364,18 @@ class _RegexVocabTokenizer:
     pad_token_id = 0
     eos_token_id = 2
     vocab_size = 262144
+    _piece_cache: dict[str, tuple[int, ...]] = {}
 
-    @staticmethod
-    def encode_with_pieces(text: str) -> list[int]:
+    @classmethod
+    def encode_with_pieces(cls, text: str) -> list[int]:
         ids: list[int] = []
-        for m in _TOKEN_RE.finditer(text):
-            tok_s = m.group(0)
-            full_id = (zlib.crc32(tok_s.encode("utf-8")) % 262130) + 10
-            ids.append(full_id)
+        cache = cls._piece_cache
+        for tok_s in _TOKEN_RE.findall(text):
+            cached = cache.get(tok_s)
+            if cached is not None:
+                ids.extend(cached)
+                continue
+            pieces_out: list[int] = [(zlib.crc32(tok_s.encode("utf-8")) % 262130) + 10]
             has_under = "_" in tok_s
             has_camel = bool(_CAMEL_TRANS_RE.search(tok_s))
             if has_under or has_camel:
@@ -383,7 +394,12 @@ class _RegexVocabTokenizer:
                             if is_camel_part and not has_under and sl in _NL_STOPWORDS:
                                 continue
                             emitted.add(sl)
-                            ids.append((zlib.crc32(sl.encode("utf-8")) % 262130) + 10)
+                            pieces_out.append((zlib.crc32(sl.encode("utf-8")) % 262130) + 10)
+            tup = tuple(pieces_out)
+            if len(cache) >= 65536:
+                cache.clear()
+            cache[tok_s] = tup
+            ids.extend(tup)
         return ids
 
     def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
@@ -409,6 +425,7 @@ def _iter_repo_stats(
     root: Path,
     firewall: IgnoreFirewall | None = None,
     max_file_bytes: int = 2 * 1024 * 1024,
+    max_data_blob_bytes: int | None = None,
 ) -> tuple[dict[str, tuple[str | Path, int, int]], int]:
     """Fast stat-only scandir repo walk honoring ignore rules and hard secret filename blocks."""
     out: dict[str, tuple[str | Path, int, int]] = {}
@@ -484,6 +501,17 @@ def _iter_repo_stats(
                 continue
             sz = int(st.st_size)
             if sz <= 0 or sz > max_file_bytes:
+                continue
+            blob_cap = (
+                int(max_data_blob_bytes)
+                if max_data_blob_bytes is not None
+                else (
+                    firewall.max_data_blob_bytes
+                    if firewall is not None and firewall.skip_generated
+                    else (DEFAULT_MAX_DATA_BLOB_BYTES if firewall is None else 0)
+                )
+            )
+            if blob_cap > 0 and is_oversized_data_blob(name, sz, max_bytes=blob_cap):
                 continue
             out[rel] = (ent.path, sz, int(st.st_mtime_ns))
 
@@ -1399,6 +1427,7 @@ class KVHawkWorkspace:
         self._lock = self._wlock
         self._sym_init_lock = threading.Lock()
         req_mode = (mode or "auto").lower()
+        self._requested_mode = req_mode
         if req_mode == "auto":
             if model_dir is not None and _has_supported_cuda():
                 self.mode = "gpu"
@@ -1530,7 +1559,17 @@ class KVHawkWorkspace:
         self._cpu_dense: _CpuDenseIndex | None = (
             _CpuDenseIndex(self._embedder, default_namespace=self.default_namespace) if self._embedder is not None else None
         )
+        if req_mode == "auto" and self.mode == "hybrid_cpu" and self._embedder is not None and not self._embedder.is_hash_test:
+            if not has_local_onnx_model(self.dense_model):
+                auto_timeout = float(os.environ.get("KVHAWK_AUTO_ONNX_TIMEOUT_S", "4.0"))
+                if not self._embedder.try_ensure_loaded(timeout_s=auto_timeout):
+                    self.mode = "lexical"
+                    self.dense_model = None
+                    self._embedder = None
+                    self._cpu_dense = None
         self._reranker_top_n = max(4, int(reranker_top_n))
+        self._reranker_cache: dict[tuple[str, int | None], Any] = {}
+        self._reranker_cache_lock = threading.Lock()
         if reranker is None:
             reranker = env_reranker_spec()
         if reranker is not None and not isinstance(reranker, (str, bool, Path)) and is_reranker_available(reranker):
@@ -1550,7 +1589,7 @@ class KVHawkWorkspace:
                 )
             )
             if is_step1_reranker:
-                self._reranker = Step1OnnxReranker(
+                self._reranker = self._get_or_create_step1_reranker(
                     raw_rr_str,
                     max_tokens=reranker_max_tokens,
                 )
@@ -2310,6 +2349,18 @@ class KVHawkWorkspace:
 
             if not reloaded:
                 if self._is_cpu_mode:
+                    if (
+                        self._requested_mode == "auto"
+                        and self.mode == "hybrid_cpu"
+                        and self._embedder is not None
+                        and not self._embedder.is_hash_test
+                    ):
+                        auto_timeout = float(os.environ.get("KVHAWK_AUTO_ONNX_TIMEOUT_S", "4.0"))
+                        if not self._embedder.try_ensure_loaded(timeout_s=auto_timeout):
+                            self.mode = "lexical"
+                            self.dense_model = None
+                            self._embedder = None
+                            self._cpu_dense = None
                     stats_map, blocked_fn = _iter_repo_stats(root, firewall=self._firewall)
                     self.secrets_blocked_files = blocked_fn
                     entries: list[tuple[str, str, bytes, dict[str, Any] | None]] = []
@@ -3102,6 +3153,22 @@ class KVHawkWorkspace:
         tail_scaled = [(min_head - 1e-4 - i * 1e-6, bid) for i, (_sc, bid) in enumerate(tail)]
         return blended + tail_scaled, rr_ms, True
 
+    def _get_or_create_step1_reranker(
+        self,
+        spec: str | Path,
+        max_tokens: int | None = None,
+    ) -> Step1OnnxReranker:
+        """Return a cached `Step1OnnxReranker` instance so repeated `locate()` calls reuse the ONNX session."""
+        norm_spec = str(spec).strip()
+        resolved = resolve_onnx_reranker_spec(norm_spec, max_tokens=max_tokens)
+        cache_key: tuple[str, int | None] = resolved if resolved is not None else (norm_spec, max_tokens)
+        with self._reranker_cache_lock:
+            cached = self._reranker_cache.get(cache_key)
+            if cached is None:
+                cached = Step1OnnxReranker(norm_spec, max_tokens=max_tokens)
+                self._reranker_cache[cache_key] = cached
+            return cached
+
     def _rerank_step1_candidates(
         self,
         query: str,
@@ -3395,7 +3462,7 @@ class KVHawkWorkspace:
         with self._rlock:
             t_req0 = time.perf_counter()
             if len(self.blocks) == 0:
-                return {
+                empty_loc = {
                     "query": query,
                     "mode": self.mode,
                     "search_ms": 0.0,
@@ -3413,6 +3480,9 @@ class KVHawkWorkspace:
                     "graph_dependencies": [],
                     "tombstoned_skipped": len(self.tombstones),
                 }
+                if include_graph_stubs:
+                    empty_loc["graph_stubs"] = []
+                return empty_loc
 
             tk = max(1, int(top_k))
             ast_kinds = _normalize_ast_kind_filter(ast_kind)
@@ -3936,7 +4006,7 @@ class KVHawkWorkspace:
                     ):
                         active_rr = None
                     elif isinstance(reranker, (str, Path)):
-                        active_rr = Step1OnnxReranker(str(reranker))
+                        active_rr = self._get_or_create_step1_reranker(reranker)
                     else:
                         active_rr = reranker
                 elif self._reranker is not None:
@@ -3944,7 +4014,7 @@ class KVHawkWorkspace:
                 else:
                     env_rr = env_reranker_spec()
                     if env_rr:
-                        active_rr = Step1OnnxReranker(env_rr)
+                        active_rr = self._get_or_create_step1_reranker(env_rr)
 
                 reranker_model_name = reranker_model_label(active_rr) if active_rr is not None else None
 
@@ -4904,6 +4974,172 @@ class KVHawkWorkspace:
                     return c_sha
         return None
 
+    def _collect_indexed_file_lines(
+        self,
+        norm_rel: str,
+        *,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> tuple[str, list[BlockMeta], dict[int, str], int, list[str]]:
+        """Reconstruct 1-based indexed lines for `norm_rel` from active workspace/cartridge blocks."""
+        req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+        self._ensure_sym_graph_ready(need_in_edges=False)
+
+        cand_bids: list[int] = []
+        seen_b: set[int] = set()
+        for b in self.file_to_bids.get(norm_rel, ()):
+            if b not in seen_b and b not in self.tombstones and (allowed_bids is None or b in allowed_bids):
+                seen_b.add(b)
+                cand_bids.append(b)
+        for b in self._sym_graph.get_file_bids(norm_rel, namespaces=req_ns):
+            if b not in seen_b and b not in self.tombstones and (allowed_bids is None or b in allowed_bids):
+                seen_b.add(b)
+                cand_bids.append(b)
+        if not cand_bids:
+            for _m_name, entry in self.blocks._mounts.items():
+                if req_ns is not None and entry.namespace not in req_ns:
+                    continue
+                snap = entry.ensure_open()
+                fmeta = snap.file_stats.get(norm_rel) if snap is not None else None
+                if fmeta and fmeta.get("bids"):
+                    for lb in fmeta["bids"]:
+                        gb = entry.start_bid + int(lb)
+                        if gb not in seen_b and gb not in self.tombstones and (allowed_bids is None or gb in allowed_bids):
+                            seen_b.add(gb)
+                            cand_bids.append(gb)
+        if not cand_bids:
+            raise FileNotFoundError(f"File {norm_rel!r} not found in active KVHawk workspace/cartridges.")
+
+        blocks = [self.blocks[b] for b in cand_bids if b in self.blocks]
+        if not blocks:
+            raise FileNotFoundError(f"File {norm_rel!r} has no readable blocks.")
+
+        matched_namespaces = sorted({str(bm.namespace or self.default_namespace) for bm in blocks})
+        if len(matched_namespaces) > 1:
+            if self.default_namespace in matched_namespaces:
+                chosen_ns = self.default_namespace
+            else:
+                chosen_ns = str(blocks[0].namespace or matched_namespaces[0])
+            blocks = [bm for bm in blocks if str(bm.namespace or self.default_namespace) == chosen_ns]
+        else:
+            chosen_ns = matched_namespaces[0]
+
+        blocks.sort(key=lambda bm: int(bm.block_id))
+
+        line_map: dict[int, str] = {}
+        max_indexed_line = 0
+        for bm in blocks:
+            raw = bm.text
+            if raw.startswith("/* === FILE:"):
+                nl = raw.find("\n")
+                raw = raw[nl + 1 :] if nl >= 0 else ""
+            body_lines = raw.splitlines(keepends=True)
+            ls_b = max(1, int(bm.line_start))
+            for off_i, ln_str in enumerate(body_lines):
+                lno = ls_b + off_i
+                line_map[lno] = ln_str
+                if lno > max_indexed_line:
+                    max_indexed_line = lno
+            if int(bm.line_end) > max_indexed_line:
+                max_indexed_line = int(bm.line_end)
+
+        return chosen_ns, blocks, line_map, max_indexed_line, matched_namespaces
+
+    def _resolve_symbol_to_span(
+        self,
+        symbol_query: str,
+        *,
+        rel_path: str | None = None,
+        namespace: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> tuple[str, int, int, str, str]:
+        """Resolve `ClassName.method` / `func` to `(rel_path, line_start, line_end, qual_name, kind)`."""
+        from .symbol_edit import _qual_name, _resolve_target_symbol
+        from .symbol_graph import extract_file_symbol_defs
+
+        sym_q = str(symbol_query or "").strip()
+        if not sym_q:
+            raise ValueError("Symbol name must be non-empty.")
+
+        def _check_file(rp: str) -> tuple[str, int, int, str, str] | None:
+            _ns, _blocks, line_map, max_line, _mns = self._collect_indexed_file_lines(
+                rp, namespace=namespace, namespaces=namespaces
+            )
+            full_src = "".join(line_map.get(i, "\n") for i in range(1, max_line + 1))
+            info = extract_file_symbol_defs(rp, full_src)
+            syms = list(info.get("symbols") or [])
+            sd, err_code, cands = _resolve_target_symbol(syms, sym_q)
+            if sd is not None:
+                return rp, int(sd.start_line), int(sd.end_line), _qual_name(sd), str(sd.kind or "symbol")
+            if rel_path is not None:
+                raise ValueError(
+                    f"Symbol {sym_q!r} not found in {rp!r}: {err_code} (candidates: {cands[:12]})"
+                )
+            return None
+
+        if rel_path is not None and str(rel_path).strip():
+            norm_rel = _sanitize_rel_path(str(rel_path))
+            hit = _check_file(norm_rel)
+            assert hit is not None
+            return hit
+
+        self._ensure_sym_graph_ready(need_in_edges=False)
+        req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+        q_norm = sym_q.replace("::", ".")
+        scope_part, _, leaf = q_norm.rpartition(".")
+
+        cand_bids: list[int] = []
+        seen_b: set[int] = set()
+
+        def _push_bid(b: int) -> None:
+            bi = int(b)
+            if bi in seen_b or bi in self.tombstones or (allowed_bids is not None and bi not in allowed_bids):
+                return
+            seen_b.add(bi)
+            cand_bids.append(bi)
+
+        for key in (sym_q, q_norm.replace(".", "::"), leaf, scope_part):
+            if key:
+                for b in sorted(self._sym_graph.get_exact_symbol_bids(key)):
+                    _push_bid(b)
+        for b, _sc, _sy in self._sym_graph.find_symbol(
+            sym_q,
+            self.tombstones,
+            allowed_bids=allowed_bids,
+            top_k=24,
+            namespaces=req_ns,
+            line_start_fn=self.blocks.get_line_start,
+        ):
+            _push_bid(b)
+
+        # Rank candidate files: exact scope match first, then remaining candidate hits.
+        exact_scope_rels: list[str] = []
+        other_rels: list[str] = []
+        seen_rels: set[str] = set()
+        for b in cand_bids:
+            meta = self._get_bid_meta(b)
+            if meta is None or not meta[0]:
+                continue
+            rp = meta[0]
+            if rp in seen_rels:
+                continue
+            seen_rels.add(rp)
+            b_scope = str(meta[3] or "").replace("::", ".")
+            if scope_part and (b_scope == scope_part or b_scope.endswith("." + scope_part)):
+                exact_scope_rels.append(rp)
+            else:
+                other_rels.append(rp)
+
+        for rp in (exact_scope_rels + other_rels)[:24]:
+            try:
+                hit = _check_file(rp)
+            except FileNotFoundError:
+                continue
+            if hit is not None:
+                return hit
+
+        raise ValueError(f"Symbol {sym_q!r} not found in active KVHawk workspace.")
+
     def read_file_span(
         self,
         rel_path: str,
@@ -4919,70 +5155,9 @@ class KVHawkWorkspace:
             norm_rel = _sanitize_rel_path(rel_path)
             if not norm_rel:
                 raise ValueError("rel_path must be a non-empty relative path.")
-            req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
-            self._ensure_sym_graph_ready(need_in_edges=False)
-
-            cand_bids: list[int] = []
-            seen_b: set[int] = set()
-            for b in self.file_to_bids.get(norm_rel, ()):
-                if b not in seen_b and b not in self.tombstones and (allowed_bids is None or b in allowed_bids):
-                    seen_b.add(b)
-                    cand_bids.append(b)
-            for b in self._sym_graph.get_file_bids(norm_rel, namespaces=req_ns):
-                if b not in seen_b and b not in self.tombstones and (allowed_bids is None or b in allowed_bids):
-                    seen_b.add(b)
-                    cand_bids.append(b)
-            if not cand_bids:
-                # Fallback to mounted snapshot file_stats when a cartridge has no symbol_graph entry for non-code files
-                for m_name, entry in self.blocks._mounts.items():
-                    if req_ns is not None and entry.namespace not in req_ns:
-                        continue
-                    snap = entry.ensure_open()
-                    fmeta = snap.file_stats.get(norm_rel) if snap is not None else None
-                    if fmeta and fmeta.get("bids"):
-                        for lb in fmeta["bids"]:
-                            gb = entry.start_bid + int(lb)
-                            if gb not in seen_b and gb not in self.tombstones and (allowed_bids is None or gb in allowed_bids):
-                                seen_b.add(gb)
-                                cand_bids.append(gb)
-            if not cand_bids:
-                raise FileNotFoundError(f"File {norm_rel!r} not found in active KVHawk workspace/cartridges.")
-
-            blocks = [self.blocks[b] for b in cand_bids if b in self.blocks]
-            if not blocks:
-                raise FileNotFoundError(f"File {norm_rel!r} has no readable blocks.")
-
-            # Prevent cross-namespace frankenstein line-merging when caller omits namespace and multiple cartridges share rel_path.
-            matched_namespaces = sorted({str(bm.namespace or self.default_namespace) for bm in blocks})
-            if len(matched_namespaces) > 1:
-                if self.default_namespace in matched_namespaces:
-                    chosen_ns = self.default_namespace
-                else:
-                    chosen_ns = str(blocks[0].namespace or matched_namespaces[0])
-                blocks = [bm for bm in blocks if str(bm.namespace or self.default_namespace) == chosen_ns]
-            else:
-                chosen_ns = matched_namespaces[0]
-
-            # Order ascending by block_id so newer / higher-layer blocks always win on overlapping line spans.
-            blocks.sort(key=lambda bm: int(bm.block_id))
-            resolved_ns = chosen_ns
-
-            line_map: dict[int, str] = {}
-            max_indexed_line = 0
-            for bm in blocks:
-                raw = bm.text
-                if raw.startswith("/* === FILE:"):
-                    nl = raw.find("\n")
-                    raw = raw[nl + 1 :] if nl >= 0 else ""
-                body_lines = raw.splitlines(keepends=True)
-                ls_b = max(1, int(bm.line_start))
-                for off_i, ln_str in enumerate(body_lines):
-                    lno = ls_b + off_i
-                    line_map[lno] = ln_str
-                    if lno > max_indexed_line:
-                        max_indexed_line = lno
-                if int(bm.line_end) > max_indexed_line:
-                    max_indexed_line = int(bm.line_end)
+            resolved_ns, blocks, line_map, max_indexed_line, matched_namespaces = self._collect_indexed_file_lines(
+                norm_rel, namespace=namespace, namespaces=namespaces
+            )
 
             req_start = max(1, int(line_start))
             cap_lines = max(1, min(1000, int(max_lines)))
@@ -5027,8 +5202,10 @@ class KVHawkWorkspace:
 
     def read_many(
         self,
-        spans: list[dict[str, Any]],
+        spans: list[dict[str, Any]] | None = None,
         *,
+        symbol: str | None = None,
+        symbols: list[str] | None = None,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
         detail: str = "full",
@@ -5037,35 +5214,93 @@ class KVHawkWorkspace:
         session_id: str | None = None,
         force_full: bool = False,
         max_spans: int = 20,
+        scrub_secrets: bool | None = None,
+        line_numbers: bool | None = None,
     ) -> dict[str, Any]:
-        """Batch-read spans with optional 3-tier AST skeletonization, 1-hop graph stubs, and session delta dedup."""
-        if not isinstance(spans, list) or not spans:
-            raise ValueError("read_many requires a non-empty 'spans' list.")
+        """Batch-read spans or named symbols with optional 3-tier AST skeletonization, 1-hop graph stubs, secret scrubbing, and session delta dedup."""
+        work_input: list[dict[str, Any]] = list(spans) if isinstance(spans, list) else []
+        if symbol is not None and str(symbol).strip():
+            sym_str = str(symbol).strip()
+            if (
+                len(work_input) == 1
+                and isinstance(work_input[0], dict)
+                and not work_input[0].get("symbol")
+                and work_input[0].get("line_start") is None
+                and work_input[0].get("line_end") is None
+            ):
+                work_input[0] = {**work_input[0], "symbol": sym_str}
+            else:
+                work_input.append({"symbol": sym_str})
+        if symbols is not None:
+            for sym_i in symbols:
+                if str(sym_i or "").strip():
+                    work_input.append({"symbol": str(sym_i).strip()})
+
+        if not work_input:
+            raise ValueError("read_many requires a non-empty 'spans', 'symbol', or 'symbols' argument.")
+        from .secret_scrubber import scrub_secrets as _scrub_text, scrub_secrets_enabled
+
+        do_scrub = scrub_secrets_enabled(scrub_secrets)
+        secrets_redacted_total = 0
         with self._rlock:
             cap = max(1, int(max_spans))
-            truncated = len(spans) > cap
-            work_spans = spans[:cap]
+            truncated = len(work_input) > cap
+            work_spans = work_input[:cap]
             raw_results: list[dict[str, Any]] = []
             seed_bids: list[int] = []
             seen_seed: set[int] = set()
             for idx, item in enumerate(work_spans):
-                if not isinstance(item, dict) or not str(item.get("rel_path") or "").strip():
-                    raise ValueError(f"read_many spans[{idx}] must be an object with a non-empty 'rel_path'.")
-                ls = int(item["line_start"]) if item.get("line_start") is not None else 1
-                le = int(item["line_end"]) if item.get("line_end") is not None else None
+                if not isinstance(item, dict):
+                    raise ValueError(f"read_many spans[{idx}] must be an object.")
+                raw_rp = str(item.get("rel_path") or "").strip()
+                raw_sym = str(item.get("symbol") or "").strip()
+                if not raw_rp and not raw_sym:
+                    raise ValueError(f"read_many spans[{idx}] must include 'rel_path' or 'symbol'.")
                 ns = item["namespace"] if item.get("namespace") is not None else namespace
                 nss = item["namespaces"] if item.get("namespaces") is not None else namespaces
-                sp_res = self.read_file_span(
-                    str(item["rel_path"]),
-                    line_start=ls,
-                    line_end=le,
-                    namespace=ns,
-                    namespaces=nss,
-                )
+
+                resolved_sym_label: str | None = None
+                resolved_sym_kind: str | None = None
+                if raw_sym and item.get("line_start") is None and item.get("line_end") is None:
+                    res_rp, ls, le, resolved_sym_label, resolved_sym_kind = self._resolve_symbol_to_span(
+                        raw_sym,
+                        rel_path=raw_rp or None,
+                        namespace=ns,
+                        namespaces=nss,
+                    )
+                    sp_res = self.read_file_span(
+                        res_rp,
+                        line_start=ls,
+                        line_end=le,
+                        namespace=ns,
+                        namespaces=nss,
+                        max_lines=max(400, le - ls + 1),
+                    )
+                else:
+                    ls = int(item["line_start"]) if item.get("line_start") is not None else 1
+                    le = int(item["line_end"]) if item.get("line_end") is not None else None
+                    sp_res = self.read_file_span(
+                        raw_rp,
+                        line_start=ls,
+                        line_end=le,
+                        namespace=ns,
+                        namespaces=nss,
+                    )
+                if do_scrub and isinstance(sp_res.get("text"), str):
+                    cleaned_txt, findings = _scrub_text(sp_res["text"], enabled=True)
+                    if findings:
+                        sp_res = dict(sp_res)
+                        sp_res["text"] = cleaned_txt
+                        secrets_redacted_total += len(findings)
+                if resolved_sym_label is not None:
+                    sp_res["symbol"] = resolved_sym_label
+                    sp_res["symbol_kind"] = resolved_sym_kind
                 if item.get("match_lines") is not None:
                     sp_res["match_lines"] = item["match_lines"]
                 if item.get("match_symbols") is not None:
                     sp_res["match_symbols"] = item["match_symbols"]
+                elif resolved_sym_label is not None:
+                    sp_res["match_symbols"] = [resolved_sym_label, resolved_sym_label.rsplit(".", 1)[-1]]
                 raw_results.append(sp_res)
                 for b in sp_res.get("blocks_read") or ():
                     bi = int(b)
@@ -5076,8 +5311,13 @@ class KVHawkWorkspace:
             raw_tokens_total = sum(estimate_tokens(str(s.get("text") or "")) for s in raw_results)
 
             eff_detail = (detail or "full").lower().strip()
-            if eff_detail != "full" or max_tokens is not None:
-                sk_packed = pack_spans_skeleton(raw_results, detail=eff_detail, max_tokens=max_tokens)
+            if eff_detail != "full" or max_tokens is not None or line_numbers is True:
+                sk_packed = pack_spans_skeleton(
+                    raw_results,
+                    detail=eff_detail,
+                    max_tokens=max_tokens,
+                    line_numbers=line_numbers,
+                )
                 packed_spans = sk_packed["spans"]
             else:
                 packed_spans = raw_results
@@ -5117,27 +5357,40 @@ class KVHawkWorkspace:
                 "tokens_raw": raw_tokens_total,
                 "tokens_packed": tokens_packed,
                 "tokens_saved": tokens_saved,
+                "secrets_redacted": secrets_redacted_total,
             }
             if sid:
                 out_many["session_id"] = sid
                 out_many["session_turn"] = delta_meta.get("turn", 1)
                 out_many["unchanged_count"] = delta_meta.get("unchanged_count", 0)
                 out_many["diff_count"] = delta_meta.get("diff_count", 0)
-            if include_graph_stubs and seed_bids:
+            if include_graph_stubs:
                 self._ensure_sym_graph_ready(need_in_edges=True)
-                _req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
-                out_many["graph_stubs"] = self._sym_graph.pack_1hop_stubs(
-                    seed_bids,
-                    self.tombstones,
-                    allowed_bids=allowed_bids,
-                    blocks=self.blocks,
-                    max_stubs=8,
+                req_ns, allowed_bids = self._allowed_bids_for_namespaces(namespace, namespaces)
+                if not seed_bids:
+                    for raw_sp in raw_results:
+                        rp_fb = str(raw_sp.get("rel_path") or "").strip()
+                        if rp_fb:
+                            for fb_b in self._sym_graph.get_file_bids(rp_fb, namespaces=req_ns):
+                                if fb_b not in seen_seed and fb_b not in self.tombstones and (
+                                    allowed_bids is None or fb_b in allowed_bids
+                                ):
+                                    seen_seed.add(fb_b)
+                                    seed_bids.append(fb_b)
+                out_many["graph_stubs"] = (
+                    self._sym_graph.pack_1hop_stubs(
+                        seed_bids,
+                        self.tombstones,
+                        allowed_bids=allowed_bids,
+                        blocks=self.blocks,
+                        max_stubs=8,
+                    )
+                    if seed_bids
+                    else []
                 )
-            elif include_graph_stubs:
-                out_many["graph_stubs"] = []
             if truncated:
                 out_many["truncated"] = True
-                out_many["requested_spans"] = len(spans)
+                out_many["requested_spans"] = len(work_input)
                 out_many["max_spans"] = cap
             return out_many
 

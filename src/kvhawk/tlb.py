@@ -60,46 +60,115 @@ class NumpyTokenTLB:
 
     def _build(self, all_toks_u32: np.ndarray):
         t0 = time.perf_counter()
-        self.n_blocks, self.block_size = all_toks_u32.shape
-        if self.n_blocks > 0:
-            self.vocab_size = int(max(self.vocab_size, int(all_toks_u32.max()) + 1))
+        arr = np.asarray(all_toks_u32, dtype=np.uint32)
+        self.n_blocks, self.block_size = arr.shape
+        if self.n_blocks > 0 and self.block_size > 0:
+            self.vocab_size = int(max(self.vocab_size, int(arr.max()) + 1))
 
-        df = np.zeros(self.vocab_size, dtype=np.uint32)
-        uniq_per_blk: list[np.ndarray] = []
-        for b in range(self.n_blocks):
-            u = np.unique(all_toks_u32[b])
-            df[u] += 1
-            uniq_per_blk.append(u)
+        self.offsets = np.zeros(self.vocab_size + 1, dtype=np.int64)
+        if self.n_blocks == 0 or self.block_size == 0:
+            self.idf = np.zeros(self.vocab_size, dtype=np.float32)
+            self.postings = np.zeros(0, dtype=np.uint32)
+            self.total_postings = 0
+            self.build_s = round(time.perf_counter() - t0, 3)
+            self.index_mib = round((self.postings.nbytes + self.idf.nbytes) / (1024.0 * 1024.0), 2)
+            return
+
+        # Sort tokens per block in C-speed NumPy to extract unique tokens per row.
+        sorted_toks = np.sort(arr, axis=1)
+        uniq_mask = np.empty(sorted_toks.shape, dtype=bool)
+        uniq_mask[:, 0] = True
+        if self.block_size > 1:
+            uniq_mask[:, 1:] = sorted_toks[:, 1:] != sorted_toks[:, :-1]
+
+        uniq_toks = sorted_toks[uniq_mask]
+        df = np.bincount(uniq_toks, minlength=self.vocab_size).astype(np.uint32)
 
         df_f = df.astype(np.float64)
         self.idf = np.log((self.n_blocks - df_f + 0.5) / (df_f + 0.5) + 1.0).astype(np.float32)
         max_df = max(4, int(0.25 * self.n_blocks))
-        tok_lists: list[list[int]] = [[] for _ in range(self.vocab_size)]
-        total_postings = 0
 
-        for b, u in enumerate(uniq_per_blk):
-            valid = u[df[u] <= max_df]
-            if valid.size == 0:
-                continue
-            if valid.size > self.top_k:
-                part = np.argpartition(-self.idf[valid], self.top_k)[: self.top_k]
-                valid = valid[part]
-            for tid in valid.tolist():
-                tok_lists[tid].append(b)
-            total_postings += int(valid.size)
+        if self.top_k <= 0:
+            self.postings = np.zeros(0, dtype=np.uint32)
+            self.total_postings = 0
+            self.build_s = round(time.perf_counter() - t0, 3)
+            self.index_mib = round((self.postings.nbytes + self.idf.nbytes) / (1024.0 * 1024.0), 2)
+            return
 
-        self.offsets = np.zeros(self.vocab_size + 1, dtype=np.int64)
-        self.postings = np.empty(total_postings, dtype=np.uint32)
-        cur = 0
-        for tid in range(self.vocab_size):
-            lst = tok_lists[tid]
-            n = len(lst)
-            self.offsets[tid] = cur
-            if n:
-                self.postings[cur : cur + n] = lst
-                cur += n
-        self.offsets[self.vocab_size] = cur
-        self.total_postings = total_postings
+        # Filter by max_df in 1D over unique tokens only (avoids 2D lookups on padding/duplicates).
+        valid_1d = df[uniq_toks] <= max_df
+        row_uniq_cnt = uniq_mask.sum(axis=1)
+        u_blk = np.repeat(np.arange(self.n_blocks, dtype=np.uint32), row_uniq_cnt)
+        v_blk = u_blk[valid_1d]
+        v_tok = uniq_toks[valid_1d]
+
+        if v_blk.size == 0:
+            self.postings = np.zeros(0, dtype=np.uint32)
+            self.total_postings = 0
+            self.build_s = round(time.perf_counter() - t0, 3)
+            self.index_mib = round((self.postings.nbytes + self.idf.nbytes) / (1024.0 * 1024.0), 2)
+            return
+
+        if self.block_size > self.top_k:
+            row_valid_cnt = np.bincount(v_blk, minlength=self.n_blocks)
+            need_trim = row_valid_cnt > self.top_k
+            if bool(need_trim.any()):
+                mask_t = need_trim[v_blk]
+                k_blk_ok = v_blk[~mask_t]
+                k_tok_ok = v_tok[~mask_t]
+                t_blk = v_blk[mask_t]
+                t_tok = v_tok[mask_t]
+                t_df = df[t_tok]
+
+                tok_bits = max(1, (self.vocab_size - 1).bit_length())
+                df_bits = max(1, int(max_df).bit_length())
+                blk_bits = max(1, (self.n_blocks - 1).bit_length())
+                if blk_bits + df_bits + tok_bits <= 64:
+                    shift_df = tok_bits
+                    shift_blk = tok_bits + df_bits
+                    tok_mask = (1 << tok_bits) - 1
+                    packed = (
+                        (t_blk.astype(np.uint64) << shift_blk)
+                        | (t_df.astype(np.uint64) << shift_df)
+                        | t_tok.astype(np.uint64)
+                    )
+                    packed.sort()
+                    s_blk = packed >> shift_blk
+                    is_start = np.empty(s_blk.size, dtype=bool)
+                    is_start[0] = True
+                    if s_blk.size > 1:
+                        is_start[1:] = s_blk[1:] != s_blk[:-1]
+                    start_idx = np.flatnonzero(is_start)
+                    blk_cnt = np.diff(np.append(start_idx, s_blk.size))
+                    rank = np.arange(s_blk.size, dtype=np.int64) - np.repeat(start_idx, blk_cnt)
+                    kept = packed[rank < self.top_k]
+                    trim_blk = (kept >> shift_blk).astype(np.uint32)
+                    trim_tok = (kept & tok_mask).astype(np.uint32)
+                else:
+                    order = np.lexsort((t_tok, t_df, t_blk))
+                    t_blk = t_blk[order]
+                    t_tok = t_tok[order]
+                    is_start = np.empty(t_blk.size, dtype=bool)
+                    is_start[0] = True
+                    if t_blk.size > 1:
+                        is_start[1:] = t_blk[1:] != t_blk[:-1]
+                    start_idx = np.flatnonzero(is_start)
+                    blk_cnt = np.diff(np.append(start_idx, t_blk.size))
+                    rank = np.arange(t_blk.size, dtype=np.int64) - np.repeat(start_idx, blk_cnt)
+                    keep = rank < self.top_k
+                    trim_blk = t_blk[keep]
+                    trim_tok = t_tok[keep]
+
+                v_blk = np.concatenate((k_blk_ok, trim_blk))
+                v_tok = np.concatenate((k_tok_ok, trim_tok))
+
+        # Build CSR inverted index; stable argsort preserves ascending block_id within each token.
+        post_order = np.argsort(v_tok, kind="stable")
+        sorted_post_toks = v_tok[post_order]
+        self.postings = v_blk[post_order]
+        tok_counts = np.bincount(sorted_post_toks, minlength=self.vocab_size)
+        np.cumsum(tok_counts, out=self.offsets[1:])
+        self.total_postings = int(self.postings.size)
         self.build_s = round(time.perf_counter() - t0, 3)
         self.index_mib = round((self.postings.nbytes + self.idf.nbytes) / (1024.0 * 1024.0), 2)
 

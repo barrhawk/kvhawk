@@ -809,11 +809,19 @@ class SymbolGraphIndex:
         ns: str,
         tombstones: set[int],
         max_edges: int = 16,
+        imp_cache: dict[tuple[str, str], list[str]] | None = None,
     ) -> tuple[tuple[int, ...], tuple[int, ...]]:
         refs = self.bid_to_refs.get(bid, ())
         inherits = self.bid_to_inherits.get(bid, ())
         imps = self.file_imports.get((ns, rel_path), ())
-        imp_files = self._resolve_import_targets(ns, rel_path, imps)
+        if imp_cache is not None:
+            ck = (ns, rel_path)
+            imp_files = imp_cache.get(ck)
+            if imp_files is None:
+                imp_files = self._resolve_import_targets(ns, rel_path, imps)
+                imp_cache[ck] = imp_files
+        else:
+            imp_files = self._resolve_import_targets(ns, rel_path, imps)
         imp_file_set = set(imp_files)
         src_top = self._top_dir(rel_path)
         src_meta = self.get_bid_meta(bid) or (rel_path, ns, "", "", "")
@@ -1012,9 +1020,12 @@ class SymbolGraphIndex:
             return
         self._ingest_metadata(blocks, extra_meta)
         empty_tomb: set[int] = set()
+        imp_cache: dict[tuple[str, str], list[str]] = {}
         for bm in blocks:
             bid = int(bm.block_id)
-            edges, etypes = self._compute_edges_for_bid(bid, bm.rel_path, getattr(bm, "namespace", "default"), empty_tomb)
+            edges, etypes = self._compute_edges_for_bid(
+                bid, bm.rel_path, getattr(bm, "namespace", "default"), empty_tomb, imp_cache=imp_cache,
+            )
             if edges:
                 bm.edge_ids = edges
                 self._set_out_edges(bid, edges, etypes)
@@ -2360,6 +2371,83 @@ class SymbolGraphIndex:
                 pointers.append(ptr)
         return disc, pointers
 
+    def _resolve_continuation_to_def(self, bid: int, tombstones: set[int]) -> int | None:
+        """Resolve a split AST continuation block back to its defining named code block."""
+        if bid in tombstones:
+            return None
+        if self._is_named_code_block(bid):
+            return bid
+        m = self.get_bid_meta(bid)
+        if m is None:
+            return None
+        rel_path, ns, sym_name, scope_name, kind_v = m
+        if sym_name or not rel_path or not scope_name or kind_v in self._NON_CODE_AST_KINDS:
+            return None
+        leaf = scope_name.rsplit("::", 1)[-1]
+        file_bids = self.get_file_bids(rel_path, namespaces={ns} if ns else None)
+        leaf_hit: int | None = None
+        for cb in file_bids:
+            if cb in tombstones:
+                continue
+            cm = self.get_bid_meta(cb)
+            if cm is None or not cm[2] or cm[2] == "annotations" or cm[4] in self._NON_CODE_AST_KINDS:
+                continue
+            qual = f"{cm[3]}::{cm[2]}" if cm[3] else cm[2]
+            if qual == scope_name:
+                return cb
+            if cm[2] == leaf and leaf_hit is None:
+                leaf_hit = cb
+        return leaf_hit
+
+    def _expand_seed_bids_with_siblings(
+        self,
+        seeds: list[int],
+        tombstones: set[int],
+        allowed_bids: set[int] | None,
+    ) -> tuple[list[int], set[tuple[str, str]], set[tuple[str, str]]]:
+        """Expand seed blocks to sibling chunks of the same split symbol/scope."""
+        expanded: list[int] = []
+        seen_exp: set[int] = set()
+        seed_files: set[tuple[str, str]] = set()
+        seed_sym_keys: set[tuple[str, str]] = set()
+
+        def _add_exp(b: int) -> None:
+            if b in seen_exp or b in tombstones or (allowed_bids is not None and b not in allowed_bids):
+                return
+            seen_exp.add(b)
+            expanded.append(b)
+            bm = self.get_bid_meta(b)
+            if bm is not None and bm[0] and bm[2]:
+                seed_sym_keys.add((bm[0], bm[2]))
+
+        for sb in seeds:
+            _add_exp(sb)
+            sm = self.get_bid_meta(sb)
+            if sm is None or not sm[0]:
+                continue
+            u_rel, u_ns, u_sym, u_scope, _u_kind = sm
+            seed_files.add((u_ns, u_rel))
+            target_q = f"{u_scope}::{u_sym}" if (u_scope and u_sym) else (u_sym or u_scope)
+            if not target_q:
+                continue
+            target_leaf = target_q.rsplit("::", 1)[-1]
+            for fb in self.get_file_bids(u_rel, namespaces={u_ns} if u_ns else None):
+                if fb in seen_exp or fb in tombstones or (allowed_bids is not None and fb not in allowed_bids):
+                    continue
+                fm = self.get_bid_meta(fb)
+                if fm is None:
+                    continue
+                f_sym, f_scope = fm[2], fm[3]
+                f_qual = f"{f_scope}::{f_sym}" if (f_scope and f_sym) else f_sym
+                if (
+                    (u_sym and f_sym == u_sym and f_scope == u_scope)
+                    or f_scope == target_q
+                    or f_scope.startswith(target_q + "::")
+                    or (not u_sym and (f_qual == target_q or f_sym == target_leaf))
+                ):
+                    _add_exp(fb)
+        return expanded, seed_files, seed_sym_keys
+
     def pack_1hop_stubs(
         self,
         seed_bids: Iterable[int],
@@ -2381,50 +2469,79 @@ class SymbolGraphIndex:
         ]
         if not seeds:
             return []
-        seed_set = set(seeds)
-        seed_files: set[str] = set()
-        for sb in seeds:
-            sm = self.get_bid_meta(sb)
-            if sm is not None and sm[0]:
-                seed_files.add(sm[0])
 
+        expanded_seeds, seed_files, seed_sym_keys = self._expand_seed_bids_with_siblings(
+            seeds, tombstones, allowed_bids
+        )
         cap = max(1, int(max_stubs))
         # Candidate tuples: (priority_bucket, bid, relation)
-        # priority_bucket: 0=callee/inherits/import semantic, 1=caller semantic, 2=imports
+        # priority_bucket: 0=callee/inherits semantic, 1=caller semantic, 2=imports
         cands: list[tuple[int, int, str]] = []
-        seen_bids: set[int] = set(seed_set)
+        seen_bids: set[int] = set(expanded_seeds)
 
-        for u in seeds:
-            for v in self.get_out_edges(u):
-                if v in seen_bids or v in tombstones or (allowed_bids is not None and v not in allowed_bids):
-                    continue
-                if not self._is_named_code_block(v):
-                    continue
-                etype = self.get_edge_type(u, v)
-                if etype == "inherits":
-                    rel = "inherits"
-                    prio = 0
-                elif etype == "imports":
-                    rel = "import"
-                    prio = 2
-                else:
-                    rel = "callee"
-                    prio = 0
-                seen_bids.add(v)
-                cands.append((prio, v, rel))
+        def _collect_from_sources(src_bids: list[int]) -> None:
+            for u in src_bids:
+                for v in self.get_out_edges(u):
+                    if v in tombstones or (allowed_bids is not None and v not in allowed_bids):
+                        continue
+                    v_res = self._resolve_continuation_to_def(v, tombstones)
+                    if v_res is None or v_res in seen_bids:
+                        continue
+                    if allowed_bids is not None and v_res not in allowed_bids:
+                        continue
+                    vm = self.get_bid_meta(v_res)
+                    if vm is None or (vm[0], vm[2]) in seed_sym_keys:
+                        continue
+                    etype = self.get_edge_type(u, v)
+                    if etype == "inherits":
+                        rel = "inherits"
+                        prio = 0
+                    elif etype == "imports":
+                        rel = "import"
+                        prio = 2
+                    else:
+                        rel = "callee"
+                        prio = 0
+                    seen_bids.add(v_res)
+                    cands.append((prio, v_res, rel))
 
-            for v in self._get_in_edges_for_bid(u):
-                if v in seen_bids or v in tombstones or (allowed_bids is not None and v not in allowed_bids):
-                    continue
-                if not self._is_named_code_block(v):
-                    continue
-                etype = self.get_edge_type(v, u)
-                if etype == "imports":
-                    continue
-                rel = "caller"
-                prio = 1
-                seen_bids.add(v)
-                cands.append((prio, v, rel))
+                for v in self._get_in_edges_for_bid(u):
+                    if v in tombstones or (allowed_bids is not None and v not in allowed_bids):
+                        continue
+                    v_res = self._resolve_continuation_to_def(v, tombstones)
+                    if v_res is None or v_res in seen_bids:
+                        continue
+                    if allowed_bids is not None and v_res not in allowed_bids:
+                        continue
+                    vm = self.get_bid_meta(v_res)
+                    if vm is None or (vm[0], vm[2]) in seed_sym_keys:
+                        continue
+                    etype = self.get_edge_type(v, u)
+                    if etype == "imports":
+                        continue
+                    rel = "caller"
+                    prio = 1
+                    seen_bids.add(v_res)
+                    cands.append((prio, v_res, rel))
+
+        _collect_from_sources(expanded_seeds)
+
+        # Fallback: if hit blocks were gap/header blocks with zero direct edges,
+        # gather 1-hop stubs from named code symbols in the same seed files.
+        if not cands and seed_files:
+            file_fallback_seeds: list[int] = []
+            for ns_i, rel_i in sorted(seed_files):
+                for fb in self.get_file_bids(rel_i, namespaces={ns_i} if ns_i else None):
+                    if fb not in seen_bids and fb not in tombstones and (allowed_bids is None or fb in allowed_bids):
+                        if self._is_named_code_block(fb):
+                            file_fallback_seeds.append(fb)
+                            if len(file_fallback_seeds) >= 16:
+                                break
+                if len(file_fallback_seeds) >= 16:
+                    break
+            if file_fallback_seeds:
+                seen_bids.update(file_fallback_seeds)
+                _collect_from_sources(file_fallback_seeds)
 
         cands.sort(key=lambda item: (item[0], item[1]))
         stubs: list[dict[str, Any]] = []
@@ -2457,11 +2574,14 @@ class SymbolGraphIndex:
                 ast_kind=kind_v,
                 rel_path=rel_path,
             )
+            if not sig and sym_name:
+                sig = f"{kind_v or 'symbol'} {sym_name}".strip()
             if not sig:
                 continue
             seen_keys.add(dedup_k)
             stub_entry: dict[str, Any] = {
                 "rel_path": rel_path,
+                "location": f"{rel_path}:{start_line}",
                 "symbol": sym_name,
                 "kind": kind_v or "symbol",
                 "relation": rel,
@@ -2844,6 +2964,7 @@ class LightweightSymbolGraph:
             seen.add(k)
             stubs.append({
                 "rel_path": sd.path,
+                "location": f"{sd.path}:{sd.start_line}",
                 "symbol": sd.name,
                 "kind": sd.kind,
                 "relation": relation,

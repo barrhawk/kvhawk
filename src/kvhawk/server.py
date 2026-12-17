@@ -46,6 +46,7 @@ READ_ROUTES: frozenset[str] = frozenset({
     "/v1/brief",
     "/v1/select",
     "/v1/symbol",
+    "/v1/find_references",
     "/v1/graph",
     "/v1/read",
     "/v1/impact",
@@ -61,6 +62,7 @@ READ_ROUTES: frozenset[str] = frozenset({
 WRITE_ROUTES: frozenset[str] = frozenset({
     "/v1/index",
     "/v1/patch",
+    "/v1/edit_symbol",
     "/v1/mount",
     "/v1/mount_image",
     "/v1/unmount",
@@ -1618,16 +1620,22 @@ def _build_handler_class(
                         )
                         out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/read_many":
-                        out = ws_cur.read_many(
-                            req["spans"],
-                            namespace=req.get("namespace"),
-                            namespaces=req.get("namespaces"),
-                            detail=str(req.get("detail", "full")),
-                            max_tokens=int(req["max_tokens"]) if req.get("max_tokens") is not None else None,
-                            include_graph_stubs=bool(req.get("include_graph_stubs", False)),
-                            session_id=req.get("session_id"),
-                            force_full=bool(req.get("force_full", False)),
-                        )
+                        rm_kw: dict[str, Any] = {
+                            "symbol": req.get("symbol"),
+                            "symbols": req.get("symbols"),
+                            "namespace": req.get("namespace"),
+                            "namespaces": req.get("namespaces"),
+                            "detail": str(req.get("detail", "full")),
+                            "max_tokens": int(req["max_tokens"]) if req.get("max_tokens") is not None else None,
+                            "include_graph_stubs": bool(req.get("include_graph_stubs", False)),
+                            "session_id": req.get("session_id"),
+                            "force_full": bool(req.get("force_full", False)),
+                        }
+                        if "line_numbers" in req and req.get("line_numbers") is not None:
+                            rm_kw["line_numbers"] = bool(req.get("line_numbers"))
+                        if "scrub_secrets" in req and req.get("scrub_secrets") is not None:
+                            rm_kw["scrub_secrets"] = bool(req["scrub_secrets"])
+                        out = ws_cur.read_many(req.get("spans"), **rm_kw)
                         out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/search":
                         want_text = (not bool(req.get("compact", False))) and bool(req.get("include_text", True))
@@ -1683,6 +1691,33 @@ def _build_handler_class(
                             out = ws_cur.patch_content(req["path"], req["content"])
                         else:
                             out = ws_cur.patch_file(req["path"])
+                    elif path == "/v1/edit_symbol":
+                        from .symbol_edit import edit_symbol_in_file
+
+                        root_dir = req.get("root") or getattr(ws_cur, "repo_path", None) or "."
+                        out = edit_symbol_in_file(
+                            root_dir,
+                            req["rel_path"],
+                            req["symbol_name"],
+                            req.get("new_source", ""),
+                            mode=str(req.get("mode", "replace")),
+                            dry_run=bool(req.get("dry_run", False)),
+                            expected_sha256=req.get("expected_sha256"),
+                        )
+                        if out.get("ok") and not out.get("dry_run") and hasattr(ws_cur, "patch_file"):
+                            try:
+                                ws_cur.patch_file(str(Path(root_dir) / str(out["path"])))
+                            except Exception:
+                                pass
+                    elif path == "/v1/find_references":
+                        from .symbol_edit import find_symbol_references
+
+                        root_dir = req.get("root") or getattr(ws_cur, "repo_path", None) or "."
+                        out = find_symbol_references(
+                            root_dir,
+                            req["symbol_name"],
+                            max_results=int(req.get("max_results", 50)),
+                        )
                     elif path == "/v1/mount":
                         out = ws_cur.mount_cartridge(
                             req["name"],

@@ -9,9 +9,68 @@ import tempfile
 import threading
 import zlib
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 import numpy as np
+
+
+def _load_hf_tokenizer(tok_path: Path, max_tokens: int) -> Any:
+    """Load a HuggingFace `Tokenizer` across `<1.0` and `>=1.0` APIs with truncation and no padding."""
+    from tokenizers import Tokenizer
+
+    tok = Tokenizer.from_file(str(tok_path))
+    if hasattr(tok, "enable_truncation"):
+        tok.enable_truncation(max_length=max_tokens)
+        if hasattr(tok, "no_padding"):
+            tok.no_padding()
+        return tok
+
+    # `tokenizers >= 1.0.0` replaced mutator methods with config objects + `.compile()`.
+    from tokenizers import Truncation
+
+    tok.truncation = Truncation(max_length=max_tokens)
+    tok.padding = None
+    return tok.compile()
+
+
+def _is_offline_env() -> bool:
+    for var in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "KVHAWK_OFFLINE"):
+        val = str(os.environ.get(var, "")).strip().lower()
+        if val in ("1", "true", "yes", "on"):
+            return True
+    return False
+
+
+def has_local_onnx_model(model_id: str | None) -> bool:
+    """Return True if an ONNX embedding model is available locally without network downloads."""
+    resolved_id, _ = resolve_onnx_model_spec(model_id)
+    if resolved_id == "hash_int8_test":
+        return True
+    local_root = Path(resolved_id)
+    cands = _select_onnx_candidates(prefer_fp16_gpu=False)
+    if local_root.is_dir():
+        return (local_root / "tokenizer.json").is_file() and any((local_root / c).is_file() for c in cands)
+    if os.path.sep in resolved_id or resolved_id.startswith((".", "~")):
+        expanded = Path(resolved_id).expanduser()
+        return expanded.is_dir() and (expanded / "tokenizer.json").is_file() and any(
+            (expanded / c).is_file() for c in cands
+        )
+    try:
+        from huggingface_hub import hf_hub_download
+
+        tok_p = Path(hf_hub_download(resolved_id, "tokenizer.json", local_files_only=True))
+        if not tok_p.is_file():
+            return False
+        for cand in cands:
+            try:
+                onnx_p = Path(hf_hub_download(resolved_id, cand, local_files_only=True))
+                if onnx_p.is_file():
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        return False
+    return False
 
 
 def _safe_cache_dir(env_var: str, subdir: str) -> Path:
@@ -482,14 +541,15 @@ class OnnxInt8Embedder:
         else:
             from huggingface_hub import hf_hub_download
 
-            tok_path = Path(hf_hub_download(self.model_id, "tokenizer.json"))
+            local_only = _is_offline_env()
+            tok_path = Path(hf_hub_download(self.model_id, "tokenizer.json", local_files_only=local_only))
             try:
-                cfg_path = Path(hf_hub_download(self.model_id, "config.json"))
+                cfg_path = Path(hf_hub_download(self.model_id, "config.json", local_files_only=local_only))
             except Exception:
                 cfg_path = None
             for cand in cands:
                 try:
-                    onnx_path = Path(hf_hub_download(self.model_id, cand))
+                    onnx_path = Path(hf_hub_download(self.model_id, cand, local_files_only=local_only))
                     selected_name = cand
                     break
                 except Exception:
@@ -526,7 +586,7 @@ class OnnxInt8Embedder:
             if self._sess is not None:
                 return
             import onnxruntime as ort
-            from tokenizers import Tokenizer
+            from tokenizers import Tokenizer as _Tokenizer_chk  # noqa: F401
 
             avail_eps = set(ort.get_available_providers())
             want_ov = self._wants_openvino_gpu(avail_eps)
@@ -543,10 +603,7 @@ class OnnxInt8Embedder:
                 except Exception:
                     pass
 
-            tok = Tokenizer.from_file(str(tok_path))
-            tok.enable_truncation(max_length=self.max_tokens)
-            pad_id = tok.token_to_id("[PAD]")
-            tok.enable_padding(pad_id=int(pad_id) if pad_id is not None else 0, pad_token="[PAD]")
+            tok = _load_hf_tokenizer(tok_path, self.max_tokens)
 
             def _make_session_options(for_openvino: bool) -> ort.SessionOptions:
                 so = ort.SessionOptions()
@@ -646,6 +703,34 @@ class OnnxInt8Embedder:
                 self.vector_dim = int(outs[0].shape[-1])
             self.onnx_variant = selected_name
 
+    def try_ensure_loaded(self, timeout_s: float = 4.0) -> bool:
+        """Attempt `ensure_loaded()` within `timeout_s`; return False on offline/timeout/load failure."""
+        if self.is_hash_test or self._sess is not None:
+            return True
+        if _is_offline_env() and not has_local_onnx_model(self.model_id):
+            return False
+        if has_local_onnx_model(self.model_id):
+            try:
+                self.ensure_loaded()
+                return self._sess is not None
+            except Exception:
+                return False
+
+        err_box: list[BaseException] = []
+
+        def _worker() -> None:
+            try:
+                self.ensure_loaded()
+            except BaseException as exc:
+                err_box.append(exc)
+
+        th = threading.Thread(target=_worker, daemon=True)
+        th.start()
+        th.join(timeout=max(0.05, float(timeout_s)))
+        if th.is_alive() or err_box or self._sess is None:
+            return False
+        return True
+
     def _hash_encode(self, texts: list[str]) -> np.ndarray:
         mat = np.zeros((len(texts), self.vector_dim), dtype=np.float32)
         for ri, txt in enumerate(texts):
@@ -683,7 +768,8 @@ class OnnxInt8Embedder:
         # 50k-150k chunk builds never hold 100k+ Rust Encoding objects in RAM simultaneously.
         n = len(texts)
         out_mat = np.empty((n, self.vector_dim), dtype=np.float32)
-        self._tok.no_padding()
+        if hasattr(self._tok, "no_padding"):
+            self._tok.no_padding()
         pad_id = self._tok.token_to_id("[PAD]")
         pad_val = int(pad_id) if pad_id is not None else 0
         ov_gpu = self._uses_openvino_gpu()
@@ -1002,7 +1088,7 @@ class OnnxCrossEncoderReranker:
                 return True
             try:
                 import onnxruntime as ort
-                from tokenizers import Tokenizer
+                from tokenizers import Tokenizer as _Tokenizer_chk  # noqa: F401
 
                 tok_path, onnx_path, selected = self._resolve_files()
                 if selected.endswith("model.onnx"):
@@ -1021,9 +1107,7 @@ class OnnxCrossEncoderReranker:
                         onnx_path = q_out
                         selected = f"{selected}->dynamic_quint8"
 
-                tok = Tokenizer.from_file(str(tok_path))
-                tok.enable_truncation(max_length=self.max_tokens)
-                tok.no_padding()
+                tok = _load_hf_tokenizer(tok_path, self.max_tokens)
 
                 so = ort.SessionOptions()
                 so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL

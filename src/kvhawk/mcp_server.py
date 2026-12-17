@@ -30,6 +30,7 @@ SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
 MUTATING_MCP_TOOLS: frozenset[str] = frozenset({
     "kvhawk_index",
     "kvhawk_patch",
+    "kvhawk_edit_symbol",
     "kvhawk_mount",
     "kvhawk_mount_image",
     "kvhawk_unmount",
@@ -289,18 +290,19 @@ TOOLS_SPEC = [
     },
     {
         "name": "kvhawk_read_many",
-        "description": "Batch-read up to 20 verbatim file line spans in one call from mmap / .kvimage / .kvlayer blocks, returning git_head_sha and aggregated token savings.",
+        "description": "Batch-read up to 20 verbatim file line spans or named symbols (`symbol='ClassName.method'`) in one call from mmap / .kvimage / .kvlayer blocks, returning git_head_sha and aggregated token savings.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "spans": {
                     "type": "array",
                     "maxItems": MAX_READ_MANY_SPANS,
-                    "description": "List of 1..20 span requests ({rel_path, line_start?, line_end?, namespace?, namespaces?}).",
+                    "description": "List of 1..20 span requests ({rel_path?, symbol?, line_start?, line_end?, namespace?, namespaces?}).",
                     "items": {
                         "type": "object",
                         "properties": {
-                            "rel_path": {"type": "string", "description": "Relative file path to read."},
+                            "rel_path": {"type": "string", "description": "Relative file path to read (optional when 'symbol' is specified)."},
+                            "symbol": {"type": "string", "description": "Optional symbol name (e.g., 'ClassName.method' or 'func_name') to resolve exact line span."},
                             "line_start": {"type": "integer", "default": 1, "description": "1-based starting line number."},
                             "line_end": {"type": "integer", "description": "Optional 1-based inclusive ending line number."},
                             "namespace": {"type": "string", "description": "Optional repo/cartridge namespace filter."},
@@ -314,8 +316,16 @@ TOOLS_SPEC = [
                                 "description": "Optional symbol names to keep Tier-0 full body when detail='focused'.",
                             },
                         },
-                        "required": ["rel_path"],
                     },
+                },
+                "symbol": {
+                    "type": "string",
+                    "description": "Direct symbol lookup (e.g., 'ClassName.method') when reading a single symbol without spans.",
+                },
+                "symbols": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Direct list of symbol names to resolve and batch-read.",
                 },
                 "namespace": {"type": "string", "description": "Optional default namespace when omitted on a span item."},
                 "namespaces": {"type": "array", "items": {"type": "string"}},
@@ -324,6 +334,10 @@ TOOLS_SPEC = [
                     "enum": ["full", "focused", "skeleton"],
                     "default": "full",
                     "description": "AST packing tier: 'full' (verbatim), 'focused' (matched full + collapsed signatures), or 'skeleton' (signatures + docstrings).",
+                },
+                "line_numbers": {
+                    "type": "boolean",
+                    "description": "Prefix lines with `L<n>: ` (defaults to True for 'focused'/'skeleton', False for 'full').",
                 },
                 "max_tokens": {
                     "type": "integer",
@@ -343,8 +357,12 @@ TOOLS_SPEC = [
                     "default": False,
                     "description": "Bypass session delta dedup and force full span bodies.",
                 },
+                "scrub_secrets": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Automatically redact outbound high-confidence secrets/tokens (default: True).",
+                },
             },
-            "required": ["spans"],
         },
     },
     {
@@ -392,6 +410,39 @@ TOOLS_SPEC = [
                 "path": {"type": "string", "description": "Relative or absolute path of modified file."},
             },
             "required": ["path"],
+        },
+    },
+    {
+        "name": "kvhawk_edit_symbol",
+        "description": "Surgically replace, insert before/after, or delete a named symbol (`func`, `Class`, or `Class.method`) with AST syntax rollback guard and atomic write.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rel_path": {"type": "string", "description": "Relative file path to edit."},
+                "symbol_name": {"type": "string", "description": "Target symbol (`func_name`, `ClassName`, or `ClassName.method_name`)."},
+                "new_source": {"type": "string", "default": "", "description": "Replacement or inserted source code (omitted when mode='delete')."},
+                "mode": {
+                    "type": "string",
+                    "enum": ["replace", "insert_after", "insert_before", "delete"],
+                    "default": "replace",
+                    "description": "Surgical edit operation.",
+                },
+                "dry_run": {"type": "boolean", "default": False, "description": "Preview diff & hashes without modifying disk."},
+                "expected_sha256": {"type": "string", "description": "Optional optimistic-lock SHA-256 hash/prefix of target file before edit."},
+            },
+            "required": ["rel_path", "symbol_name"],
+        },
+    },
+    {
+        "name": "kvhawk_find_references",
+        "description": "Find exact symbol definition(s) and cross-file word-boundary references with enclosing symbol context.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol_name": {"type": "string", "description": "Symbol name (`func`, `Class`, or `Class.method`)."},
+                "max_results": {"type": "integer", "default": 50, "description": "Maximum total references to return (default: 50)."},
+            },
+            "required": ["symbol_name"],
         },
     },
     {
@@ -608,8 +659,10 @@ TOOLS_SPEC.extend(CHIEF_OF_STAFF_TOOLS_SPEC)
 DAILY_TOOL_NAMES: tuple[str, ...] = (
     "kvhawk_search",
     "kvhawk_graph",
+    "kvhawk_find_references",
     "kvhawk_read",
     "kvhawk_read_many",
+    "kvhawk_edit_symbol",
     "kvhawk_brief",
     "kvhawk_impact",
     "kvhawk_select_tests",
@@ -1155,8 +1208,10 @@ class _RemoteKVHawkClient:
 
     def read_many(
         self,
-        spans: list[dict[str, Any]],
+        spans: list[dict[str, Any]] | None = None,
         *,
+        symbol: str | None = None,
+        symbols: list[str] | None = None,
         namespace: str | None = None,
         namespaces: list[str] | None = None,
         detail: str = "full",
@@ -1164,8 +1219,16 @@ class _RemoteKVHawkClient:
         include_graph_stubs: bool = False,
         session_id: str | None = None,
         force_full: bool = False,
+        scrub_secrets: bool | None = None,
+        line_numbers: bool | None = None,
     ) -> dict:
-        payload: dict[str, Any] = {"spans": spans, "detail": str(detail or "full")}
+        payload: dict[str, Any] = {"detail": str(detail or "full")}
+        if spans is not None:
+            payload["spans"] = spans
+        if symbol is not None:
+            payload["symbol"] = symbol
+        if symbols is not None:
+            payload["symbols"] = list(symbols)
         if namespace is not None:
             payload["namespace"] = namespace
         if namespaces is not None:
@@ -1178,6 +1241,10 @@ class _RemoteKVHawkClient:
             payload["session_id"] = session_id
         if force_full:
             payload["force_full"] = True
+        if scrub_secrets is not None:
+            payload["scrub_secrets"] = bool(scrub_secrets)
+        if line_numbers is not None:
+            payload["line_numbers"] = bool(line_numbers)
         return self._req("POST", "/v1/read_many", payload)
 
     def patch_file(self, path: str) -> dict:
@@ -1185,6 +1252,30 @@ class _RemoteKVHawkClient:
 
     def patch_content(self, path: str, content: str | None) -> dict:
         return self._req("POST", "/v1/patch", {"path": path, "content": content})
+
+    def edit_symbol(
+        self,
+        rel_path: str,
+        symbol_name: str,
+        new_source: str = "",
+        *,
+        mode: str = "replace",
+        dry_run: bool = False,
+        expected_sha256: str | None = None,
+    ) -> dict:
+        payload: dict[str, Any] = {
+            "rel_path": rel_path,
+            "symbol_name": symbol_name,
+            "new_source": new_source,
+            "mode": str(mode or "replace"),
+            "dry_run": bool(dry_run),
+        }
+        if expected_sha256 is not None:
+            payload["expected_sha256"] = expected_sha256
+        return self._req("POST", "/v1/edit_symbol", payload)
+
+    def find_references(self, symbol_name: str, *, max_results: int = 50) -> dict:
+        return self._req("POST", "/v1/find_references", {"symbol_name": symbol_name, "max_results": int(max_results)})
 
     def mount_cartridge(self, name: str, path: str, namespace: str | None = None) -> dict:
         payload: dict = {"name": name, "path": path}
@@ -1440,6 +1531,7 @@ def _format_skew_warning(local_sha: str, remote_sha: str) -> str:
 _DOGFOOD_MCP_TOOLS = frozenset({
     "kvhawk_search", "kvhawk_locate", "kvhawk_select",
     "kvhawk_brief", "kvhawk_read", "kvhawk_read_many", "kvhawk_graph", "kvhawk_impact",
+    "kvhawk_edit_symbol", "kvhawk_find_references",
     "kvhawk_preflight", "kvhawk_select_tests", "kvhawk_remember", "kvhawk_recall",
     "kvhawk_forget", "kvhawk_handoff", "kvhawk_pickup",
 })
@@ -1979,8 +2071,10 @@ class MCPServer:
             )
         if name == "kvhawk_read_many":
             raw_spans = args.get("spans")
-            if not isinstance(raw_spans, list) or not raw_spans:
-                raise ValueError("kvhawk_read_many requires a non-empty 'spans' list.")
+            top_symbol = args.get("symbol")
+            top_symbols = args.get("symbols")
+            if (not isinstance(raw_spans, list) or not raw_spans) and not top_symbol and not top_symbols:
+                raise ValueError("kvhawk_read_many requires non-empty 'spans', 'symbol', or 'symbols'.")
             default_ns = args.get("namespace")
             default_nss = args.get("namespaces")
             detail = str(args.get("detail") or "full")
@@ -1988,24 +2082,37 @@ class MCPServer:
             include_graph_stubs = bool(args.get("include_graph_stubs", False))
             session_id = args.get("session_id")
             force_full = bool(args.get("force_full", False))
+            line_numbers = bool(args["line_numbers"]) if ("line_numbers" in args and args.get("line_numbers") is not None) else None
 
             if hasattr(self.backend, "read_many"):
-                return self.backend.read_many(
-                    raw_spans,
-                    namespace=default_ns,
-                    namespaces=default_nss,
-                    detail=detail,
-                    max_tokens=max_tokens,
-                    include_graph_stubs=include_graph_stubs,
-                    session_id=session_id,
-                    force_full=force_full,
-                )
+                rm_kwargs: dict[str, Any] = {
+                    "symbol": top_symbol,
+                    "symbols": top_symbols,
+                    "namespace": default_ns,
+                    "namespaces": default_nss,
+                    "detail": detail,
+                    "max_tokens": max_tokens,
+                    "include_graph_stubs": include_graph_stubs,
+                    "session_id": session_id,
+                    "force_full": force_full,
+                }
+                if line_numbers is not None:
+                    rm_kwargs["line_numbers"] = line_numbers
+                if "scrub_secrets" in args and args.get("scrub_secrets") is not None:
+                    rm_kwargs["scrub_secrets"] = bool(args["scrub_secrets"])
+                return self.backend.read_many(raw_spans, **rm_kwargs)
 
             from .ast_skeleton import estimate_tokens, pack_spans_skeleton
             from .session_delta import SessionDeltaCursor
 
-            truncated = len(raw_spans) > MAX_READ_MANY_SPANS
-            work_spans = raw_spans[:MAX_READ_MANY_SPANS]
+            work_list = list(raw_spans) if isinstance(raw_spans, list) else []
+            if top_symbol and not work_list:
+                work_list.append({"symbol": str(top_symbol)})
+            if isinstance(top_symbols, list):
+                for s_i in top_symbols:
+                    work_list.append({"symbol": str(s_i)})
+            truncated = len(work_list) > MAX_READ_MANY_SPANS
+            work_spans = work_list[:MAX_READ_MANY_SPANS]
             span_results: list[dict[str, Any]] = []
             for idx, item in enumerate(work_spans):
                 if not isinstance(item, dict) or not str(item.get("rel_path") or "").strip():
@@ -2028,8 +2135,13 @@ class MCPServer:
                     d_sp["match_symbols"] = item["match_symbols"]
                 span_results.append(d_sp)
             tokens_raw = sum(estimate_tokens(str(s.get("text") or "")) for s in span_results)
-            if detail != "full" or max_tokens is not None:
-                sk_out = pack_spans_skeleton(span_results, detail=detail, max_tokens=max_tokens)
+            if detail != "full" or max_tokens is not None or line_numbers is True:
+                sk_out = pack_spans_skeleton(
+                    span_results,
+                    detail=detail,
+                    max_tokens=max_tokens,
+                    line_numbers=line_numbers,
+                )
                 span_results = sk_out["spans"]
             if session_id is not None and str(session_id).strip():
                 if self._fallback_session_delta is None:
@@ -2153,6 +2265,60 @@ class MCPServer:
             if "content" in args:
                 return self.backend.patch_content(args["path"], args["content"])
             return self.backend.patch_file(args["path"])
+        if name == "kvhawk_edit_symbol":
+            if isinstance(self.backend, _RemoteKVHawkClient):
+                return self.backend.edit_symbol(
+                    args["rel_path"],
+                    args["symbol_name"],
+                    args.get("new_source", ""),
+                    mode=str(args.get("mode", "replace")),
+                    dry_run=bool(args.get("dry_run", False)),
+                    expected_sha256=args.get("expected_sha256"),
+                )
+            from .symbol_edit import edit_symbol_in_file
+
+            root = (
+                args.get("root")
+                or self._active_root
+                or getattr(self.backend, "repo_path", None)
+                or getattr(self.backend, "workspace_root", None)
+                or os.getcwd()
+            )
+            res = edit_symbol_in_file(
+                root,
+                args["rel_path"],
+                args["symbol_name"],
+                args.get("new_source", ""),
+                mode=str(args.get("mode", "replace")),
+                dry_run=bool(args.get("dry_run", False)),
+                expected_sha256=args.get("expected_sha256"),
+            )
+            if res.get("ok") and not res.get("dry_run") and hasattr(self.backend, "patch_file"):
+                try:
+                    self.backend.patch_file(str(Path(root) / str(res["path"])))
+                except Exception:
+                    pass
+            return res
+        if name == "kvhawk_find_references":
+            if isinstance(self.backend, _RemoteKVHawkClient):
+                return self.backend.find_references(
+                    args["symbol_name"],
+                    max_results=int(args.get("max_results", 50)),
+                )
+            from .symbol_edit import find_symbol_references
+
+            root = (
+                args.get("root")
+                or self._active_root
+                or getattr(self.backend, "repo_path", None)
+                or getattr(self.backend, "workspace_root", None)
+                or os.getcwd()
+            )
+            return find_symbol_references(
+                root,
+                args["symbol_name"],
+                max_results=int(args.get("max_results", 50)),
+            )
         if name == "kvhawk_mount":
             return self.backend.mount_cartridge(
                 args["name"],

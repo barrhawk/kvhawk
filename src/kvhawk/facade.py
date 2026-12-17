@@ -180,7 +180,7 @@ class DailyWorkspace:
     def read(self, rel_path: str, **kw: Any) -> Any:
         return self.call("kvhawk_read", rel_path=rel_path, **kw)
 
-    def read_many(self, spans: list[dict[str, Any]], **kw: Any) -> Any:
+    def read_many(self, spans: list[dict[str, Any]] | None = None, **kw: Any) -> Any:
         return self.call("kvhawk_read_many", spans=spans, **kw)
 
     def brief(self, query: str, **kw: Any) -> Any:

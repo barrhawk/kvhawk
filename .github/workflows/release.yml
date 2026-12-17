@@ -1,0 +1,76 @@
+name: Release to PyPI
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    name: Build, Verify Checksums & Zero-PyTorch Wheel Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify frozen artifact SHA-256 checksums
+        run: |
+          sha256sum -c results/SHA256SUMS.txt results/SHA256SUMS_v02.txt
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*
+
+      - name: Verify ZERO_TORCH_OK in clean wheel venv
+        run: |
+          python -m venv /tmp/release_venv
+          /tmp/release_venv/bin/python -m pip install --upgrade pip
+          /tmp/release_venv/bin/python -m pip install dist/kvhawk-*.whl
+          /tmp/release_venv/bin/kvhawk --version
+          /tmp/release_venv/bin/kvhawk --help > /dev/null
+          /tmp/release_venv/bin/python - <<'PY'
+          import sys
+          import kvhawk
+
+          forbidden = [m for m in ("torch", "transformers", "triton") if m in sys.modules]
+          assert not forbidden, f"Forbidden GPU modules imported: {forbidden}"
+          print("ZERO_TORCH_OK", kvhawk.__file__)
+          PY
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kvhawk-dist
+          path: dist/
+
+  publish-pypi:
+    name: Publish to PyPI (Trusted Publisher)
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/kvhawk
+    permissions:
+      id-token: write
+    steps:
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: kvhawk-dist
+          path: dist/
+
+      - name: Publish package distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

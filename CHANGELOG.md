@@ -4,6 +4,14 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.8.0] - 2026-12-17
+
+- **Surgical Symbol Editing & Cross-File References (`kvhawk_edit_symbol`, `kvhawk_find_references`):** AST-backed atomic replace/insert/delete with `ast.parse` rollback guard + cross-file reference lookup (`POST /v1/edit_symbol`, `POST /v1/find_references`).
+- **Outbound Secret Scrubbing & `kvhawk pack [--copy]`:** Automatic redaction of AWS, GitHub, OpenAI/Anthropic, Slack, Stripe, PEM, JWT, and `.env` secrets on outbound `read_many` and `proxy` (`X-KVHawk-Secrets-Redacted`), plus 1-command token-budgeted repo packing (`kvhawk pack --copy`).
+- **Silent Git Hooks & Zero-Install `uvx` 1-Liner:** Non-destructive marker-wrapped `post-commit` / `post-checkout` auto-warm hooks (`kvhawk init --git-hooks`) and verified `claude mcp add kvhawk -- uvx kvhawk mcp`.
+- **2.92× Faster Cold Boot & Agent-DX Upgrades:** Vectorized `NumpyTokenTLB._build()` (`3.25×` faster), automatic `>256 KB` non-code blob skipping, offline-safe `mode="auto"` fallback, fixed `include_graph_stubs=True` with `path:line_start`, Markdown/YAML/TOML skeletons, `L<n>:` line numbers + `collapsed_symbols`, and direct `kvhawk_read_many(symbol="ClassName.method")`.
+- **ONNX Reranker Caching, Platt Calibration & `tokenizers>=1.0.0` Compatibility:** Cached `Step1OnnxReranker` sessions on `KVHawkWorkspace`, `platt_T`/`platt_b` calibration + `rank_rrf` fusion, dual-compat `_load_hf_tokenizer()` for `tokenizers>=1.0.0`, `proxy_server.py` metrics race fix, and `.github/workflows/release.yml` Trusted Publishing workflow.
+
 ## [2.7.8] - 2026-12-16
 
 - **Gemma-4 Native Tool-Call GBNF Compiler & Argument Healer (`kvhawk gbnf`):** Zero-torch schema-to-GBNF compiler (`compile_gemma4_tools_to_gbnf`, `Gemma4ToolPrefixAcceptor`), parser, and Levenshtein `<= 2` key/enum argument healer (`kvhawk gbnf compile` / `kvhawk gbnf heal`, `src/kvhawk/gemma4_gbnf.py`).

@@ -478,3 +478,147 @@ def test_git_commit_miner_eval_hard_negatives_and_cli_cp1252(tmp_path: Path) -> 
     )
     assert "Recall@1=" in cli_card.stdout
     assert "MRR=" in cli_card.stdout
+
+
+# ---------------------------------------------------------------------------
+# 4. Session Caching, Platt Calibration, rank_rrf & tokenizers>=1.0 Compat
+# ---------------------------------------------------------------------------
+def test_step1_reranker_session_caching_platt_calibration_and_rank_rrf(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import types
+    import numpy as np
+    from kvhawk.onnx_embedder import _load_hf_tokenizer
+    from kvhawk.onnx_reranker import OnnxCrossEncoderReranker, blend_rerank_scores
+    from kvhawk.workspace import KVHawkWorkspace
+
+    # 1. Verify rank_rrf blend mode promotes high rerank logit cleanly and keeps scores in (0, 1]
+    hits = [
+        {"rank": 1, "rel_path": "a.py", "symbol_name": "alpha", "score": 10.0, "text": "def alpha(): pass"},
+        {"rank": 2, "rel_path": "b.py", "symbol_name": "beta", "score": 5.0, "text": "def beta(): pass"},
+        {"rank": 3, "rel_path": "c.py", "symbol_name": "gamma", "score": 1.0, "text": "def gamma(): pass"},
+    ]
+    rrf_blended = blend_rerank_scores(hits, rerank_logits=[-3.0, 1.0, 6.0], alpha=0.8, blend_mode="rank_rrf")
+    assert [h["rel_path"] for h in rrf_blended] == ["c.py", "b.py", "a.py"]
+    assert [h["rank"] for h in rrf_blended] == [1, 2, 3]
+    assert all(0.0 < h["score"] <= 1.0 for h in rrf_blended)
+
+    # Platt scaling inside blend_rerank_scores: (logit - b) / T before sigmoid
+    cal_blended = blend_rerank_scores(hits[:2], rerank_logits=[3.0, 5.0], alpha=0.75, platt_T=2.0, platt_b=1.0)
+    assert cal_blended[0]["rerank_logit"] == pytest.approx(2.0, abs=1e-4)
+    assert cal_blended[1]["rerank_logit"] == pytest.approx(1.0, abs=1e-4)
+
+    # 2. Verify OnnxCrossEncoderReranker reads platt_T / platt_b from ONNX model metadata
+    model_dir = tmp_path / "platt_rr"
+    model_dir.mkdir()
+    onnx_path = model_dir / "model_int8.onnx"
+    tok_path = model_dir / "tokenizer.json"
+    onnx_path.write_bytes(b"fake-onnx")
+    from tokenizers import Tokenizer
+    from tokenizers.models import WordLevel
+    from tokenizers.pre_tokenizers import Whitespace
+
+    tok = Tokenizer(WordLevel({"[PAD]": 0, "[UNK]": 1, "quota": 2, "cap": 3}, unk_token="[UNK]"))
+    tok.pre_tokenizer = Whitespace()
+    tok.save(str(tok_path))
+
+    class _FakeIO:
+        def __init__(self, name: str):
+            self.name = name
+
+    class _FakeMeta:
+        def __init__(self, cmap: dict[str, str]):
+            self.custom_metadata_map = cmap
+
+    class _FakeOrtSession:
+        load_count = 0
+
+        def __init__(self, path, sess_options=None, providers=None):
+            type(self).load_count += 1
+            self._cmap = {"platt_T": "2.0", "platt_b": "1.0"}
+
+        def get_inputs(self):
+            return [_FakeIO("input_ids"), _FakeIO("attention_mask")]
+
+        def get_providers(self):
+            return ["CPUExecutionProvider"]
+
+        def get_modelmeta(self):
+            return _FakeMeta(self._cmap)
+
+        def run(self, _out, feed):
+            bs = feed["input_ids"].shape[0]
+            # Raw logit = 5.0 -> calibrated = (5.0 - 1.0) / 2.0 = 2.0
+            return [np.full((bs, 1), 5.0, dtype=np.float32)]
+
+    import onnxruntime as ort
+
+    monkeypatch.setattr(ort, "InferenceSession", _FakeOrtSession)
+
+    rr = OnnxCrossEncoderReranker(str(onnx_path))
+    scores = rr.score_pairs("quota", ["quota cap", "other"])
+    assert scores is not None
+    assert rr.platt_T == pytest.approx(2.0)
+    assert rr.platt_b == pytest.approx(1.0)
+    assert scores == pytest.approx([2.0, 2.0], abs=1e-5)
+
+    # Absent platt metadata defaults safely to T=1.0, b=0.0
+    class _NoMetaSession(_FakeOrtSession):
+        def get_modelmeta(self):
+            return _FakeMeta({})
+
+    monkeypatch.setattr(ort, "InferenceSession", _NoMetaSession)
+    rr_default = OnnxCrossEncoderReranker(str(onnx_path))
+    raw_scores = rr_default.score_pairs("quota", ["quota cap"])
+    assert rr_default.platt_T == pytest.approx(1.0)
+    assert rr_default.platt_b == pytest.approx(0.0)
+    assert raw_scores == pytest.approx([5.0], abs=1e-5)
+
+    # 3. Verify Workspace caches Step1OnnxReranker across repeated locate(..., reranker="<path>") calls
+    _FakeOrtSession.load_count = 0
+    monkeypatch.setattr(ort, "InferenceSession", _FakeOrtSession)
+    repo = _build_rerank_test_repo(tmp_path)
+    ws = KVHawkWorkspace(repo_path=repo, mode="hybrid_cpu", dense_model="hash_int8_test", persist=False, watch=False)
+    try:
+        res1 = ws.locate("enforce sliding window quota cap", top_k=4, expand_graph=False, reranker=str(onnx_path))
+        res2 = ws.locate("exponential backoff reconnect delay", top_k=4, expand_graph=False, reranker=str(onnx_path))
+        res3 = ws.locate("token budget limit notes", top_k=4, expand_graph=False, reranker=str(onnx_path))
+        assert res1["reranker_applied"] is True
+        assert res2["reranker_applied"] is True
+        assert res3["reranker_applied"] is True
+        assert _FakeOrtSession.load_count == 1
+        assert len(ws._reranker_cache) == 1
+    finally:
+        ws.close()
+
+    # 4. Verify _load_hf_tokenizer handles tokenizers >= 1.0.0 API (Truncation + .compile(), no enable_truncation)
+    compiled_calls: list[dict[str, Any]] = []
+
+    class _FakeTokV1:
+        def __init__(self) -> None:
+            self.truncation = None
+            self.padding = "sentinel"
+
+        @classmethod
+        def from_file(cls, _path: str) -> "_FakeTokV1":
+            return cls()
+
+        def compile(self) -> dict[str, Any]:
+            compiled_calls.append({"truncation": self.truncation, "padding": self.padding})
+            return {"compiled": True, "truncation": self.truncation, "padding": self.padding}
+
+    class _FakeTruncation:
+        def __init__(self, max_length: int) -> None:
+            self.max_length = max_length
+
+    fake_mod = types.ModuleType("tokenizers")
+    fake_mod.Tokenizer = _FakeTokV1  # type: ignore[attr-defined]
+    fake_mod.Truncation = _FakeTruncation  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "tokenizers", fake_mod)
+
+    loaded = _load_hf_tokenizer(tok_path, max_tokens=192)
+    assert loaded["compiled"] is True
+    assert loaded["padding"] is None
+    assert loaded["truncation"].max_length == 192
+    assert len(compiled_calls) == 1
