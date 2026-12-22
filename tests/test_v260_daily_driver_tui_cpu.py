@@ -273,8 +273,9 @@ def test_mcp_instructions_prompts_and_daily_profile(repo):
         tools = srv.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]
         names = {t["name"] for t in tools}
         assert {"kvhawk_brief", "kvhawk_handoff", "kvhawk_pickup", "kvhawk_remember", "kvhawk_recall",
-                "kvhawk_select_tests", "kvhawk_impact", "kvhawk_status"} <= names
-        assert len(names) <= 14
+                "kvhawk_select_tests", "kvhawk_impact", "kvhawk_status",
+                "kvhawk_find_references", "kvhawk_edit_symbol"} <= names
+        assert len(names) <= 15
     finally:
         ws.close()
 

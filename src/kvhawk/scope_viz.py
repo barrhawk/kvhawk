@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".kvhawk", ".venv", "venv", ".tox", "dist", "build", ".mypy_cache", ".pytest_cache"}
-EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".c", ".h", ".cpp", ".rb", ".md"}
+EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".c", ".h", ".cpp", ".rb", ".md", ".lean"}
 MAX_BYTES = 400_000
 _JS_IMP = re.compile(r"""(?:from|require\(|import)\s*['"]([^'"]+)['"]""")
 _SYM = re.compile(r"^\s*(?:export\s+)?(?:async\s+)?(?:def|class|function|fn|func)\s+([A-Za-z_]\w*)", re.M)

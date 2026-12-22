@@ -49,7 +49,7 @@ def scrub_secrets_enabled(explicit: bool | None = None) -> bool:
 
 def _compile_patterns() -> tuple[tuple[str, str, re.Pattern[str]], ...]:
     pk_begin = "-----BEGIN " + r"[A-Z0-9 ]*PRIVATE KEY-----"
-    pk_end = r"(?:[\s\S]*?-----END " + r"[A-Z0-9 ]*PRIVATE KEY-----|[^\n]*)"
+    pk_end = r"(?:[\s\S]*?-----END " + r"[A-Z0-9 ]*PRIVATE KEY-----|[^\r\n]*)"
     specs = [
         ("PRIVATE_KEY", "[REDACTED:PRIVATE_KEY]", re.compile(pk_begin + pk_end)),
         ("AWS_KEY", "[REDACTED:AWS_KEY]", re.compile(r"\b(?:AK" + r"IA|AS" + r"IA)[0-9A-Z]{16}\b")),
@@ -98,7 +98,7 @@ _TOKEN_PATTERNS = _compile_patterns()
 
 _ENV_ASSIGN_RE = re.compile(
     r"(?im)^([ \t]*(?:export[ \t]+)?(?:[A-Za-z0-9_]*_)?(?:PASSWORD|PASSWD|API_KEY|SECRET_KEY|ACCESS_KEY|AUTH_TOKEN|SECRET|TOKEN)[ \t]*([:=])[ \t]*)"
-    r"([\"']?)([^\n\"'#]+?)(\3)([ \t]*(?:#.*)?)$"
+    r"([\"']?)([^\r\n\"'#]+?)(\3)([ \t]*(?:#[^\r\n]*)?\r?)$"
 )
 
 _PY_TYPE_PREFIX_RE = re.compile(r"^(?:int|str|float|bool|bytes|Any|object|list|dict|tuple|set|Optional|Union)\b")

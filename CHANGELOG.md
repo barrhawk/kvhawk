@@ -4,6 +4,14 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.8.1] - 2026-12-22
+
+**DrinkingLean** — Native Lean 4 / Mathlib4 MCP support + custom 32M zero-torch CPU ONNX embedder (`hawktalktech/hawk-embed-lean4-32m`).
+
+- **Native Lean 4 / Mathlib4 MCP Engine (`lean_parser.py`):** Zero-dependency Lean 4 parser (`theorem`, `lemma`, `def`, `abbrev`, `structure`, `class`, `instance`, `inductive`, `axiom`, `opaque`, `import`, `open`, `namespace ... end`, `section ... end`) wired across `ast_chunker`, `ast_skeleton` (collapsing `:= by` / `:=` / `where` proof bodies to signatures with `L<n>:` + `collapsed_symbols`), `symbol_graph` (dotted `import` + 1-hop theorem stubs), and `symbol_edit` (`kvhawk_read_many(symbol="Ns.my_thm")`, `kvhawk_find_references`, `kvhawk_edit_symbol`).
+- **Live `"lean"` ONNX Embedder Preset (`hawktalktech/hawk-embed-lean4-32m`):** Registered `"lean"` / `"lean4"` / `"mathlib"` / `"hawk-lean"` (`onnx/model_dense_fp16.onnx`, `384d` / `256d` MRL, `0.000% [UNK]` on Lean 4 Unicode), dedicated `"lean4"` RRF routing profile (`w_lex=1.40, w_den=1.00, rrf_k=10.0`), `kvhawk init --dense-model`, and `KVHAWK_DENSE_MODEL`. Live CPU benchmark on 100 LeanDojo `novel_premises` queries: `60.0% R@1`, `88.0% R@5`, `91.0% R@10`, `0.7124 MRR@10`, `56.1 ms` p50, `0.00% [UNK]`.
+- **Universal Offline HF Cache, Windows CRLF Secret Scrubbing & Cross-Platform CI Fixes:** Fixed `has_local_onnx_model()` so Hugging Face `org/repo` IDs resolve cleanly from local HF cache under `HF_HUB_OFFLINE=1` + `mode="auto"`, populated `emb.domain` & `emb.quant_dtype`, fixed Windows `\r\n` CRLF regex handling in `secret_scrubber.py`, and updated `DAILY_TOOL_NAMES` / `TOOLS_SPEC` test counts (`30 -> 32`).
+
 ## [2.8.0] - 2026-12-17
 
 - **Surgical Symbol Editing & Cross-File References (`kvhawk_edit_symbol`, `kvhawk_find_references`):** AST-backed atomic replace/insert/delete with `ast.parse` rollback guard + cross-file reference lookup (`POST /v1/edit_symbol`, `POST /v1/find_references`).

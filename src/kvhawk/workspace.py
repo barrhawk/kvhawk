@@ -150,7 +150,7 @@ _DOC_OR_BUILD_PREFIXES = (
     "readme.", "readme-", "readme_", "changes.", "changelog.", "license.", "licence.", "copying.", "makefile.",
 )
 _HEADER_ONLY_EXTS = (".h", ".hpp", ".hh", ".hxx", ".pyi")
-_IMPL_CODE_EXTS = (".c", ".cc", ".cpp", ".cxx", ".cu", ".py", ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".java")
+_IMPL_CODE_EXTS = (".c", ".cc", ".cpp", ".cxx", ".cu", ".py", ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".java", ".lean")
 _CAMEL_SPLIT_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|\b)|[A-Z]?[a-z]+|\d+")
 _CAMEL_TRANS_RE = re.compile(r"[a-z][A-Z]|[A-Z]{2,}[a-z]")
 _CODE_IDENT_RE = re.compile(
@@ -1446,9 +1446,11 @@ class KVHawkWorkspace:
         self.model_dir = str(model_dir) if model_dir else None
         self.router_ckpt = str(router_ckpt) if router_ckpt else None
         self.selector_adapter = str(selector_adapter) if selector_adapter else None
-        self._explicit_dense_model = dense_model is not None
+        env_dense = os.environ.get("KVHAWK_DENSE_MODEL", "").strip() or None
+        eff_dense = dense_model if dense_model is not None else env_dense
+        self._explicit_dense_model = eff_dense is not None
         self._explicit_dense_max_tokens = dense_max_tokens is not None
-        raw_dense = dense_model or (DEFAULT_ONNX_MODEL if self.mode == "hybrid_cpu" else None)
+        raw_dense = eff_dense or (DEFAULT_ONNX_MODEL if self.mode == "hybrid_cpu" else None)
         if raw_dense:
             resolved_dense, resolved_max_tok = resolve_onnx_model_spec(raw_dense, dense_max_tokens)
             self.dense_model: str | None = resolved_dense
@@ -3564,14 +3566,25 @@ class KVHawkWorkspace:
 
             if self._is_cpu_mode:
                 t0 = time.perf_counter()
+                has_lean_corpus = any(rp.lower().endswith(".lean") for rp in self.file_to_bids)
                 moe_route = route_retrieval_experts(
                     query,
                     has_dense=bool(self.mode == "hybrid_cpu" and self._cpu_dense is not None),
                     has_ast=bool(self.ast_breadcrumbs),
                     dense_domain=getattr(self._embedder, "domain", None),
                     wants_docs=wants_docs,
+                    has_lean_corpus=has_lean_corpus,
                 )
+                is_lean_tactic = bool(moe_route.get("is_lean4_tactic_state"))
                 fastpath_sig = moe_route.get("fastpath_signals") or parse_query_fastpath_signals(query)
+                run_lane1_fastpath = bool(
+                    fastpath_sig.get("has_exact_signal")
+                    and (
+                        not is_lean_tactic
+                        or fastpath_sig.get("stacktrace_refs")
+                        or fastpath_sig.get("error_codes")
+                    )
+                )
                 lane1_ranked, lane1_stack_bids = (
                     self._lane1_exact_fastpath(
                         query,
@@ -3585,18 +3598,24 @@ class KVHawkWorkspace:
                         include_tests=include_tests,
                         ast_kinds=ast_kinds,
                     )
-                    if fastpath_sig.get("has_exact_signal")
+                    if run_lane1_fastpath
                     else ([], set())
                 )
                 eff_query, sidecar_expansions = self._expand_query_with_sidecars(query, req_ns, routed_mounts)
-                eff_lex_query = " ".join(_expand_nl_stems(nl_query_words)) if (is_nl and nl_query_words) else lex_query
+                if moe_route["domain"] == "lean4":
+                    eff_lex_query = query
+                else:
+                    eff_lex_query = " ".join(_expand_nl_stems(nl_query_words)) if (is_nl and nl_query_words) else lex_query
                 if sidecar_expansions:
                     eff_lex_query = f"{eff_lex_query} {' '.join(sidecar_expansions)}"
                 q_ids = self.tok.encode(eff_lex_query, add_special_tokens=False)
                 q_set = set(int(x) for x in q_ids)
                 candidates: list[tuple[float, int]] = []
                 allow_default_base = (req_ns is None) or (self.default_namespace in req_ns)
-                stage_pool = max(128 if (is_nl or has_filters) else 64, tk * 8)
+                stage_pool = max(
+                    128 if (is_nl or has_filters or moe_route["domain"] == "lean4") else 64,
+                    tk * 10 if moe_route["domain"] == "lean4" else tk * 8,
+                )
                 meta_cache: dict[int, tuple[str, str, str, str, str] | None] = {}
 
                 def _cached_meta(bid_q: int) -> tuple[str, str, str, str, str] | None:
@@ -3678,6 +3697,7 @@ class KVHawkWorkspace:
                     skip_dense_exact_ident = (
                         not is_nl
                         and not has_filters
+                        and not is_lean_tactic
                         and not getattr(self._embedder, "is_hash_test", False)
                         and (
                             bool(strong_sym_bids)
@@ -3707,6 +3727,7 @@ class KVHawkWorkspace:
                     rrf_scores: dict[int, float] = {}
                     use_neural_nl = bool(
                         is_nl
+                        and moe_route["domain"] != "lean4"
                         and (self._embedder is not None)
                         and (not getattr(self._embedder, "is_hash_test", False))
                     )
@@ -3742,12 +3763,18 @@ class KVHawkWorkspace:
                     else:
                         is_hash_emb = bool(getattr(self._embedder, "is_hash_test", False))
                         top_lex = lex_pos[0][0] if lex_pos else 0.0
-                        if is_hash_emb:
+                        if moe_route["domain"] == "lean4" and not is_hash_emb:
+                            w_lex = float(moe_route["weights"]["lexical"])
+                            w_den = float(moe_route["weights"]["dense"])
+                            rrf_k = float(moe_route.get("rrf_k", 10.0))
+                        elif is_hash_emb:
                             w_lex = 1.6 if top_lex >= 8.0 else 1.25
                             w_den = 0.55
+                            rrf_k = 60.0
                         else:
                             w_lex = 1.0 if top_lex >= 8.0 else 0.35
                             w_den = 1.0
+                            rrf_k = 60.0
 
                         def _chunk_domain(bid_c: int) -> str:
                             m_c = _cached_meta(bid_c)
@@ -3763,7 +3790,7 @@ class KVHawkWorkspace:
                         for sc_f, bid in rrf_fuse_ranked_lists(
                             {"lex": lex_pos, "dense": dense_ranked},
                             weights={"lex": w_lex, "dense": w_den},
-                            k=60.0,
+                            k=rrf_k,
                             domain_by_id=_chunk_domain if eff_dom_mult else None,
                             domain_multipliers=eff_dom_mult,
                         ):
@@ -3774,27 +3801,28 @@ class KVHawkWorkspace:
                         # Equal exact-symbol definition boost across files so Stage-A dense/BM25 picks
                         # the canonical implementation file, while demoting header prototypes vs .c/.py defs
                         # and keeping same-file split continuations strictly below definition headers.
-                        has_impl_exact = False
-                        for bid, sym_w in sym_matches:
-                            if sym_w >= 8.5:
-                                m_s = _cached_meta(bid)
-                                rp_s = m_s[0].lower() if m_s is not None else ""
-                                if rp_s.endswith(_IMPL_CODE_EXTS):
-                                    has_impl_exact = True
-                                    break
-                        for bid, sym_w in sym_matches:
-                            if sym_w >= 8.5:
-                                m_s = _cached_meta(bid)
-                                rp_s = m_s[0].lower() if m_s is not None else ""
-                                kd_s = m_s[4] if m_s is not None else ""
-                                if has_impl_exact and rp_s.endswith(_HEADER_ONLY_EXTS) and kd_s in ("declaration", "preproc_declaration", "function_declarator", ""):
-                                    # Header forward prototype stays below concrete .c/.cpp/.py implementation definition
-                                    rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.014
+                        if not is_lean_tactic:
+                            has_impl_exact = False
+                            for bid, sym_w in sym_matches:
+                                if sym_w >= 8.5:
+                                    m_s = _cached_meta(bid)
+                                    rp_s = m_s[0].lower() if m_s is not None else ""
+                                    if rp_s.endswith(_IMPL_CODE_EXTS):
+                                        has_impl_exact = True
+                                        break
+                            for bid, sym_w in sym_matches:
+                                if sym_w >= 8.5:
+                                    m_s = _cached_meta(bid)
+                                    rp_s = m_s[0].lower() if m_s is not None else ""
+                                    kd_s = m_s[4] if m_s is not None else ""
+                                    if has_impl_exact and rp_s.endswith(_HEADER_ONLY_EXTS) and kd_s in ("declaration", "preproc_declaration", "function_declarator", ""):
+                                        # Header forward prototype stays below concrete .c/.cpp/.py implementation definition
+                                        rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.014
+                                    else:
+                                        impl_bonus = 0.004 if (has_impl_exact and rp_s.endswith(_IMPL_CODE_EXTS)) else 0.0
+                                        rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.038 + impl_bonus
                                 else:
-                                    impl_bonus = 0.004 if (has_impl_exact and rp_s.endswith(_IMPL_CODE_EXTS)) else 0.0
-                                    rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.038 + impl_bonus
-                            else:
-                                rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.005
+                                    rrf_scores[bid] = rrf_scores.get(bid, 0.0) + 0.005
                         # For literal identifier / macro queries not in AST symbol_graph (e.g. C #define constants),
                         # rank concrete definition sites (`#define SYM`, `SYM =`) strictly above usages/sub-piece hits!
                         q_strip = query.strip()
@@ -3823,7 +3851,7 @@ class KVHawkWorkspace:
                         key=lambda x: (-x[0], x[1]),
                     )
                     # 1-hop Subgraph Coherence boost over Stage-A top-64 BEFORE Stage-2 reranking
-                    if not strong_sym_bids:
+                    if not strong_sym_bids and not is_lean_tactic:
                         fused = self._apply_subgraph_coherence_boost(
                             fused, is_nl=is_nl, wants_docs=wants_docs, pool_k=64, meta_cache=meta_cache,
                         )
@@ -3908,7 +3936,7 @@ class KVHawkWorkspace:
                             sym_n = meta[2] if meta is not None else ""
                             dom_b = classify_retrieval_domain(rel_path=rel_p, ast_symbol=sym_n) if rel_p else "code"
                             adj = sc * float(dom_mult.get(dom_b, 1.0))
-                            if moe_route["domain"] == "code" and ast_boost > 0.0 and sym_n and dom_b == "code":
+                            if moe_route["domain"] in ("code", "lean4") and ast_boost > 0.0 and sym_n and dom_b == "code":
                                 adj += 0.25 * ast_boost
                             routed_seeds.append((adj, bid))
                         routed_seeds.sort(key=lambda x: (-x[0], x[1]))
@@ -3934,7 +3962,7 @@ class KVHawkWorkspace:
                     for r_idx, (l1_sc, l1_bid) in enumerate(lane1_ranked):
                         if l1_bid in lane1_stack_bids:
                             seed_map[l1_bid] = max(seed_map.get(l1_bid, 0.0), top_cur + 10.0 + l1_sc - r_idx * 0.1)
-                        elif not strong_sym_bids and l1_sc >= 8.5:
+                        elif not strong_sym_bids and l1_sc >= 8.5 and not is_lean_tactic:
                             seed_map[l1_bid] = max(seed_map.get(l1_bid, 0.0), top_cur * 0.95 + 0.04 - r_idx * 0.002)
                     top_seeds = sorted(((sc, bid) for bid, sc in seed_map.items()), key=lambda x: (-x[0], x[1]))
                     if score_map_for_exp is not None:

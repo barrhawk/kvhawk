@@ -425,7 +425,7 @@ def test_end_to_end_cli_signing_registry_init_and_uds_daemon(tmp_path: Path):
                 )
                 full_reply = json.loads(mcp_full_proc.stdout.strip().splitlines()[0])
                 full_names = [t["name"] for t in full_reply["result"]["tools"]]
-                assert len(full_names) == len(TOOLS_SPEC) == 30 and len(set(full_names)) == len(TOOLS_SPEC)
+                assert len(full_names) == len(TOOLS_SPEC) == 32 and len(set(full_names)) == len(TOOLS_SPEC)
             finally:
                 srv.shutdown()
                 srv.server_close()

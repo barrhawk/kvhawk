@@ -1929,7 +1929,7 @@ def main():
     ap.add_argument("--unix-socket", default=None, help="Bind local Unix domain socket path instead of TCP host:port")
     ap.add_argument("--repo", default=None, help="Initial repository directory to index")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
-    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (bge-small, arctic-xs, arctic-s, minilm)")
+    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (bge-small, arctic-xs, arctic-s, minilm, code, lean)")
     ap.add_argument("--dense-max-tokens", type=int, default=None, help="Max token length for CPU ONNX dense encoder")
     ap.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 / Tier-1.5 cross-encoder reranker (auto, bge-m3, bge-reranker-v2-m3, ms-marco-minilm, off, or model path)")
     ap.add_argument("--reranker-top-n", type=int, default=24, help="Candidate pool size sent to Stage-2 cross-encoder reranker")

@@ -357,8 +357,21 @@ def _scan_regex_ident_occurrences(
     *,
     comment_prefix: str | None = None,
 ) -> list[tuple[int, int]]:
-    pat = re.compile(rf"\b{re.escape(ident)}\b")
+    is_lean = comment_prefix == "--"
+    if is_lean or "'" in ident:
+        pat = re.compile(rf"(?<![A-Za-z0-9_']){re.escape(ident)}(?![A-Za-z0-9_'])")
+    else:
+        pat = re.compile(rf"\b{re.escape(ident)}\b")
     hits: list[tuple[int, int]] = []
+    if is_lean:
+        from .lean_parser import _mask_lean_comments_and_strings
+
+        scan_lines = _mask_lean_comments_and_strings(source.splitlines())
+        for idx, scan_ln in enumerate(scan_lines, start=1):
+            for m in pat.finditer(scan_ln):
+                hits.append((idx, m.start() + 1))
+        return hits
+
     for idx, raw_ln in enumerate(source.splitlines(), start=1):
         stripped = raw_ln.lstrip()
         if stripped.startswith(("#", "//", "/*", "*")):
@@ -434,10 +447,25 @@ def find_symbol_references(
                     continue
             def_lines.update(_def_header_lines(lines, sd, target_ident))
 
+        is_lean_file = rel_path.lower().endswith(".lean")
+        lean_opened_target = False
+        if is_lean_file and target_scope:
+            from .lean_parser import parse_lean_source
+
+            opened_ns = parse_lean_source(src).open_namespaces
+            lean_opened_target = any(
+                ns == target_scope or ns.endswith("." + target_scope) for ns in opened_ns
+            )
+
         if rel_path.endswith((".py", ".pyi")):
             occs = _scan_python_ident_occurrences(src, target_ident)
         else:
-            cpref = "//" if rel_path.endswith((".ts", ".tsx", ".js", ".jsx", ".rs", ".go", ".java", ".c", ".cpp", ".h")) else "#"
+            if is_lean_file:
+                cpref = "--"
+            elif rel_path.endswith((".ts", ".tsx", ".js", ".jsx", ".rs", ".go", ".java", ".c", ".cpp", ".h")):
+                cpref = "//"
+            else:
+                cpref = "#"
             occs = _scan_regex_ident_occurrences(src, target_ident, comment_prefix=cpref)
 
         for line_no, col_no in occs:
@@ -455,7 +483,7 @@ def find_symbol_references(
                     or ("." + target_scope + ".") in enclosing
                 )
                 has_attr = before.rstrip().endswith(".")
-                if not (in_scope or has_attr):
+                if not (in_scope or has_attr or lean_opened_target):
                     continue
 
             item = {

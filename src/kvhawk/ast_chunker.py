@@ -35,6 +35,7 @@ EXT_TO_LANG: dict[str, str] = {
     ".rs": "rust",
     ".go": "go",
     ".java": "java",
+    ".lean": "lean",
 }
 
 _TRANSPARENT_WRAPPERS = frozenset({
@@ -826,6 +827,7 @@ _FALLBACK_SUPPORTED_LANGS = frozenset({
     "go",
     "c",
     "cpp",
+    "lean",
 })
 
 _FALLBACK_CTRL_KEYWORDS = frozenset({
@@ -883,6 +885,11 @@ def _regex_extract_imports(content: str, lang: str) -> tuple[str, ...]:
             ms = m.group(1)
             _add(ms)
             _add(ms.replace(".", "/"))
+    elif lang == "lean":
+        from .lean_parser import parse_lean_source
+
+        for imp in parse_lean_source(content).imports:
+            _add(imp)
     return tuple(seen)
 
 
@@ -1011,150 +1018,163 @@ def _chunk_file_regex_fallback(
 
     # (ls, le, sym, scope, kind, extra_syms)
     units: list[tuple[int, int, str, str, str, tuple[str, ...]]] = []
+    lean_inherits_by_decl: dict[tuple[str, str], tuple[str, ...]] = {}
     cur_scope_stack: list[tuple[int, str]] = []  # (end_line, scope_name)
 
-    for idx, ln in enumerate(lines):
-        lno = idx + 1
-        while cur_scope_stack and lno > cur_scope_stack[-1][0]:
-            cur_scope_stack.pop()
-        scope = "::".join(s for _, s in cur_scope_stack if s)
-        s = ln.rstrip("\r\n")
-        st = s.strip()
-        if not st or st.startswith(("//", "#", "/*", "*", "import ", "use ", "package ")):
-            continue
+    if lang == "lean":
+        from .lean_parser import extract_lean_references, parse_lean_source
 
-        sym = ""
-        kind = ""
-        is_container = False
-        new_scope = ""
-
-        if lang in ("typescript", "tsx", "javascript"):
-            m = re.match(r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(class|interface|enum)\s+([A-Za-z_][A-Za-z0-9_]*)", s)
-            if m:
-                kw, sym = m.group(1), m.group(2)
-                kind = f"{kw}_declaration"
-                is_container = True
-                new_scope = sym
-            else:
-                m = re.match(r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]", s)
-                if m:
-                    sym, kind = m.group(1), "function_declaration"
-                else:
-                    m = re.match(r"^\s*(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*=", s)
-                    if m:
-                        sym, kind = m.group(1), "type_alias_declaration"
-                    else:
-                        m = re.match(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)\s*(?::[^=>{]+)?|[A-Za-z_][A-Za-z0-9_]*)\s*=>", s)
-                        if m:
-                            sym, kind = m.group(1), "lexical_declaration"
-                        elif scope:
-                            m = re.match(r"^\s+(?:(?:public|private|protected|static|readonly|async|override|get|set)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::[^{;]+)?\{", s)
-                            if m and m.group(1) not in _FALLBACK_CTRL_KEYWORDS and m.group(1) != "constructor":
-                                sym, kind = m.group(1), "method_definition"
-        elif lang == "rust":
-            m = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?(?:extern\s+(?:\"[^\"]*\"\s+)?)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]", s)
-            if m:
-                sym, kind = m.group(1), "function_item"
-            else:
-                m = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)", s)
-                if m:
-                    sym, kind = m.group(2), f"{m.group(1)}_item"
-                    is_container = True
-                    new_scope = sym
-                else:
-                    m = re.match(r"^\s*impl(?:<[^>]*>)?\s+(?:[A-Za-z_][A-Za-z0-9_:<>]*\s+for\s+)?([A-Za-z_][A-Za-z0-9_]*)", s)
-                    if m:
-                        le = _find_brace_end(idx)
-                        cur_scope_stack.append((le, m.group(1)))
-                        continue
-                    m = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?type\s+([A-Za-z_][A-Za-z0-9_]*)", s)
-                    if m:
-                        sym, kind = m.group(1), "type_item"
-        elif lang == "go":
-            m = re.match(r"^\s*func\s+\(\s*[A-Za-z_][A-Za-z0-9_]*\s+\*?([A-Za-z_][A-Za-z0-9_]*)\s*\)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", s)
-            if m:
-                scope = m.group(1)
-                sym, kind = m.group(2), "method_declaration"
-            else:
-                m = re.match(r"^\s*func\s+([A-Za-z_][A-Za-z0-9_]*)\s*[\[(]", s)
-                if m:
-                    sym, kind = m.group(1), "function_declaration"
-                else:
-                    m = re.match(r"^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)\s+(struct|interface)\b", s)
-                    if m:
-                        sym, kind = m.group(1), f"{m.group(2)}_type"
-                        is_container = True
-                    else:
-                        m = re.match(r"^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)\b", s)
-                        if m:
-                            sym, kind = m.group(1), "type_declaration"
-        elif lang in ("c", "cpp"):
-            m = re.match(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", s)
-            if m:
-                le = _find_brace_end(idx)
-                cur_scope_stack.append((le, m.group(1)))
+        parsed_lean = parse_lean_source(content)
+        file_imports = parsed_lean.imports
+        for d in parsed_lean.decls:
+            dot_sc = d.scope.replace("::", ".")
+            extra_defs = (d.name, f"{dot_sc}.{d.name}") if dot_sc else (d.name,)
+            units.append((d.start_line, d.end_line, d.name, d.scope, d.kind, extra_defs))
+            if d.inherits:
+                lean_inherits_by_decl[(d.name, d.scope)] = d.inherits
+    else:
+        for idx, ln in enumerate(lines):
+            lno = idx + 1
+            while cur_scope_stack and lno > cur_scope_stack[-1][0]:
+                cur_scope_stack.pop()
+            scope = "::".join(s for _, s in cur_scope_stack if s)
+            s = ln.rstrip("\r\n")
+            st = s.strip()
+            if not st or st.startswith(("//", "#", "/*", "*", "import ", "use ", "package ")):
                 continue
-            m = re.match(r"^\s*(?:class|struct|enum(?:\s+class)?|union)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\{)", s)
-            if m:
-                sym = m.group(1)
-                if "class" in st.split()[0]:
-                    kind = "class_specifier"
-                elif "struct" in st.split()[0]:
-                    kind = "struct_specifier"
-                elif "enum" in st.split()[0]:
-                    kind = "enum_specifier"
-                else:
-                    kind = "union_specifier"
-                is_container = True
-                new_scope = sym
-            else:
-                m = re.match(
-                    r"^\s*(?:(?:static|inline|virtual|extern|constexpr|explicit|const|unsigned|signed|struct|typename)\s+)*"
-                    r"[A-Za-z_][A-Za-z0-9_:<>]*[\s*&]+(?:([A-Za-z_][A-Za-z0-9_]*)::)?([A-Za-z_][A-Za-z0-9_]*)\s*\([^;]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?\{",
-                    s,
-                )
-                if m and m.group(2) not in _FALLBACK_CTRL_KEYWORDS:
-                    if m.group(1):
-                        scope = f"{scope}::{m.group(1)}" if scope else m.group(1)
-                    sym, kind = m.group(2), "function_definition"
-        elif lang == "python":
-            m = re.match(r"^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", s)
-            if m:
-                sym, kind = m.group(1), "function_definition"
-            else:
-                m = re.match(r"^\s*class\s+([A-Za-z_][A-Za-z0-9_]*)\s*[:(]", s)
+
+            sym = ""
+            kind = ""
+            is_container = False
+            new_scope = ""
+
+            if lang in ("typescript", "tsx", "javascript"):
+                m = re.match(r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(class|interface|enum)\s+([A-Za-z_][A-Za-z0-9_]*)", s)
                 if m:
-                    sym, kind = m.group(1), "class_definition"
+                    kw, sym = m.group(1), m.group(2)
+                    kind = f"{kw}_declaration"
                     is_container = True
                     new_scope = sym
-
-        if not sym:
-            continue
-        le = _find_indent_end(idx) if lang == "python" else _find_brace_end(idx)
-        if is_container and new_scope and le > lno:
-            if _span_tok_len(lno, le) > pay_budget:
-                cur_scope_stack.append((le, new_scope))
-                units.append((lno, lno, sym, scope, kind, (sym,)))
-            else:
-                # Collect nested member names inside small containers (require method header ending in `{`, `:`, or `;` without `return `)
-                body_txt = "".join(lines[idx + 1 : le])
-                nested: list[str] = [sym]
-                for b_ln in body_txt.splitlines():
-                    bst = b_ln.strip()
-                    if not bst or bst.startswith(("return ", "throw ", "if ", "for ", "while ", "switch ", "//", "/*", "*")):
-                        continue
-                    mm = re.match(
-                        r"^\s+(?:(?:pub(?:\([^)]*\))?|public|private|protected|static|inline|virtual|async|override|readonly|export)\s+)*"
-                        r"(?:fn\s+|def\s+|function\s+)?(?:[A-Za-z_][A-Za-z0-9_:<>]*[\s*&]+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?:->[^{;]+|:[^{;]+)?(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:\{|;|:)",
-                        b_ln,
+                else:
+                    m = re.match(r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]", s)
+                    if m:
+                        sym, kind = m.group(1), "function_declaration"
+                    else:
+                        m = re.match(r"^\s*(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*=", s)
+                        if m:
+                            sym, kind = m.group(1), "type_alias_declaration"
+                        else:
+                            m = re.match(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)\s*(?::[^=>{]+)?|[A-Za-z_][A-Za-z0-9_]*)\s*=>", s)
+                            if m:
+                                sym, kind = m.group(1), "lexical_declaration"
+                            elif scope:
+                                m = re.match(r"^\s+(?:(?:public|private|protected|static|readonly|async|override|get|set)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::[^{;]+)?\{", s)
+                                if m and m.group(1) not in _FALLBACK_CTRL_KEYWORDS and m.group(1) != "constructor":
+                                    sym, kind = m.group(1), "method_definition"
+            elif lang == "rust":
+                m = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?(?:extern\s+(?:\"[^\"]*\"\s+)?)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]", s)
+                if m:
+                    sym, kind = m.group(1), "function_item"
+                else:
+                    m = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)", s)
+                    if m:
+                        sym, kind = m.group(2), f"{m.group(1)}_item"
+                        is_container = True
+                        new_scope = sym
+                    else:
+                        m = re.match(r"^\s*impl(?:<[^>]*>)?\s+(?:[A-Za-z_][A-Za-z0-9_:<>]*\s+for\s+)?([A-Za-z_][A-Za-z0-9_]*)", s)
+                        if m:
+                            le = _find_brace_end(idx)
+                            cur_scope_stack.append((le, m.group(1)))
+                            continue
+                        m = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?type\s+([A-Za-z_][A-Za-z0-9_]*)", s)
+                        if m:
+                            sym, kind = m.group(1), "type_item"
+            elif lang == "go":
+                m = re.match(r"^\s*func\s+\(\s*[A-Za-z_][A-Za-z0-9_]*\s+\*?([A-Za-z_][A-Za-z0-9_]*)\s*\)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", s)
+                if m:
+                    scope = m.group(1)
+                    sym, kind = m.group(2), "method_declaration"
+                else:
+                    m = re.match(r"^\s*func\s+([A-Za-z_][A-Za-z0-9_]*)\s*[\[(]", s)
+                    if m:
+                        sym, kind = m.group(1), "function_declaration"
+                    else:
+                        m = re.match(r"^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)\s+(struct|interface)\b", s)
+                        if m:
+                            sym, kind = m.group(1), f"{m.group(2)}_type"
+                            is_container = True
+                        else:
+                            m = re.match(r"^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)\b", s)
+                            if m:
+                                sym, kind = m.group(1), "type_declaration"
+            elif lang in ("c", "cpp"):
+                m = re.match(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", s)
+                if m:
+                    le = _find_brace_end(idx)
+                    cur_scope_stack.append((le, m.group(1)))
+                    continue
+                m = re.match(r"^\s*(?:class|struct|enum(?:\s+class)?|union)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\{)", s)
+                if m:
+                    sym = m.group(1)
+                    if "class" in st.split()[0]:
+                        kind = "class_specifier"
+                    elif "struct" in st.split()[0]:
+                        kind = "struct_specifier"
+                    elif "enum" in st.split()[0]:
+                        kind = "enum_specifier"
+                    else:
+                        kind = "union_specifier"
+                    is_container = True
+                    new_scope = sym
+                else:
+                    m = re.match(
+                        r"^\s*(?:(?:static|inline|virtual|extern|constexpr|explicit|const|unsigned|signed|struct|typename)\s+)*"
+                        r"[A-Za-z_][A-Za-z0-9_:<>]*[\s*&]+(?:([A-Za-z_][A-Za-z0-9_]*)::)?([A-Za-z_][A-Za-z0-9_]*)\s*\([^;]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?\{",
+                        s,
                     )
-                    if mm:
-                        cand = mm.group(1)
-                        if cand not in _FALLBACK_CTRL_KEYWORDS and cand not in ("constructor", "__init__") and cand not in nested:
-                            nested.append(cand)
-                units.append((lno, le, sym, scope, kind, tuple(nested)))
-        else:
-            units.append((lno, le, sym, scope, kind, (sym,)))
+                    if m and m.group(2) not in _FALLBACK_CTRL_KEYWORDS:
+                        if m.group(1):
+                            scope = f"{scope}::{m.group(1)}" if scope else m.group(1)
+                        sym, kind = m.group(2), "function_definition"
+            elif lang == "python":
+                m = re.match(r"^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", s)
+                if m:
+                    sym, kind = m.group(1), "function_definition"
+                else:
+                    m = re.match(r"^\s*class\s+([A-Za-z_][A-Za-z0-9_]*)\s*[:(]", s)
+                    if m:
+                        sym, kind = m.group(1), "class_definition"
+                        is_container = True
+                        new_scope = sym
+
+            if not sym:
+                continue
+            le = _find_indent_end(idx) if lang == "python" else _find_brace_end(idx)
+            if is_container and new_scope and le > lno:
+                if _span_tok_len(lno, le) > pay_budget:
+                    cur_scope_stack.append((le, new_scope))
+                    units.append((lno, lno, sym, scope, kind, (sym,)))
+                else:
+                    # Collect nested member names inside small containers (require method header ending in `{`, `:`, or `;` without `return `)
+                    body_txt = "".join(lines[idx + 1 : le])
+                    nested: list[str] = [sym]
+                    for b_ln in body_txt.splitlines():
+                        bst = b_ln.strip()
+                        if not bst or bst.startswith(("return ", "throw ", "if ", "for ", "while ", "switch ", "//", "/*", "*")):
+                            continue
+                        mm = re.match(
+                            r"^\s+(?:(?:pub(?:\([^)]*\))?|public|private|protected|static|inline|virtual|async|override|readonly|export)\s+)*"
+                            r"(?:fn\s+|def\s+|function\s+)?(?:[A-Za-z_][A-Za-z0-9_:<>]*[\s*&]+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?:->[^{;]+|:[^{;]+)?(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:\{|;|:)",
+                            b_ln,
+                        )
+                        if mm:
+                            cand = mm.group(1)
+                            if cand not in _FALLBACK_CTRL_KEYWORDS and cand not in ("constructor", "__init__") and cand not in nested:
+                                nested.append(cand)
+                    units.append((lno, le, sym, scope, kind, tuple(nested)))
+            else:
+                units.append((lno, le, sym, scope, kind, (sym,)))
 
     if not units:
         units.append((1, n_lines, "", "", "module", ()))
@@ -1170,7 +1190,8 @@ def _chunk_file_regex_fallback(
             ls = cur_line
         if ls > cur_line:
             if ls - cur_line <= 12 and all(
-                _COMMENT_PREFIX_RE.match(lines[i - 1]) or lines[i - 1].lstrip().startswith("impl ")
+                _COMMENT_PREFIX_RE.match(lines[i - 1])
+                or lines[i - 1].lstrip().startswith(("impl ", "--", "/-", "-/"))
                 for i in range(cur_line, ls)
             ):
                 ls = cur_line
@@ -1185,6 +1206,24 @@ def _chunk_file_regex_fallback(
         else:
             spans.append((cur_line, n_lines, "", "", "trailing_block", ()))
 
+    # Coalesce tiny leading gap_blocks into the following declaration within pay_budget (matches tree-sitter behavior)
+    coalesced: list[tuple[int, int, str, str, str, tuple[str, ...]]] = []
+    for sp in spans:
+        ls_s, le_s, sym_s, sc_s, kd_s, syms_s = sp
+        if (
+            coalesced
+            and not coalesced[-1][2]
+            and coalesced[-1][4] == "gap_block"
+            and coalesced[-1][3] == sc_s
+            and sym_s
+            and _span_tok_len(coalesced[-1][0], le_s) <= pay_budget
+        ):
+            m_ls = coalesced[-1][0]
+            coalesced[-1] = (m_ls, le_s, sym_s, sc_s, kd_s, syms_s)
+        else:
+            coalesced.append(sp)
+    spans = coalesced
+
     chunks_out: list[AstChunk] = []
 
     def _emit_fb(l_s: int, l_e: int, body_toks: list[int], sym: str, sc: str, kd: str, def_syms: tuple[str, ...]):
@@ -1194,8 +1233,12 @@ def _chunk_file_regex_fallback(
         cap = max(8, block_size - len(hdr_t))
         seq = (hdr_t + body_toks[:cap])[:block_size]
         def_set = set(def_syms)
-        refs = _regex_extract_refs(raw_body, def_set)
-        inh = _regex_extract_inherits(raw_body, lang, def_set)
+        if lang == "lean":
+            refs = extract_lean_references(raw_body, def_set)
+            inh = lean_inherits_by_decl.get((sym, sc), ())
+        else:
+            refs = _regex_extract_refs(raw_body, def_set)
+            inh = _regex_extract_inherits(raw_body, lang, def_set)
         chunks_out.append(
             AstChunk(
                 line_start=int(l_s),
@@ -1268,6 +1311,8 @@ def chunk_file_ast(
         return [AstChunk(ls, le, btxt, bbody, toks) for ls, le, btxt, bbody, toks in raw_fb], False
 
     lang = detect_language(rel_path)
+    if lang == "lean":
+        return _chunk_file_regex_fallback(rel_path, content, lang, tok, block_size), True
     parser = _get_parser(lang) if lang is not None else None
     if parser is None:
         if lang in _FALLBACK_SUPPORTED_LANGS:

@@ -3,7 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/kvhawk?color=0ea5e9&label=PyPI)](https://pypi.org/project/kvhawk/)
 [![PyPI Downloads](https://img.shields.io/pypi/dm/kvhawk?color=10b981&label=downloads)](https://pypi.org/project/kvhawk/)
 [![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v2.8.0%20Gen--2%20Context%20Engine%20%2B%20Daily%20Driver%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.8.1%20DrinkingLean%20%2B%20Gen--2%20Context%20Engine%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
@@ -14,7 +14,7 @@ Mount, patch, fork, inhibit, and hand off live AI working memory, from zero-GPU 
 
 ---
 
-**v2.8.0 — Gen-2 Context Engine (`edit_symbol` + Secret Scrubbing + `kvhawk pack` + Git Hooks + `2.92×` Faster Boot) · Zero-GPU AST Symbol-Graph + Merkle Delta (`98–99.5%` Token Savings) · Gemma-4 GBNF + `kvhawk proxy` · AES-256-GCM Sticky-Taint + `kvhawk top` Live SSE**
+**v2.8.1 — DrinkingLean (Native Lean 4 / Mathlib4 MCP + `hawktalktech/hawk-embed-lean4-32m`) · Gen-2 Context Engine (`edit_symbol` + Secret Scrubbing + `kvhawk pack` + Git Hooks) · Zero-GPU AST Symbol-Graph + Merkle Delta (`98–99.5%` Token Savings) · Gemma-4 GBNF + `kvhawk proxy` · AES-256-GCM Sticky-Taint + `kvhawk top` Live SSE**
 
 ## 30-Second Daily Driver (0 GPU — Cloud CLIs & Local AIs)
 
@@ -110,11 +110,12 @@ Every time you switch models, restart a coding session, or hand off a task betwe
 - **Fork and roll back in microseconds:** Spawn isolated copy-on-write agent branches in `25–44 µs` without duplicating VRAM.
 - **Zero-GPU local runtime + skeptic auditor included:** `pip install kvhawk` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`) and MCP server with zero PyTorch dependency; cloning the repo also includes the zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
 
-### What is new in `v2.8.0` & Plato's Light (`v2.4.5`–`v2.8.0`)
+### What is new in `v2.8.1` & Plato's Light (`v2.4.5`–`v2.8.1`)
 
-`v2.8.0` builds on `v2.7.0`–`v2.7.8` to deliver the **Gen-2 Context Engine** (surgical AST symbol editing, cross-file reference lookup, outbound secret scrubbing, `kvhawk pack`, silent git hooks, zero-install `uvx` 1-liner, `2.92×` faster cold boot, cached ONNX reranking with Platt calibration & `rank_rrf`, and `tokenizers>=1.0.0` compatibility) alongside Gemma-4 native GBNF tooling, AES-256-GCM sticky-taint security, 1-hop AST symbol-graph & Merkle delta context packing, transparent local-LLM proxying, and live SSE multi-agent telemetry:
+`v2.8.1` (**DrinkingLean**) adds zero-dependency **Lean 4 / Mathlib4** AST symbol-graph MCP support and the **`hawktalktech/hawk-embed-lean4-32m`** CPU ONNX preset (`60.0%` R@1 / `88.0%` R@5 / `91.0%` R@10 / `0.7124` MRR@10, `0.00% [UNK]`, `56.1 ms` p50 on 100 LeanDojo `novel_premises` queries), universal offline HF cache resolution (`HF_HUB_OFFLINE=1`), and Windows CRLF secret-scrubbing hardening on top of the `v2.8.0` **Gen-2 Context Engine**, Gemma-4 native GBNF tooling, AES-256-GCM sticky-taint security, 1-hop AST symbol-graph & Merkle delta context packing, transparent local-LLM proxying, and live SSE multi-agent telemetry:
 
 - **Gen-2 Context Engine — Surgical Edit-by-Symbol, Find-References, Outbound Secret Scrubbing, `kvhawk pack`, Silent Git Hooks & `2.92×` Faster Boot (`v2.8.0`, `src/kvhawk/{symbol_edit,secret_scrubber,pack_cmd,git_hooks}.py`):** `kvhawk_edit_symbol` edits `func` / `Class` / `Class.method` spans atomically with Python AST syntax rollback guard and `kvhawk_find_references` finds definitions + cross-file call sites; outbound secret scrubbing (`[REDACTED:GITHUB_TOKEN]`, `[REDACTED:AWS_KEY]`, `[REDACTED:API_KEY]`, `[REDACTED:PRIVATE_KEY]`, `[REDACTED:JWT]`, `[REDACTED:ENV_SECRET]`, opt-out `KVHAWK_SCRUB_SECRETS=0`) protects `read_many` and `kvhawk proxy` (`X-KVHawk-Secrets-Redacted`); `kvhawk pack [--max-tokens 16000] [--detail skeleton|focused|full] [--copy]` exports `.kvhawkignore`-filtered, secret-scrubbed repo packs; `kvhawk init --git-hooks` / `kvhawk up --auto --git-hooks` installs idempotent, non-destructive `post-commit` / `post-checkout` refresh hooks; plus `2.92×` faster cold boot (vectorized `NumpyTokenTLB._build()`, `>256 KB` non-code blob skip, offline-safe `mode="auto"`), cached `Step1OnnxReranker` (`platt_T`/`platt_b` + `rank_rrf`), and `tokenizers>=1.0.0` compatibility.
+- **Lean 4 / Mathlib4 ("DrinkingLean") Native MCP & ONNX Preset ([`hawktalktech/hawk-embed-lean4-32m`](https://huggingface.co/hawktalktech/hawk-embed-lean4-32m)):** First-class `.lean` declaration chunking, `namespace ... end` qualified symbol resolution (`Foo.Bar.my_theorem`), proof-body collapsing after `:= by` / `:=` (`detail="skeleton"|"focused"` with **`91.6–94.8%` `.lean` prompt token savings**), 1-hop `import` & theorem stubs, `kvhawk_find_references`, and `kvhawk_edit_symbol`, paired with the `--dense-model lean` / `KVHAWK_DENSE_MODEL=lean` ONNX preset (`dim=384`, `mrl_dim=256`, **`0.000% [UNK]`** on Lean 4 Unicode, `eval_sub1000` beating `BM25`/`bge-small`/`MiniLM`, and **`13.5×` smaller / `23.2×` faster CPU** vs `ReProver`).
 - **Gemma-4 Native Tool-Call GBNF Compiler, Levenshtein Healer & AES-256-GCM Sticky-Taint Guard (`v2.7.8`, `src/kvhawk/{gemma4_gbnf,taint_guard,soak_bench}.py`):** `kvhawk gbnf compile` / `heal` generates constrained `.gbnf` grammars for Gemma-4 tool calls and repairs minor key/enum typos (`Levenshtein <= 2`). `taint_guard.py` binds provenance `taint_bit` + `context_id` into AES-256-GCM AAD (`seal_tainted_block` / `open_tainted_block`), verified alongside CoW slab isolation via `kvhawk bench --soak --days 7` (`2,016` ticks, `40` CoW rollbacks, `0` slab leaks, `100%` taint preserved) plus server `503` readiness race hardening.
 - **1-Hop AST Symbol-Graph Stubs, 3-Tier Skeletonizer, Session Merkle Delta & ONNX Reranker (`v2.7.7`, `src/kvhawk/{symbol_graph,ast_skeleton,session_delta,onnx_reranker,git_commit_eval}.py`):** `kvhawk_locate` and `kvhawk_read_many` pack 1-hop callee/caller signature stubs (`include_graph_stubs=True`), 3-tier token-budgeted AST skeletons (`detail="full"|"focused"|"skeleton"`), and session Merkle delta `[UNCHANGED]`/unified-diff dedup (**`98–99.5%` measured token savings**), with plug-and-play zero-torch ONNX cross-encoder reranking (`KVHAWK_RERANKER=minilm|bge-base|hawk-code|<path.onnx>`) and `kvhawk bench --git-eval --export-hard-negatives`.
 - **Transparent Local-LLM Proxy, `up --auto`, `statusline`, Scopes & `doctor --fix` (`v2.7.5`–`v2.7.6`, `src/kvhawk/{proxy_server,up,scopes,bench_cli}.py`):** `kvhawk proxy --upstream http://localhost:11434 --max-ctx 8192` compacts overflowing context while emitting `X-KVHawk-Tokens-Saved` and live `kvhawk top` SSE frames; `kvhawk up --auto` auto-wires coding clients; `kvhawk statusline` prints a 1-line savings widget; `kvhawk scope add|rm|list` pins monorepo hot subdirs; `kvhawk bench --vs-raw` proves paged vs raw stuffing; `kvhawk doctor --fix` self-heals stale UDS sockets and MCP configs.
@@ -400,10 +401,10 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 
 ```bibtex
 @software{kvhawk2026,
-  title   = {KVHawk v2.8.0: Latent Memory as Programmatic State — Gen-2 Context Engine, Zero-GPU Daily Driver, Gemma-4 GBNF, Sticky-Taint Guard & Plato's Light},
+  title   = {KVHawk v2.8.1: Latent Memory as Programmatic State — DrinkingLean (Lean 4 / Mathlib4 MCP), Gen-2 Context Engine, Zero-GPU Daily Driver, Gemma-4 GBNF, Sticky-Taint Guard & Plato's Light},
   author  = {KVHawk Contributors (barrhawk)},
   year    = {2026},
-  version = {2.8.0},
+  version = {2.8.1},
   url     = {https://github.com/barrhawk/kvhawk},
   license = {Apache-2.0}
 }

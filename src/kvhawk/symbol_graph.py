@@ -502,6 +502,7 @@ _EXT_SUFFIX_CANDIDATES: tuple[str, ...] = (
     ".rs",
     ".go",
     ".java",
+    ".lean",
     ".md",
     ".mdx",
     ".markdown",
@@ -573,6 +574,7 @@ class SymbolGraphIndex:
         ".rs": "rust",
         ".go": "go",
         ".java": "java",
+        ".lean": "lean",
     }
 
     def __init__(self):
@@ -2526,6 +2528,33 @@ class SymbolGraphIndex:
 
         _collect_from_sources(expanded_seeds)
 
+        # Also include file-level 1-hop `import` edges from entry blocks of seed files (lowest priority bucket=2)
+        if seed_files and len(cands) < cap:
+            entry_bids: list[int] = []
+            for ns_i, rel_i in sorted(seed_files):
+                fbids = self.get_file_bids(rel_i, namespaces={ns_i} if ns_i else None)
+                if fbids and fbids[0] not in seen_bids and fbids[0] not in tombstones and (
+                    allowed_bids is None or fbids[0] in allowed_bids
+                ):
+                    entry_bids.append(fbids[0])
+            if entry_bids:
+                for u in entry_bids:
+                    for v in self.get_out_edges(u):
+                        if v in tombstones or (allowed_bids is not None and v not in allowed_bids):
+                            continue
+                        if self.get_edge_type(u, v) != "imports":
+                            continue
+                        v_res = self._resolve_continuation_to_def(v, tombstones)
+                        if v_res is None or v_res in seen_bids:
+                            continue
+                        if allowed_bids is not None and v_res not in allowed_bids:
+                            continue
+                        vm = self.get_bid_meta(v_res)
+                        if vm is None or (vm[0], vm[2]) in seed_sym_keys:
+                            continue
+                        seen_bids.add(v_res)
+                        cands.append((2, v_res, "import"))
+
         # Fallback: if hit blocks were gap/header blocks with zero direct edges,
         # gather 1-hop stubs from named code symbols in the same seed files.
         if not cands and seed_files:
@@ -2634,7 +2663,7 @@ def extract_signature_stub(
     idx = 0
     while idx < len(lines):
         st = lines[idx].strip()
-        if not st or st.startswith(("// [AST:", "# [AST:")):
+        if not st or st.startswith(("// [AST:", "# [AST:", "-- [AST:")):
             idx += 1
             continue
         break
@@ -2652,9 +2681,26 @@ def extract_signature_stub(
     dec_start = max(idx, sig_start - 2)
     collected: list[str] = [lines[j].rstrip() for j in range(dec_start, sig_start) if lines[j].strip()]
 
-    is_py = rel_path.lower().endswith((".py", ".pyi")) or lines[sig_start].lstrip().startswith(("def ", "async def ", "class "))
+    is_lean = rel_path.lower().endswith(".lean")
+    is_py = (not is_lean) and (
+        rel_path.lower().endswith((".py", ".pyi"))
+        or lines[sig_start].lstrip().startswith(("def ", "async def ", "class "))
+    )
     sig_lines: list[str] = []
-    if is_py:
+    if is_lean:
+        paren_depth = 0
+        for j in range(sig_start, min(len(lines), sig_start + 8)):
+            ln = lines[j].rstrip()
+            sig_lines.append(ln)
+            code_part = ln.split("--", 1)[0]
+            for ch in code_part:
+                if ch in "([{":
+                    paren_depth += 1
+                elif ch in ")]}":
+                    paren_depth = max(0, paren_depth - 1)
+            if paren_depth == 0 and (":=" in code_part or re.search(r"\bwhere\b", code_part)):
+                break
+    elif is_py:
         paren_depth = 0
         for j in range(sig_start, min(len(lines), sig_start + 8)):
             ln = lines[j].rstrip()
@@ -2721,6 +2767,39 @@ def extract_file_symbol_defs(rel_path: str, source: str) -> dict[str, Any]:
     )
 
     lang = detect_language(norm_path)
+    if lang == "lean":
+        from .lean_parser import extract_lean_references, parse_lean_source
+
+        parsed_lean = parse_lean_source(source)
+        def_names: set[str] = set()
+        inh_seen: set[str] = set()
+        for d in parsed_lean.decls:
+            def_names.add(d.name)
+            seg = "\n".join(lines[max(0, d.start_line - 1) : min(len(lines), d.end_line)])
+            symbols.append(
+                SymbolDef(
+                    name=d.name,
+                    kind=d.kind,
+                    path=norm_path,
+                    start_line=d.start_line,
+                    end_line=d.end_line,
+                    signature=extract_signature_stub(seg, symbol_name=d.name, ast_kind=d.kind, rel_path=norm_path),
+                    scope=d.scope,
+                )
+            )
+            for b in d.inherits:
+                if b not in inh_seen:
+                    inh_seen.add(b)
+                    inherits.append(b)
+        calls = list(extract_lean_references(source, def_names))
+        return {
+            "path": norm_path,
+            "symbols": symbols,
+            "imports": list(parsed_lean.imports),
+            "calls": calls,
+            "inherits": inherits,
+        }
+
     if lang == "python":
         try:
             tree = ast.parse(source)
@@ -2943,7 +3022,17 @@ class LightweightSymbolGraph:
             for imp in self.file_imports.get(fp, []):
                 imp_clean = imp.lstrip(".").replace(".", "/")
                 imp_base = imp_clean.rsplit("/", 1)[-1]
-                for cand in stem_to_files.get(imp_base, ()):
+                suffix_hits = [
+                    cand
+                    for cand in known_files
+                    if cand != fp
+                    and (
+                        posixpath.splitext(cand)[0] == imp_clean
+                        or posixpath.splitext(cand)[0].endswith("/" + imp_clean)
+                    )
+                ]
+                cands = suffix_hits if suffix_hits else list(stem_to_files.get(imp_base, ()))
+                for cand in cands:
                     if cand != fp:
                         outs.add(cand)
                         self.incoming.setdefault(cand, set()).add(fp)

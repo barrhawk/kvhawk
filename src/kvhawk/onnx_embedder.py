@@ -41,20 +41,37 @@ def _is_offline_env() -> bool:
     return False
 
 
+def _is_explicit_local_path(raw_id: str) -> bool:
+    """Return True if `raw_id` refers to an explicit filesystem path rather than an HF `org/repo` ID."""
+    s = str(raw_id or "").strip()
+    if not s:
+        return False
+    expanded = Path(s).expanduser()
+    if expanded.exists():
+        return True
+    if os.path.isabs(s) or expanded.is_absolute():
+        return True
+    if s.startswith(("/", "\\", "./", ".\\", "../", "..\\", "~")):
+        return True
+    if len(s) >= 2 and s[1] == ":" and s[0].isalpha():
+        return True
+    if "\\" in s:
+        return True
+    parts = [p for p in s.split("/") if p]
+    return len(parts) > 2
+
+
 def has_local_onnx_model(model_id: str | None) -> bool:
     """Return True if an ONNX embedding model is available locally without network downloads."""
     resolved_id, _ = resolve_onnx_model_spec(model_id)
     if resolved_id == "hash_int8_test":
         return True
-    local_root = Path(resolved_id)
-    cands = _select_onnx_candidates(prefer_fp16_gpu=False)
-    if local_root.is_dir():
-        return (local_root / "tokenizer.json").is_file() and any((local_root / c).is_file() for c in cands)
-    if os.path.sep in resolved_id or resolved_id.startswith((".", "~")):
-        expanded = Path(resolved_id).expanduser()
-        return expanded.is_dir() and (expanded / "tokenizer.json").is_file() and any(
-            (expanded / c).is_file() for c in cands
-        )
+    cands = _select_onnx_candidates(prefer_fp16_gpu=False, model_id=resolved_id)
+    expanded = Path(resolved_id).expanduser()
+    if expanded.is_dir():
+        return (expanded / "tokenizer.json").is_file() and any((expanded / c).is_file() for c in cands)
+    if _is_explicit_local_path(resolved_id):
+        return False
     try:
         from huggingface_hub import hf_hub_download
 
@@ -94,6 +111,23 @@ ONNX_MODEL_PRESETS: dict[str, tuple[str, int]] = {
     "arctic-s": ("Snowflake/snowflake-arctic-embed-s", 512),
     "minilm": ("sentence-transformers/all-MiniLM-L6-v2", 128),
     "code": ("jinaai/jina-embeddings-v2-base-code", 512),
+    "lean": ("hawktalktech/hawk-embed-lean4-32m", 512),
+    "lean4": ("hawktalktech/hawk-embed-lean4-32m", 512),
+    "mathlib": ("hawktalktech/hawk-embed-lean4-32m", 512),
+    "hawk-lean": ("hawktalktech/hawk-embed-lean4-32m", 512),
+}
+ONNX_MODELS = ONNX_MODEL_PRESETS
+
+_LEAN_MODEL_META: dict[str, object] = {
+    "repo_id": "hawktalktech/hawk-embed-lean4-32m",
+    "onnx_file": "onnx/model_dense_fp16.onnx",
+    "max_tokens": 512,
+    "vector_dim": 384,
+    "mrl_dim": 256,
+    "quant_dtype": "fp16",
+    "pooling": "mean",
+    "domain": "lean4",
+    "unk_rate_lean4_unicode": "0.000%",
 }
 
 ONNX_MODEL_METADATA: dict[str, dict[str, object]] = {
@@ -137,6 +171,10 @@ ONNX_MODEL_METADATA: dict[str, dict[str, object]] = {
         "pooling": "mean",
         "domain": "code",
     },
+    "lean": dict(_LEAN_MODEL_META),
+    "lean4": dict(_LEAN_MODEL_META),
+    "mathlib": dict(_LEAN_MODEL_META),
+    "hawk-lean": dict(_LEAN_MODEL_META),
 }
 
 _ONNX_REPO_DEFAULT_MAX_TOKENS: dict[str, int] = {
@@ -176,7 +214,7 @@ def resolve_onnx_model_spec(model_id: str | None, max_tokens: int | None = None)
         return raw, int(max_tokens) if max_tokens is not None else _ONNX_REPO_DEFAULT_MAX_TOKENS[key]
     if max_tokens is not None:
         return raw, int(max_tokens)
-    if any(tag in key for tag in ("bge", "arctic", "e5", "nomic", "gte", "jina", "coderank", "code")):
+    if any(tag in key for tag in ("bge", "arctic", "e5", "nomic", "gte", "jina", "coderank", "code", "lean", "hawk-embed")):
         return raw, 512
     return raw, 128
 
@@ -370,16 +408,42 @@ def _recommended_cpu_threads(hw: dict[str, object] | None = None) -> int:
     return phys
 
 
-def _select_onnx_candidates(prefer_fp16_gpu: bool = False) -> list[str]:
+def _resolve_onnx_model_metadata(
+    model_id: str | None,
+    resolved_id: str | None = None,
+) -> dict[str, object] | None:
+    """Look up `ONNX_MODEL_METADATA` by preset alias or canonical Hugging Face repo ID."""
+    for candidate in (model_id, resolved_id):
+        raw = str(candidate or "").strip().lower()
+        if not raw:
+            continue
+        if raw in ONNX_MODEL_METADATA:
+            return ONNX_MODEL_METADATA[raw]
+        for meta in ONNX_MODEL_METADATA.values():
+            if str(meta.get("repo_id", "")).strip().lower() == raw:
+                return meta
+    return None
+
+
+def _preferred_onnx_file(model_id: str | None) -> str | None:
+    meta = _resolve_onnx_model_metadata(model_id)
+    if meta and isinstance(meta.get("onnx_file"), str):
+        return str(meta["onnx_file"])
+    return None
+
+
+def _select_onnx_candidates(prefer_fp16_gpu: bool = False, model_id: str | None = None) -> list[str]:
     """Choose best ONNX model artifact for the target execution provider & host ISA.
 
     Intel Iris Xe (OpenVINO GPU EP) achieves peak EU throughput on clean FP16/FP32 graphs
     (compiled to native Xe-LP FP16/DP4a kernels), whereas x86 `quint8_avx2` `MatMulInteger`
     ops frequently fall back to CPU. Conversely, x86 AVX2 / AVX-VNNI CPU EPs peak on `quint8_avx2`.
     """
+    pref_file = _preferred_onnx_file(model_id)
     if prefer_fp16_gpu:
-        cands = [
+        cands = ([pref_file] if pref_file else []) + [
             "onnx/model_fp16.onnx",
+            "onnx/model_dense_fp16.onnx",
             "onnx/model.onnx",
             "model.onnx",
             "onnx/model_quantized.onnx",
@@ -392,8 +456,16 @@ def _select_onnx_candidates(prefer_fp16_gpu: bool = False) -> list[str]:
     arch = platform.machine().lower()
     flags = _cpu_flags()
     if arch in ("aarch64", "arm64"):
-        return ["onnx/model_qint8_arm64.onnx", "onnx/model_quantized.onnx", "onnx/model_int8.onnx", "onnx/model.onnx"]
-    cands: list[str] = []
+        cands_arm = ([pref_file] if pref_file else []) + [
+            "onnx/model_qint8_arm64.onnx",
+            "onnx/model_quantized.onnx",
+            "onnx/model_int8.onnx",
+            "onnx/model_dense_fp16.onnx",
+            "onnx/model.onnx",
+        ]
+        seen_arm: set[str] = set()
+        return [c for c in cands_arm if not (c in seen_arm or seen_arm.add(c))]
+    cands: list[str] = [pref_file] if pref_file else []
     if "avx512_vnni" in flags:
         cands.extend(["onnx/model_qint8_avx512_vnni.onnx", "onnx/model_qint8_avx512.onnx"])
     elif "avx512f" in flags:
@@ -404,6 +476,7 @@ def _select_onnx_candidates(prefer_fp16_gpu: bool = False) -> list[str]:
         "onnx/model_quantized.onnx",
         "onnx/model_int8.onnx",
         "onnx/model_quint8_avx2.onnx",
+        "onnx/model_dense_fp16.onnx",
         "onnx/model.onnx",
         "model.onnx",
     ])
@@ -449,10 +522,28 @@ class OnnxInt8Embedder:
         )
         self._explicit_batch_size = int(batch_size) if batch_size is not None and int(batch_size) > 0 else None
         low_id = self.model_id.lower()
-        self.quant_dtype = QUANT_DTYPE_INT8
-        self.vector_dim = 128 if self.is_hash_test else (768 if "jina-embeddings-v2-base" in low_id else 384)
+        meta = _resolve_onnx_model_metadata(model_id, self.model_id)
+        if meta and meta.get("domain") is not None:
+            self.domain: str | None = str(meta["domain"])
+        elif "lean4" in low_id or "hawk-embed-lean" in low_id:
+            self.domain = "lean4"
+        else:
+            self.domain = None
+        if meta and isinstance(meta.get("quant_dtype"), str):
+            self.quant_dtype = str(meta["quant_dtype"])
+        else:
+            self.quant_dtype = QUANT_DTYPE_INT8
+        if self.is_hash_test:
+            self.vector_dim = 128
+        elif meta and isinstance(meta.get("vector_dim"), int):
+            self.vector_dim = int(meta["vector_dim"])
+        else:
+            self.vector_dim = 768 if "jina-embeddings-v2-base" in low_id else 384
         self.onnx_variant = "hash_int8_test" if self.is_hash_test else "unloaded"
-        self.pooling_mode = "cls" if ("bge" in low_id or "arctic" in low_id) else "mean"
+        if meta and isinstance(meta.get("pooling"), str):
+            self.pooling_mode = str(meta["pooling"])
+        else:
+            self.pooling_mode = "cls" if ("bge" in low_id or "arctic" in low_id) else "mean"
         self._lock = threading.Lock()
         self._tok = None
         self._sess = None
@@ -521,12 +612,12 @@ class OnnxInt8Embedder:
         return opts
 
     def _resolve_model_files(self, prefer_fp16_gpu: bool) -> tuple[Path, Path, Path | None, str]:
-        local_root = Path(self.model_id)
+        local_root = Path(self.model_id).expanduser()
         tok_path: Path | None = None
         onnx_path: Path | None = None
         cfg_path: Path | None = None
         selected_name = "local"
-        cands = _select_onnx_candidates(prefer_fp16_gpu=prefer_fp16_gpu)
+        cands = _select_onnx_candidates(prefer_fp16_gpu=prefer_fp16_gpu, model_id=self.model_id)
 
         if local_root.is_dir():
             for cand in cands:
@@ -538,6 +629,8 @@ class OnnxInt8Embedder:
                 tok_path = local_root / "tokenizer.json"
             if (local_root / "config.json").is_file():
                 cfg_path = local_root / "config.json"
+        elif _is_explicit_local_path(self.model_id):
+            raise FileNotFoundError(f"Local ONNX model directory not found: {local_root}")
         else:
             from huggingface_hub import hf_hub_download
 
@@ -702,6 +795,11 @@ class OnnxInt8Embedder:
             if outs and len(outs[0].shape) >= 2 and isinstance(outs[0].shape[-1], int):
                 self.vector_dim = int(outs[0].shape[-1])
             self.onnx_variant = selected_name
+            sel_low = selected_name.lower()
+            if "quint8" in sel_low or "qint8" in sel_low or "int8" in sel_low:
+                self.quant_dtype = QUANT_DTYPE_INT8
+            elif "fp16" in sel_low:
+                self.quant_dtype = "fp16"
 
     def try_ensure_loaded(self, timeout_s: float = 4.0) -> bool:
         """Attempt `ensure_loaded()` within `timeout_s`; return False on offline/timeout/load failure."""

@@ -482,8 +482,27 @@ def _parse_yaml_skeleton_symbols(source: str) -> list[SkeletonSymbol]:
     return out
 
 
+def _parse_lean_skeleton_symbols(source: str) -> list[SkeletonSymbol]:
+    """Parse Lean 4 declarations with namespace scopes and `:= by` / `:=` / `where` signature bounds."""
+    from .lean_parser import parse_lean_source
+
+    parsed = parse_lean_source(source)
+    return [
+        SkeletonSymbol(
+            name=d.name,
+            kind=d.kind,
+            start_line=d.start_line,
+            end_line=d.end_line,
+            sig_end_line=d.sig_end_line,
+            docstring_end_line=None,
+            scope=d.scope,
+        )
+        for d in parsed.decls
+    ]
+
+
 def parse_skeleton_symbols(rel_path: str, source: str) -> list[SkeletonSymbol]:
-    """Parse symbol spans for skeletonization using Python `ast`, `tree-sitter`, Markdown/YAML/TOML, or regex fallback."""
+    """Parse symbol spans for skeletonization using Python `ast`, Lean 4 parser, `tree-sitter`, Markdown/YAML/TOML, or regex fallback."""
     low = str(rel_path or "").strip().lower()
     if low.endswith((".md", ".mdx", ".markdown")):
         return _parse_markdown_skeleton_symbols(source)
@@ -493,6 +512,8 @@ def parse_skeleton_symbols(rel_path: str, source: str) -> list[SkeletonSymbol]:
         return _parse_yaml_skeleton_symbols(source)
 
     lang = detect_language(rel_path)
+    if lang == "lean":
+        return _parse_lean_skeleton_symbols(source)
     if lang == "python":
         syms = _parse_python_skeleton_symbols(source)
         if syms:
@@ -621,11 +642,12 @@ def skeletonize_source(
     syms = parse_skeleton_symbols(rel_path, source)
     sym_names = [f"{s.scope}::{s.name}" if s.scope else s.name for s in syms]
 
+    cpref = "--" if str(rel_path or "").strip().lower().endswith(".lean") else "#"
     if not syms:
         if eff_detail == "skeleton" and n_lines > 8:
             head = "".join(_fmt_numbered_line(shift + i, lines[i - 1], use_line_nums) for i in range(1, 4))
             collapsed = n_lines - 3
-            packed = f"{head}# ... ({collapsed} lines collapsed)\n"
+            packed = f"{head}{cpref} ... ({collapsed} lines collapsed)\n"
             t_packed = estimate_tokens(packed)
             return {
                 "rel_path": rel_path,
@@ -781,7 +803,7 @@ def skeletonize_source(
                         indent = m_ind.group(1) + "    "
                 if out_chunks and not out_chunks[-1].endswith("\n"):
                     out_chunks[-1] += "\n"
-                out_chunks.append(f"{indent}# ... ({n_col} lines collapsed)\n")
+                out_chunks.append(f"{indent}{cpref} ... ({n_col} lines collapsed)\n")
         cursor = max(cursor, s.end_line + 1)
 
     if cursor <= n_lines:

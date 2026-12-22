@@ -204,7 +204,7 @@ def main(argv: list[str] | None = None):
     p_build.add_argument("path", help="Source repository or markdown vault path")
     p_build.add_argument("-t", "--tag", required=True, help="Image reference <name[:tag]>")
     p_build.add_argument("--mode", default="hybrid_cpu", choices=["hybrid_cpu", "lexical"])
-    p_build.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (minilm, arctic-xs, arctic-s, bge-small, code)")
+    p_build.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (minilm, arctic-xs, arctic-s, bge-small, code, lean)")
     p_build.add_argument("--dense-max-tokens", type=int, default=None)
     p_build.add_argument("--no-ast", action="store_true")
     p_build.add_argument("--use-coreml", action="store_true")
@@ -297,7 +297,7 @@ def main(argv: list[str] | None = None):
     p_mod = sub.add_parser("model", help="Manage local ONNX INT8 embedding models")
     mod_sub = p_mod.add_subparsers(dest="model_cmd", required=True)
     p_mpull = mod_sub.add_parser("pull", help="Fetch and pin an ONNX INT8 model preset or repo")
-    p_mpull.add_argument("preset_or_id", help="Model preset (minilm, arctic-xs, arctic-s, bge-small, code), HF ID, or local dir")
+    p_mpull.add_argument("preset_or_id", help="Model preset (minilm, arctic-xs, arctic-s, bge-small, code, lean), HF ID, or local dir")
     p_mpull.add_argument("--cache-dir", default=None)
 
     p_init = sub.add_parser("init", help="Generate/merge slim 3-tool MCP client config files")
@@ -317,6 +317,7 @@ def main(argv: list[str] | None = None):
     p_init.add_argument("--auto", action="store_true", help="Auto-select detected clients")
     p_init.add_argument("--project-dir", default=".", help="Project directory passed to `kvhawk run`")
     p_init.add_argument("--mode", default="hybrid_cpu", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
+    p_init.add_argument("--dense-model", default=None, help="Optional ONNX encoder ID or preset (e.g., bge-small, code, lean)")
     p_init.add_argument("--resolve-python", action="store_true", help="Resolve full venv executable and absolute project path")
     p_init.add_argument("--remote-url", default=None, help="Configure MCP thin proxy targeting remote kvhawkd URL")
     p_init.add_argument("--token", default=None, help="Optional Bearer token written to remote proxy config")
@@ -643,6 +644,7 @@ def main(argv: list[str] | None = None):
                 skills_scope=args.skills_scope,
                 install_git_hooks=bool(args.git_hooks),
                 remove_git_hooks=bool(args.remove_git_hooks),
+                dense_model=args.dense_model,
             )
         )
         return

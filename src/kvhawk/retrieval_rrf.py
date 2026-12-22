@@ -14,7 +14,7 @@ _CODE_EXTS: tuple[str, ...] = (
     ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".java", ".rb", ".php", ".cs",
     ".swift", ".kt", ".kts", ".scala", ".sh", ".bash", ".zsh", ".lua", ".pl",
     ".r", ".m", ".mm", ".zig", ".nim", ".ex", ".exs", ".erl", ".clj", ".hs",
-    ".ml", ".sql", ".vue", ".svelte",
+    ".ml", ".sql", ".vue", ".svelte", ".lean",
 )
 _DOC_DIRS: frozenset[str] = frozenset({
     "docs", "doc", "documentation", "tutorials", "tutorial", "examples", "example", "man", "abi",
@@ -33,13 +33,24 @@ _DOC_QUERY_KEYWORDS: frozenset[str] = frozenset({
 _CODE_QUERY_KEYWORDS: frozenset[str] = frozenset({
     "def", "class", "function", "method", "struct", "enum", "impl", "interface",
     "symbol", "caller", "callee", "ast", "signature", "module", "import",
+    "theorem", "lemma", "inductive", "abbrev", "namespace",
 })
+_LEAN_UNICODE_CHARS: frozenset[str] = frozenset("∀∃⊢∑∏∈∉≤≥ℕℝℤℚ≃∘⟨⟩↔✝⦃⦄")
+_LEAN_TACTIC_HINT_RE = re.compile(r"(?:⊢|✝|→\+\*|≃\+\*|\bmathlib\b|\.lean\b)", re.IGNORECASE)
+_LEAN_DECL_QUERY_RE = re.compile(
+    r"\b(?:theorem|lemma|inductive|abbrev|namespace|instance|structure|axiom|opaque)\b",
+    re.IGNORECASE,
+)
+_NON_LEAN_EXT_RE = re.compile(
+    r"\b[A-Za-z0-9_-]+\.(?:py|pyi|c|cc|cpp|cxx|cu|h|hpp|hh|hxx|go|rs|ts|tsx|js|jsx|java|rb|php|cs|swift|kt|scala|sh|md|mdx|rst|txt)\b",
+    re.IGNORECASE,
+)
 _CODE_IDENT_HINT_RE = re.compile(
     r"(?:_|::|->|\(\)|[a-z][A-Z]|[A-Z]{2,}[a-z]|"
-    r"[A-Za-z0-9_-]+\.(?:py|pyi|c|cc|cpp|h|hpp|rs|go|ts|tsx|js|jsx|java|sh)$)"
+    r"[A-Za-z0-9_-]+\.(?:py|pyi|c|cc|cpp|h|hpp|rs|go|ts|tsx|js|jsx|java|sh|lean)$)"
 )
 _CODE_BODY_HINT_RE = re.compile(
-    r"(?:^\s*(?:def|async\s+def|class|func|fn|struct|impl|import|from|#include)\b|->|::)",
+    r"(?:^\s*(?:def|async\s+def|class|func|fn|struct|impl|import|from|#include|theorem|lemma|inductive|namespace)\b|->|::|:=)",
     re.MULTILINE,
 )
 
@@ -160,6 +171,30 @@ def classify_retrieval_domain(
     return "code"
 
 
+def is_lean4_tactic_state(query: str) -> bool:
+    """Return True when `query` looks like a Lean 4 goal / tactic state rather than a single symbol name."""
+    q = str(query or "")
+    if "⊢" in q or "✝" in q:
+        return True
+    if "\n" in q and any(ch in _LEAN_UNICODE_CHARS for ch in q) and re.search(r":\s", q):
+        return True
+    return False
+
+
+def has_lean4_signals(query: str) -> bool:
+    """Return True when `query` contains Lean 4 Unicode math, `.lean` path, or declaration signals."""
+    q = str(query or "")
+    if not q.strip():
+        return False
+    if any(ch in _LEAN_UNICODE_CHARS for ch in q):
+        return True
+    if _LEAN_TACTIC_HINT_RE.search(q):
+        return True
+    if _LEAN_DECL_QUERY_RE.search(q):
+        return True
+    return False
+
+
 def route_retrieval_experts(
     query: str,
     *,
@@ -167,11 +202,12 @@ def route_retrieval_experts(
     has_ast: bool = True,
     dense_domain: str | None = None,
     wants_docs: bool | None = None,
+    has_lean_corpus: bool = False,
 ) -> dict[str, Any]:
-    """Compute 3-lane MoE-Lite expert weights for exact/stacktrace, code semantic/AST, and docs retrieval.
+    """Compute 3-lane MoE-Lite expert weights for exact/stacktrace, code/Lean4 semantic/AST, and docs retrieval.
 
     Lane 1 (`exact`): Stacktrace `file:line`, CamelCase/snake_case exact identifiers, error codes.
-    Lane 2 (`code_semantic`): Lexical + Dense + AST code retrieval.
+    Lane 2 (`code_semantic` / `lean4`): Lexical + Dense + AST retrieval.
     Lane 3 (`docs`): Documentation / natural-language intent routing.
 
     Gracefully falls back to lexical + AST routing when ONNX dense models are unavailable.
@@ -179,8 +215,21 @@ def route_retrieval_experts(
     fastpath = parse_query_fastpath_signals(query)
     exact_active = bool(fastpath["has_exact_signal"])
     domain = "docs" if wants_docs is True else classify_retrieval_domain(query)
+    lean_sig = has_lean4_signals(query)
+    tactic_state = is_lean4_tactic_state(query)
+    explicit_other_ext = bool(_NON_LEAN_EXT_RE.search(query))
+    is_lean4_route = (
+        not explicit_other_ext
+        and not (wants_docs is True and not lean_sig)
+        and (
+            dense_domain == "lean4"
+            or lean_sig
+            or (has_lean_corpus and domain != "docs" and not fastpath["stacktrace_refs"])
+        )
+    )
+    rrf_k = 60.0
 
-    if domain == "docs" and not fastpath["stacktrace_refs"] and not fastpath["error_codes"]:
+    if domain == "docs" and not lean_sig and not fastpath["stacktrace_refs"] and not fastpath["error_codes"]:
         w_exact = 0.45 if exact_active else 0.0
         w_lex = 1.25
         w_den = 0.85 if has_dense else 0.0
@@ -188,6 +237,26 @@ def route_retrieval_experts(
         domain_multipliers = {"code": 0.70, "docs": 1.35}
         dense_expert = "prose" if has_dense else "none"
         primary_lane = "lane3_docs"
+    elif is_lean4_route:
+        domain = "lean4"
+        q_words = re.findall(r"[A-Za-z0-9_.:/-]+", str(query or ""))
+        is_exact_lean_lookup = bool(
+            fastpath["stacktrace_refs"]
+            or fastpath["error_codes"]
+            or (fastpath["exact_identifiers"] and not tactic_state and len(q_words) <= 3)
+        )
+        if is_exact_lean_lookup:
+            w_exact = 1.65 if fastpath["stacktrace_refs"] else 1.40
+            primary_lane = "lane1_exact"
+        else:
+            w_exact = 0.0
+            primary_lane = "lane2_lean4"
+        w_lex = 1.40 if has_dense else 1.25
+        w_den = (1.00 if dense_domain == "lean4" else 0.90) if has_dense else 0.0
+        w_ast = 1.25 if has_ast else 0.0
+        rrf_k = 10.0
+        domain_multipliers = {"lean4": 1.20, "code": 1.15, "docs": 0.75}
+        dense_expert = "lean4" if (has_dense and dense_domain == "lean4") else ("hybrid_dense" if has_dense else "none")
     else:
         if fastpath["stacktrace_refs"] or fastpath["error_codes"] or fastpath["exact_identifiers"]:
             w_exact = 1.65 if fastpath["stacktrace_refs"] else 1.40
@@ -208,6 +277,7 @@ def route_retrieval_experts(
         "domain": domain,
         "primary_lane": primary_lane,
         "exact_lane_active": exact_active,
+        "is_lean4_tactic_state": tactic_state,
         "fastpath_signals": fastpath,
         "lanes": {
             "lane1_exact": w_exact,
@@ -215,6 +285,7 @@ def route_retrieval_experts(
             "lane3_docs": float(domain_multipliers["docs"]) if domain == "docs" else 0.0,
         },
         "weights": {"exact": w_exact, "lexical": w_lex, "dense": w_den, "ast": w_ast},
+        "rrf_k": rrf_k,
         "domain_multipliers": domain_multipliers,
         "ast_boost": w_ast,
         "dense_expert": dense_expert,

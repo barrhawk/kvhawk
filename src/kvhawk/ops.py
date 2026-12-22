@@ -266,7 +266,7 @@ def pull_onnx_model(
             tok_path = (local_dir / "tokenizer.json").resolve()
         if (local_dir / "config.json").is_file():
             cfg_path = (local_dir / "config.json").resolve()
-        for cand in _select_onnx_candidates():
+        for cand in _select_onnx_candidates(model_id=model_id):
             cand_p = local_dir / cand
             if cand_p.is_file():
                 onnx_path = cand_p.resolve()
@@ -290,7 +290,7 @@ def pull_onnx_model(
             cfg_path = Path(cfg_dl).resolve()
         except Exception:
             cfg_path = None
-        for cand in _select_onnx_candidates():
+        for cand in _select_onnx_candidates(model_id=model_id):
             try:
                 onnx_dl = hf_hub_download(repo_id=model_id, filename=cand, cache_dir=str(out_cache))
                 onnx_path = Path(onnx_dl).resolve()
@@ -512,6 +512,7 @@ def init_mcp_config(
     skills_scope: str = "project",
     install_git_hooks: bool = False,
     remove_git_hooks: bool = False,
+    dense_model: str | None = None,
 ) -> dict[str, Any]:
     """Build slim `kvhawk run ... --profile <agent|daily|full>` (or remote proxy) MCP configs and merge atomically.
 
@@ -560,6 +561,8 @@ def init_mcp_config(
             "command": "kvhawk",
             "args": ["run", str(project_dir), "--mode", str(mode), "--profile", profile],
         }
+    if dense_model is not None and str(dense_model).strip() and not remote_url:
+        entry["args"] = [*entry["args"], "--dense-model", str(dense_model).strip()]
 
     target_p = Path(target).resolve()
     is_single_file = target_p.suffix.lower() in (".json", ".toml") or (target_p.exists() and target_p.is_file())
@@ -599,6 +602,8 @@ def init_mcp_config(
     }
     if profile != "agent":
         result["profile"] = profile
+    if dense_model is not None and str(dense_model).strip():
+        result["dense_model"] = str(dense_model).strip()
     if install_skills:
         from .agent_kits import install_agent_kits
 

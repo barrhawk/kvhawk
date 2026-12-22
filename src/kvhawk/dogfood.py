@@ -37,7 +37,7 @@ _CODE_EXTS = frozenset({
     ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".java", ".rb", ".php", ".cs",
     ".swift", ".kt", ".kts", ".scala", ".sh", ".bash", ".zsh", ".lua", ".pl",
     ".r", ".m", ".mm", ".zig", ".nim", ".ex", ".exs", ".erl", ".clj", ".hs",
-    ".ml", ".sql", ".vue", ".svelte",
+    ".ml", ".sql", ".vue", ".svelte", ".lean",
 })
 
 _FALLBACK_SKIP_DIRS = frozenset({
