@@ -11,6 +11,16 @@ from typing import Any, Protocol, Sequence, runtime_checkable
 import numpy as np
 
 from .ast_chunker import format_ast_breadcrumb
+from .colbert_reranker import (
+    DEFAULT_COLBERT_MODEL_ID,
+    ColBertCodeReranker,
+    is_colbert_model_path,
+)
+from .lean_colbert_reranker import (
+    DEFAULT_LEAN_COLBERT_MODEL_ID,
+    ColBertLeanReranker,
+    is_lean_colbert_model_path,
+)
 from .onnx_embedder import (
     _load_hf_tokenizer,
     _recommended_cpu_threads,
@@ -24,16 +34,57 @@ DEFAULT_ONNX_RERANKER_PRESET = "minilm"
 DEFAULT_ONNX_RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 DEFAULT_ONNX_RERANKER_MAX_TOKENS = 256
 
+_COLBERT_LITE_V4_META: dict[str, object] = {
+    "repo_id": DEFAULT_COLBERT_MODEL_ID,
+    "onnx_mirror": DEFAULT_COLBERT_MODEL_ID,
+    "onnx_file": "onnx/model_fp16.onnx",
+    "kind": "colbert_4view",
+    "max_tokens": 128,
+    "max_query_tokens": 32,
+    "max_chunk_tokens": 128,
+    "num_views": 4,
+    "subvec_dim": 128,
+    "matryoshka_dims": (64, 128),
+    "params": "23M",
+    "quant_dtype": "fp16",
+    "domain": "code",
+    "description": "4-view late-interaction ColBERT-Lite code reranker (1 KB/chunk pre-encoded)",
+}
+
+_COLBERT_LEAN_V2_META: dict[str, object] = {
+    "repo_id": DEFAULT_LEAN_COLBERT_MODEL_ID,
+    "onnx_mirror": DEFAULT_LEAN_COLBERT_MODEL_ID,
+    "onnx_file": "onnx/model_colbert_v2_fp16.onnx",
+    "kind": "colbert_lean_tok",
+    "max_tokens": 512,
+    "token_dim": 128,
+    "scoring": "normalized_weighted_maxsim",
+    "weight_activation": "sigmoid",
+    "params": "32M",
+    "quant_dtype": "fp16",
+    "index_quant": "sq8",
+    "domain": "lean4",
+    "input_format": "goal_first",
+    "description": "512-token normalized weighted MaxSim ColBERT v2 reranker for Lean 4 / Mathlib4",
+}
+
 ONNX_RERANKER_PRESETS: dict[str, tuple[str, int]] = {
     "minilm": ("cross-encoder/ms-marco-MiniLM-L-6-v2", 256),
     "bge-base": ("BAAI/bge-reranker-base", 512),
-    "hawk-code": ("barrhawk/hawk-rerank-code-v1", 512),
+    "hawk-code": (DEFAULT_COLBERT_MODEL_ID, 128),
+    "hawk-colbert-code": (DEFAULT_COLBERT_MODEL_ID, 128),
+    "colbert-lite": (DEFAULT_COLBERT_MODEL_ID, 128),
+    "hawk-colbert-lean": (DEFAULT_LEAN_COLBERT_MODEL_ID, 512),
+    "lean-colbert": (DEFAULT_LEAN_COLBERT_MODEL_ID, 512),
+    "lean-colbert-v2": (DEFAULT_LEAN_COLBERT_MODEL_ID, 512),
+    "hawk-lean-colbert": (DEFAULT_LEAN_COLBERT_MODEL_ID, 512),
 }
 
 ONNX_RERANKER_METADATA: dict[str, dict[str, object]] = {
     "minilm": {
         "repo_id": "cross-encoder/ms-marco-MiniLM-L-6-v2",
         "onnx_mirror": "Xenova/ms-marco-MiniLM-L-6-v2",
+        "kind": "cross_encoder",
         "max_tokens": 256,
         "params": "22M",
         "quant_dtype": "int8",
@@ -43,21 +94,20 @@ ONNX_RERANKER_METADATA: dict[str, dict[str, object]] = {
     "bge-base": {
         "repo_id": "BAAI/bge-reranker-base",
         "onnx_mirror": "Xenova/bge-reranker-base",
+        "kind": "cross_encoder",
         "max_tokens": 512,
         "params": "278M",
         "quant_dtype": "int8",
         "domain": "general",
         "description": "Higher-accuracy cross-encoder baseline",
     },
-    "hawk-code": {
-        "repo_id": "barrhawk/hawk-rerank-code-v1",
-        "onnx_mirror": "barrhawk/hawk-rerank-code-v1",
-        "max_tokens": 512,
-        "params": "22M",
-        "quant_dtype": "int8",
-        "domain": "code",
-        "description": "Custom code localization cross-encoder reranker",
-    },
+    "hawk-code": dict(_COLBERT_LITE_V4_META),
+    "hawk-colbert-code": dict(_COLBERT_LITE_V4_META),
+    "colbert-lite": dict(_COLBERT_LITE_V4_META),
+    "hawk-colbert-lean": dict(_COLBERT_LEAN_V2_META),
+    "lean-colbert": dict(_COLBERT_LEAN_V2_META),
+    "lean-colbert-v2": dict(_COLBERT_LEAN_V2_META),
+    "hawk-lean-colbert": dict(_COLBERT_LEAN_V2_META),
 }
 
 _PRESET_ALIASES: dict[str, str] = {
@@ -68,9 +118,20 @@ _PRESET_ALIASES: dict[str, str] = {
     "bge-reranker-base": "bge-base",
     "baai/bge-reranker-base": "bge-base",
     "xenova/bge-reranker-base": "bge-base",
+    "hawk-colbert-code-lite-v4": "hawk-colbert-code",
+    "hawktalktech/hawk-colbert-code-lite-v4": "hawk-colbert-code",
+    "hawk-colbert": "hawk-colbert-code",
+    "colbert-code": "hawk-colbert-code",
     "hawk-rerank-code-v1": "hawk-code",
-    "barrhawk/hawk-rerank-code-v1": "hawk-code",
+    "hawk-colbert-lean4-32m-v2": "hawk-colbert-lean",
+    "hawktalktech/hawk-colbert-lean4-32m-v2": "hawk-colbert-lean",
+    "hawk-colbert-lean4": "hawk-colbert-lean",
+    "lean4-colbert": "hawk-colbert-lean",
+    "lean4-colbert-v2": "hawk-colbert-lean",
 }
+
+_COLBERT_PRESETS = frozenset({"hawk-code", "hawk-colbert-code", "colbert-lite"})
+_LEAN_COLBERT_PRESETS = frozenset({"hawk-colbert-lean", "lean-colbert", "lean-colbert-v2", "hawk-lean-colbert"})
 
 _MIRROR_BY_REPO: dict[str, str] = {
     str(meta["repo_id"]).lower(): str(meta["onnx_mirror"])
@@ -139,7 +200,11 @@ def resolve_onnx_reranker_spec(
     # Local path takes precedence over alias rewriting if it exists on disk or ends with .onnx
     p = Path(raw).expanduser()
     if raw.endswith(".onnx") or p.exists():
-        def_max = 512 if ("bge" in key or "hawk" in key or "code" in key) else DEFAULT_ONNX_RERANKER_MAX_TOKENS
+        if is_lean_colbert_model_path(p):
+            return raw, int(max_tokens) if max_tokens is not None else 512
+        if is_colbert_model_path(p):
+            return raw, int(max_tokens) if max_tokens is not None else 128
+        def_max = 512 if ("bge" in key or "hawk" in key or "code" in key or "lean" in key) else DEFAULT_ONNX_RERANKER_MAX_TOKENS
         return raw, int(max_tokens) if max_tokens is not None else def_max
 
     preset_key = _PRESET_ALIASES.get(key, key)
@@ -149,6 +214,96 @@ def resolve_onnx_reranker_spec(
 
     def_max = 512 if ("bge" in key or "hawk" in key or "code" in key) else DEFAULT_ONNX_RERANKER_MAX_TOKENS
     return raw, int(max_tokens) if max_tokens is not None else def_max
+
+
+def is_lean_colbert_reranker_spec(model_id: str | Path | bool | None) -> bool:
+    """Return True if `model_id` resolves to the Lean 4 ColBERT v2 reranker preset or local dir."""
+    if model_id is None or isinstance(model_id, bool):
+        return False
+    raw = str(model_id).strip()
+    if not raw:
+        return False
+    key = raw.lower()
+    if key in ("off", "none", "false", "0", "disabled"):
+        return False
+    if is_lean_colbert_model_path(raw):
+        return True
+    preset_key = _PRESET_ALIASES.get(key, key)
+    if preset_key in _LEAN_COLBERT_PRESETS:
+        return True
+    return key == DEFAULT_LEAN_COLBERT_MODEL_ID.lower()
+
+
+def is_colbert_reranker_spec(model_id: str | Path | bool | None) -> bool:
+    """Return True if `model_id` resolves to a 4-view ColBERT-Lite reranker preset or local dir."""
+    if model_id is None or isinstance(model_id, bool):
+        return False
+    raw = str(model_id).strip()
+    if not raw:
+        return False
+    key = raw.lower()
+    if key in ("off", "none", "false", "0", "disabled"):
+        return False
+    if is_lean_colbert_reranker_spec(raw):
+        return False
+    if is_colbert_model_path(raw):
+        return True
+    preset_key = _PRESET_ALIASES.get(key, key)
+    if preset_key in _COLBERT_PRESETS:
+        return True
+    return key == DEFAULT_COLBERT_MODEL_ID.lower()
+
+
+def create_onnx_reranker(
+    model_id: str | Path | bool | None = None,
+    *,
+    max_tokens: int | None = None,
+    tokenizer_path: str | Path | None = None,
+    num_threads: int | None = None,
+    cache_path: str | Path | None = None,
+    dim: int = 128,
+    fusion_mode: str | None = None,
+    quant: str = "sq8",
+) -> Any:
+    """Instantiate `ColBertLeanReranker`, `ColBertCodeReranker`, or `OnnxCrossEncoderReranker`."""
+    if is_lean_colbert_reranker_spec(model_id):
+        raw = str(model_id).strip()
+        key = raw.lower()
+        preset_key = _PRESET_ALIASES.get(key, key)
+        preset_name = preset_key if preset_key in _LEAN_COLBERT_PRESETS else None
+        p = Path(raw).expanduser()
+        target = raw if (p.exists() or raw.endswith(".onnx")) else ONNX_RERANKER_PRESETS.get(preset_key, (raw, 512))[0]
+        return ColBertLeanReranker(
+            target,
+            quant=quant,
+            fusion_mode=fusion_mode or "z50",
+            cache_path=cache_path,
+            max_tokens=max_tokens,
+            num_threads=num_threads,
+            preset=preset_name,
+        )
+    if is_colbert_reranker_spec(model_id):
+        raw = str(model_id).strip()
+        key = raw.lower()
+        preset_key = _PRESET_ALIASES.get(key, key)
+        preset_name = preset_key if preset_key in _COLBERT_PRESETS else None
+        p = Path(raw).expanduser()
+        target = raw if (p.exists() or raw.endswith(".onnx")) else ONNX_RERANKER_PRESETS.get(preset_key, (raw, 128))[0]
+        return ColBertCodeReranker(
+            target,
+            dim=dim,
+            fusion_mode=fusion_mode or "adaptive",
+            cache_path=cache_path,
+            max_chunk_tokens=max_tokens,
+            num_threads=num_threads,
+            preset=preset_name,
+        )
+    return OnnxCrossEncoderReranker(
+        model_id if not isinstance(model_id, Path) else str(model_id),
+        max_tokens=max_tokens,
+        tokenizer_path=tokenizer_path,
+        num_threads=num_threads,
+    )
 
 
 def is_reranker_available(reranker: Any) -> bool:
@@ -701,6 +856,8 @@ class OnnxCrossEncoderReranker:
 
 
 __all__ = [
+    "ColBertCodeReranker",
+    "ColBertLeanReranker",
     "DEFAULT_ONNX_RERANKER_MAX_TOKENS",
     "DEFAULT_ONNX_RERANKER_MODEL",
     "DEFAULT_ONNX_RERANKER_PRESET",
@@ -709,8 +866,11 @@ __all__ = [
     "OnnxCrossEncoderReranker",
     "RerankerProtocol",
     "blend_rerank_scores",
+    "create_onnx_reranker",
     "env_reranker_spec",
     "format_rerank_candidate",
+    "is_colbert_reranker_spec",
+    "is_lean_colbert_reranker_spec",
     "is_reranker_available",
     "reranker_model_label",
     "resolve_onnx_reranker_spec",

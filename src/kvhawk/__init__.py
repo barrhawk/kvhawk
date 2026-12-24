@@ -267,6 +267,8 @@ from .reasoning_pic import (
     select_recompute_tokens,
     zero_copy_biased_attention_numpy,
 )
+from .colbert_reranker import ColBertCodeReranker
+from .lean_colbert_reranker import ColBertLeanReranker
 from .layers import KVLAYER_SCHEMA, LayerRecord
 from .local_daemon import UnixSocketKVHawkClient, ensure_local_daemon
 from .mmap_store import CacheFileLock, safe_replace
@@ -279,6 +281,7 @@ from .onnx_embedder import (
     OnnxCrossEncoderReranker,
     OnnxInt8Embedder,
 )
+from .onnx_reranker import create_onnx_reranker
 from .ops import init_mcp_config, pull_onnx_model, run_doctor
 from .kv_block_guard import (
     KV_BLOCK_GUARD_SCHEMA,
@@ -366,7 +369,7 @@ from .taint_guard import (
 from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
-__version__ = "2.8.1"
+__version__ = "2.9.0"
 
 from .facade import DailyWorkspace, open_workspace  # noqa: E402
 
@@ -661,6 +664,9 @@ __all__ = [
     "open_tainted_block",
     "merge_taint_bits",
     "run_taint_integrity_self_test",
+    "ColBertCodeReranker",
+    "ColBertLeanReranker",
+    "create_onnx_reranker",
     "SOAK_BENCH_SCHEMA",
     "run_compaction_soak_bench",
     *_LAZY_GPU_EXPORTS.keys(),

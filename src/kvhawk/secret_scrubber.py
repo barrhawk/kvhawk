@@ -50,25 +50,30 @@ def scrub_secrets_enabled(explicit: bool | None = None) -> bool:
 def _compile_patterns() -> tuple[tuple[str, str, re.Pattern[str]], ...]:
     pk_begin = "-----BEGIN " + r"[A-Z0-9 ]*PRIVATE KEY-----"
     pk_end = r"(?:[\s\S]*?-----END " + r"[A-Z0-9 ]*PRIVATE KEY-----|[^\r\n]*)"
+    pre_b = r"(?<![A-Za-z0-9_])"
+    post_b = r"(?![A-Za-z0-9_])"
     specs = [
         ("PRIVATE_KEY", "[REDACTED:PRIVATE_KEY]", re.compile(pk_begin + pk_end)),
-        ("AWS_KEY", "[REDACTED:AWS_KEY]", re.compile(r"\b(?:AK" + r"IA|AS" + r"IA)[0-9A-Z]{16}\b")),
+        ("AWS_KEY", "[REDACTED:AWS_KEY]", re.compile(pre_b + r"(?:AK" + r"IA|AS" + r"IA)[0-9A-Z]{16}" + post_b)),
         (
             "GITHUB_TOKEN",
             "[REDACTED:GITHUB_TOKEN]",
             re.compile(
-                r"\b(?:"
+                pre_b
+                + r"(?:"
                 + "gh"
                 + r"[pous]_[A-Za-z0-9]{16,}|"
                 + "github"
-                + r"_pat_[A-Za-z0-9_]{16,})\b"
+                + r"_pat_[A-Za-z0-9_]{16,})"
+                + post_b
             ),
         ),
         (
             "API_KEY",
             "[REDACTED:API_KEY]",
             re.compile(
-                r"\b(?:"
+                pre_b
+                + r"(?:"
                 + "sk"
                 + r"_live_[A-Za-z0-9]{12,}|"
                 + "rk"
@@ -82,13 +87,14 @@ def _compile_patterns() -> tuple[tuple[str, str, re.Pattern[str]], ...]:
                 + "gl"
                 + r"pat-[A-Za-z0-9_-]{14,}|"
                 + "hf"
-                + r"_[A-Za-z0-9]{18,})\b"
+                + r"_[A-Za-z0-9]{18,})"
+                + post_b
             ),
         ),
         (
             "JWT",
             "[REDACTED:JWT]",
-            re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+            re.compile(pre_b + r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}" + post_b),
         ),
     ]
     return tuple(specs)
@@ -98,11 +104,24 @@ _TOKEN_PATTERNS = _compile_patterns()
 
 _ENV_ASSIGN_RE = re.compile(
     r"(?im)^([ \t]*(?:export[ \t]+)?(?:[A-Za-z0-9_]*_)?(?:PASSWORD|PASSWD|API_KEY|SECRET_KEY|ACCESS_KEY|AUTH_TOKEN|SECRET|TOKEN)[ \t]*([:=])[ \t]*)"
-    r"([\"']?)([^\r\n\"'#]+?)(\3)([ \t]*(?:#[^\r\n]*)?\r?)$"
+    r"(?:"
+    r'(")([^\r\n"]+)(")([ \t]*(?:#[^\r\n]*)?\r*)'
+    r"|(')([^\r\n']+)(')([ \t]*(?:#[^\r\n]*)?\r*)"
+    r"|()([^\r\n\t \"'#][^\r\n\"'#]*)()((?:#[^\r\n]*)?\r*)"
+    r")$"
 )
 
-_PY_TYPE_PREFIX_RE = re.compile(r"^(?:int|str|float|bool|bytes|Any|object|list|dict|tuple|set|Optional|Union)\b")
+_PY_TYPE_PREFIX_RE = re.compile(
+    r"^(?:int|str|float|bool|bytes|Any|object|list|dict|tuple|set|Optional|Union|"
+    r"Sequence|Mapping|Iterable|Callable|Literal|Final|ClassVar|None|"
+    r"string|number|boolean|unknown|never|void|undefined|any|Record|Array|Promise|Readonly|"
+    r"String|usize|isize|u8|u16|u32|u64|u128|i8|i16|i32|i64|i128|f32|f64|Vec|Option|Result|Box|Arc|Rc)\b"
+)
 _PURE_NUM_RE = re.compile(r"^[+-]?[0-9][0-9_.]*,?$")
+_DOTTED_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
+_BARE_IDENT_RE = re.compile(r"(?:[a-z]+(?:_[a-z]+)+|_[a-z_]+|[a-z]+(?:[A-Z][a-z]+)+)")
+_CONST_IDENT_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
+_CODE_EXPR_OP_RE = re.compile(r"\s+(?:or|and|if|else|for|in|not|[+\-*/%&|^])\s+")
 
 
 def _line_number_at(text: str, offset: int) -> int:
@@ -114,13 +133,21 @@ def _is_placeholder_value(val: str, *, sep: str = "=", quoted: bool = False) -> 
     if len(s) < 4:
         return True
     if not quoted:
-        s_nocomma = s.rstrip(",").strip()
-        if sep == ":" and ("=" in s or _PY_TYPE_PREFIX_RE.match(s_nocomma)):
+        s_nocomma = s.rstrip(",;").strip()
+        if sep == ":" and (
+            "=" in s
+            or _PY_TYPE_PREFIX_RE.match(s_nocomma)
+            or re.fullmatch(r"[A-Z][A-Za-z_]*", s_nocomma)
+            or s_nocomma.startswith(("&str", "&'"))
+        ):
             return True
         if _PURE_NUM_RE.match(s):
             return True
-        # Unquoted code attribute / variable reference like `self.token`, `args.secret`, `os.environ`
-        if re.fullmatch(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+,?", s):
+        if _DOTTED_IDENT_RE.fullmatch(s_nocomma):
+            return True
+        if _BARE_IDENT_RE.fullmatch(s_nocomma) or _CONST_IDENT_RE.fullmatch(s_nocomma):
+            return True
+        if _CODE_EXPR_OP_RE.search(s_nocomma):
             return True
     low = s.rstrip(",").strip().lower()
     if low in _PLACEHOLDER_EXACT or low.startswith(("your_", "your-", "example_", "dummy_", "[redacted")):
@@ -162,14 +189,15 @@ def scrub_secrets(
         out = pat.sub(label, out)
 
     def _replace_env(m: re.Match[str]) -> str:
-        prefix, sep, quote, raw_val, close_q, suffix = (
-            m.group(1),
-            m.group(2),
-            m.group(3),
-            m.group(4),
-            m.group(5),
-            m.group(6),
-        )
+        prefix, sep = m.group(1), m.group(2)
+        if m.group(3) is not None:
+            quote, raw_val, close_q, suffix = m.group(3), m.group(4), m.group(5), m.group(6)
+        elif m.group(7) is not None:
+            quote, raw_val, close_q, suffix = m.group(7), m.group(8), m.group(9), m.group(10)
+        else:
+            raw_unq = m.group(12)
+            trimmed = raw_unq.rstrip(" \t")
+            quote, raw_val, close_q, suffix = "", trimmed, "", raw_unq[len(trimmed):] + m.group(14)
         val_clean = raw_val.strip()
         if _is_placeholder_value(val_clean, sep=sep, quoted=bool(quote)):
             return m.group(0)

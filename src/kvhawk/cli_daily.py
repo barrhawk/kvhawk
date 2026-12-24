@@ -152,7 +152,7 @@ def add_daily_parsers(sub: Any) -> None:
     p.add_argument("--vs-raw", action="store_true", dest="vs_raw", help="Compare raw full-file stuffing vs KVHawk-paged context (tokens cut, TTFT speedup, Recall@5)")
     p.add_argument("--git-eval", action="store_true", dest="git_eval", help="Evaluate retrieval on real git commit localization tasks (Recall@1/3/5, MRR, latency)")
     p.add_argument("--commits", type=int, default=25, help="Max git commits to mine for --git-eval (default: 25)")
-    p.add_argument("--reranker", default=None, help="Optional cross-encoder reranker preset (minilm, bge-base, hawk-code) or .onnx path for --git-eval")
+    p.add_argument("--reranker", default=None, help="Optional cross-encoder / ColBERT reranker preset (minilm, bge-base, hawk-code, hawk-colbert-code, hawk-colbert-lean) or .onnx path for --git-eval")
     p.add_argument("--export-hard-negatives", default=None, dest="export_hard_negatives", help="Write hard-negative mining JSONL for --git-eval")
     p.add_argument("--soak", action="store_true", help="Run multi-day LSM compaction, sticky-taint & CoW slab-isolation soak benchmark")
     p.add_argument("--days", type=int, default=7, help="Simulated days for --soak (default: 7)")

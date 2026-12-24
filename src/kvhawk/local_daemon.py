@@ -430,6 +430,7 @@ def ensure_local_daemon(
     repo_path: str | Path | None = None,
     mode: str = "hybrid_cpu",
     dense_model: str | None = None,
+    dense_dim: int | None = None,
     api_token: str | None = None,
     read_token: str | None = None,
     persist: bool = True,
@@ -482,6 +483,8 @@ def ensure_local_daemon(
         cmd.extend(["--repo", str(Path(repo_path).expanduser())])
     if dense_model is not None:
         cmd.extend(["--dense-model", str(dense_model)])
+    if dense_dim is not None:
+        cmd.extend(["--dense-dim", str(int(dense_dim))])
     if persist:
         cmd.append("--persist")
     if watch:

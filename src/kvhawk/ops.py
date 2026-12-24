@@ -15,7 +15,9 @@ import tomllib
 from pathlib import Path
 from typing import Any, Iterable
 
+from .colbert_reranker import is_colbert_model_path
 from .images import KVImageStore, _atomic_write_bytes, _sha256_file
+from .lean_colbert_reranker import _LEAN_COLBERT_ONNX_CANDIDATES, is_lean_colbert_model_path
 from .onnx_embedder import (
     ONNX_MODEL_PRESETS,
     _physical_cpu_cores,
@@ -23,6 +25,14 @@ from .onnx_embedder import (
     _select_onnx_candidates,
     detect_intel_hardware,
     resolve_onnx_model_spec,
+)
+from .onnx_reranker import (
+    ONNX_RERANKER_METADATA,
+    ONNX_RERANKER_PRESETS,
+    _MIRROR_BY_REPO,
+    _PRESET_ALIASES,
+    is_colbert_reranker_spec,
+    is_lean_colbert_reranker_spec,
 )
 
 MCP_CLIENT_RELATIVE_PATHS: dict[str, str] = {
@@ -244,8 +254,28 @@ def pull_onnx_model(
     if not raw_spec:
         raise ValueError("preset_or_id cannot be empty.")
     preset_key = raw_spec.lower()
-    preset_name = preset_key if preset_key in ONNX_MODEL_PRESETS else None
-    model_id, max_tokens = resolve_onnx_model_spec(raw_spec, None)
+    preset_name: str | None = None
+    repos_to_try: list[str]
+    if preset_key in ONNX_MODEL_PRESETS:
+        preset_name = preset_key
+        model_id, max_tokens = resolve_onnx_model_spec(raw_spec, None)
+        repos_to_try = [model_id]
+    else:
+        rr_alias = _PRESET_ALIASES.get(preset_key, preset_key)
+        if rr_alias in ONNX_RERANKER_PRESETS:
+            preset_name = rr_alias
+            model_id, max_tokens = ONNX_RERANKER_PRESETS[rr_alias]
+            meta = ONNX_RERANKER_METADATA.get(rr_alias, {})
+            repos_to_try = [model_id]
+            mirror = meta.get("onnx_mirror")
+            if isinstance(mirror, str) and mirror and mirror not in repos_to_try:
+                repos_to_try.append(mirror)
+        else:
+            model_id, max_tokens = resolve_onnx_model_spec(raw_spec, None)
+            repos_to_try = [model_id]
+            mirror = _MIRROR_BY_REPO.get(model_id.lower())
+            if mirror and mirror not in repos_to_try:
+                repos_to_try.append(mirror)
 
     out_cache = (
         Path(cache_dir).resolve()
@@ -255,18 +285,49 @@ def pull_onnx_model(
     out_cache.mkdir(parents=True, exist_ok=True)
 
     local_dir = Path(model_id)
+    is_lean_cb = is_lean_colbert_reranker_spec(raw_spec) or is_lean_colbert_model_path(local_dir)
+    is_code_cb = (not is_lean_cb) and (is_colbert_reranker_spec(raw_spec) or is_colbert_model_path(local_dir))
+    if is_lean_cb:
+        raw_cands = [*_LEAN_COLBERT_ONNX_CANDIDATES, *_select_onnx_candidates(model_id=model_id)]
+    elif is_code_cb:
+        raw_cands = [
+            "onnx/model_fp16.onnx",
+            "model_fp16.onnx",
+            "onnx/model.onnx",
+            "model.onnx",
+            *_select_onnx_candidates(model_id=model_id),
+        ]
+    else:
+        raw_cands = _select_onnx_candidates(model_id=model_id)
+    seen_cands: set[str] = set()
+    onnx_cands = [c for c in raw_cands if not (c in seen_cands or seen_cands.add(c))]
+
     onnx_path: Path | None = None
     tok_path: Path | None = None
     cfg_path: Path | None = None
+    platt_path: Path | None = None
+    colbert_cfg_path: Path | None = None
     selected_name = ""
 
     if local_dir.is_dir():
         source = "local"
-        if (local_dir / "tokenizer.json").is_file():
-            tok_path = (local_dir / "tokenizer.json").resolve()
-        if (local_dir / "config.json").is_file():
-            cfg_path = (local_dir / "config.json").resolve()
-        for cand in _select_onnx_candidates(model_id=model_id):
+        for tok_cand in ("tokenizer.json", "onnx/tokenizer.json"):
+            if (local_dir / tok_cand).is_file():
+                tok_path = (local_dir / tok_cand).resolve()
+                break
+        for cfg_cand in ("config.json", "onnx/config.json"):
+            if (local_dir / cfg_cand).is_file():
+                cfg_path = (local_dir / cfg_cand).resolve()
+                break
+        for pl_cand in ("platt_calibration.json", "onnx/platt_calibration.json"):
+            if (local_dir / pl_cand).is_file():
+                platt_path = (local_dir / pl_cand).resolve()
+                break
+        for cb_cand in ("colbert_config.json", "onnx/colbert_config.json"):
+            if (local_dir / cb_cand).is_file():
+                colbert_cfg_path = (local_dir / cb_cand).resolve()
+                break
+        for cand in onnx_cands:
             cand_p = local_dir / cand
             if cand_p.is_file():
                 onnx_path = cand_p.resolve()
@@ -283,21 +344,62 @@ def pull_onnx_model(
         source = "huggingface_hub"
         from huggingface_hub import hf_hub_download
 
-        tok_dl = hf_hub_download(repo_id=model_id, filename="tokenizer.json", cache_dir=str(out_cache))
-        tok_path = Path(tok_dl).resolve()
-        try:
-            cfg_dl = hf_hub_download(repo_id=model_id, filename="config.json", cache_dir=str(out_cache))
-            cfg_path = Path(cfg_dl).resolve()
-        except Exception:
-            cfg_path = None
-        for cand in _select_onnx_candidates(model_id=model_id):
-            try:
-                onnx_dl = hf_hub_download(repo_id=model_id, filename=cand, cache_dir=str(out_cache))
-                onnx_path = Path(onnx_dl).resolve()
-                selected_name = cand
-                break
-            except Exception:
+        for repo_cand in repos_to_try:
+            cand_tok: Path | None = None
+            for tok_cand in ("tokenizer.json", "onnx/tokenizer.json"):
+                try:
+                    p = Path(hf_hub_download(repo_id=repo_cand, filename=tok_cand, cache_dir=str(out_cache))).resolve()
+                    if p.is_file():
+                        cand_tok = p
+                        break
+                except Exception:
+                    continue
+            if cand_tok is None:
                 continue
+
+            cand_onnx: Path | None = None
+            cand_sel = ""
+            for cand in onnx_cands:
+                try:
+                    p = Path(hf_hub_download(repo_id=repo_cand, filename=cand, cache_dir=str(out_cache))).resolve()
+                    if p.is_file():
+                        cand_onnx = p
+                        cand_sel = cand
+                        break
+                except Exception:
+                    continue
+            if cand_onnx is None:
+                continue
+
+            tok_path = cand_tok
+            onnx_path = cand_onnx
+            selected_name = cand_sel
+            model_id = repo_cand
+            for cfg_cand in ("config.json", "onnx/config.json"):
+                try:
+                    p = Path(hf_hub_download(repo_id=repo_cand, filename=cfg_cand, cache_dir=str(out_cache))).resolve()
+                    if p.is_file():
+                        cfg_path = p
+                        break
+                except Exception:
+                    continue
+            for pl_cand in ("platt_calibration.json", "onnx/platt_calibration.json"):
+                try:
+                    p = Path(hf_hub_download(repo_id=repo_cand, filename=pl_cand, cache_dir=str(out_cache))).resolve()
+                    if p.is_file():
+                        platt_path = p
+                        break
+                except Exception:
+                    continue
+            for cb_cand in ("colbert_config.json", "onnx/colbert_config.json"):
+                try:
+                    p = Path(hf_hub_download(repo_id=repo_cand, filename=cb_cand, cache_dir=str(out_cache))).resolve()
+                    if p.is_file():
+                        colbert_cfg_path = p
+                        break
+                except Exception:
+                    continue
+            break
 
     if tok_path is None or not tok_path.is_file():
         raise FileNotFoundError(f"Could not resolve tokenizer.json for ONNX model {model_id!r}.")
@@ -325,6 +427,8 @@ def pull_onnx_model(
         "tokenizer_bytes": int(tok_path.stat().st_size),
         "config_path": str(cfg_path) if (cfg_path is not None and cfg_path.is_file()) else None,
         "config_sha256": cfg_sha,
+        "platt_calibration_path": str(platt_path) if (platt_path is not None and platt_path.is_file()) else None,
+        "colbert_config_path": str(colbert_cfg_path) if (colbert_cfg_path is not None and colbert_cfg_path.is_file()) else None,
         "pinned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "receipt_path": str(receipt_path),
     }
@@ -513,6 +617,7 @@ def init_mcp_config(
     install_git_hooks: bool = False,
     remove_git_hooks: bool = False,
     dense_model: str | None = None,
+    dense_dim: int | None = None,
 ) -> dict[str, Any]:
     """Build slim `kvhawk run ... --profile <agent|daily|full>` (or remote proxy) MCP configs and merge atomically.
 
@@ -563,6 +668,8 @@ def init_mcp_config(
         }
     if dense_model is not None and str(dense_model).strip() and not remote_url:
         entry["args"] = [*entry["args"], "--dense-model", str(dense_model).strip()]
+    if dense_dim is not None and not remote_url:
+        entry["args"] = [*entry["args"], "--dense-dim", str(int(dense_dim))]
 
     target_p = Path(target).resolve()
     is_single_file = target_p.suffix.lower() in (".json", ".toml") or (target_p.exists() and target_p.is_file())
@@ -604,6 +711,8 @@ def init_mcp_config(
         result["profile"] = profile
     if dense_model is not None and str(dense_model).strip():
         result["dense_model"] = str(dense_model).strip()
+    if dense_dim is not None:
+        result["dense_dim"] = int(dense_dim)
     if install_skills:
         from .agent_kits import install_agent_kits
 

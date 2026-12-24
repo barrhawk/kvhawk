@@ -34,6 +34,7 @@ def _open_workspace(
     mode: str = "hybrid_cpu",
     dense_model: str | None = None,
     dense_max_tokens: int | None = None,
+    dense_dim: int | None = None,
     ast_chunking: bool = True,
     persist: bool = False,
     watch: bool = False,
@@ -56,6 +57,7 @@ def _open_workspace(
             mode=mode,
             dense_model=dense_model,
             dense_max_tokens=dense_max_tokens,
+            dense_dim=dense_dim,
             persist=persist,
             watch=watch,
             git_layers=git_layers,
@@ -72,6 +74,7 @@ def _open_workspace(
             mode=mode,
             dense_model=dense_model,
             dense_max_tokens=dense_max_tokens,
+            dense_dim=dense_dim,
             persist=False,
             watch=False,
             git_layers=False,
@@ -204,8 +207,9 @@ def main(argv: list[str] | None = None):
     p_build.add_argument("path", help="Source repository or markdown vault path")
     p_build.add_argument("-t", "--tag", required=True, help="Image reference <name[:tag]>")
     p_build.add_argument("--mode", default="hybrid_cpu", choices=["hybrid_cpu", "lexical"])
-    p_build.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (minilm, arctic-xs, arctic-s, bge-small, code, lean)")
+    p_build.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (minilm, arctic-xs, arctic-s, bge-small, code, lean, lean-v2, lean-v1)")
     p_build.add_argument("--dense-max-tokens", type=int, default=None)
+    p_build.add_argument("--dense-dim", type=int, default=None, help="Optional Matryoshka embedding dimension (e.g., 384, 256, 128)")
     p_build.add_argument("--no-ast", action="store_true")
     p_build.add_argument("--use-coreml", action="store_true")
     p_build.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"], help="ONNX execution accelerator (auto, cpu, openvino, coreml)")
@@ -296,8 +300,8 @@ def main(argv: list[str] | None = None):
 
     p_mod = sub.add_parser("model", help="Manage local ONNX INT8 embedding models")
     mod_sub = p_mod.add_subparsers(dest="model_cmd", required=True)
-    p_mpull = mod_sub.add_parser("pull", help="Fetch and pin an ONNX INT8 model preset or repo")
-    p_mpull.add_argument("preset_or_id", help="Model preset (minilm, arctic-xs, arctic-s, bge-small, code, lean), HF ID, or local dir")
+    p_mpull = mod_sub.add_parser("pull", help="Fetch and pin an ONNX INT8/ColBERT model preset or repo")
+    p_mpull.add_argument("preset_or_id", help="Model/reranker preset (minilm, arctic-xs, arctic-s, bge-small, code, lean, lean-v2, lean-v1, bge-base, hawk-colbert-code, hawk-colbert-lean), HF ID, or local dir")
     p_mpull.add_argument("--cache-dir", default=None)
 
     p_init = sub.add_parser("init", help="Generate/merge slim 3-tool MCP client config files")
@@ -317,7 +321,8 @@ def main(argv: list[str] | None = None):
     p_init.add_argument("--auto", action="store_true", help="Auto-select detected clients")
     p_init.add_argument("--project-dir", default=".", help="Project directory passed to `kvhawk run`")
     p_init.add_argument("--mode", default="hybrid_cpu", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
-    p_init.add_argument("--dense-model", default=None, help="Optional ONNX encoder ID or preset (e.g., bge-small, code, lean)")
+    p_init.add_argument("--dense-model", default=None, help="Optional ONNX encoder ID or preset (e.g., bge-small, code, lean, lean-v2, lean-v1)")
+    p_init.add_argument("--dense-dim", type=int, default=None, help="Optional Matryoshka embedding dimension (e.g., 384, 256, 128)")
     p_init.add_argument("--resolve-python", action="store_true", help="Resolve full venv executable and absolute project path")
     p_init.add_argument("--remote-url", default=None, help="Configure MCP thin proxy targeting remote kvhawkd URL")
     p_init.add_argument("--token", default=None, help="Optional Bearer token written to remote proxy config")
@@ -329,9 +334,10 @@ def main(argv: list[str] | None = None):
     p_run.add_argument("target", nargs="?", default=".", help="Repository directory or .kvimage ref/path (defaults to '.' or MCP roots)")
     p_run.add_argument("--mount", action="append", default=[], help="Extra [namespace=]<image_ref> to pre-mount")
     p_run.add_argument("--mode", default="hybrid_cpu", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
-    p_run.add_argument("--dense-model", default=None)
+    p_run.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (bge-small, arctic-xs, arctic-s, minilm, code, lean, lean-v2, lean-v1)")
     p_run.add_argument("--dense-max-tokens", type=int, default=None)
-    p_run.add_argument("--reranker", nargs="?", const="auto", default=None)
+    p_run.add_argument("--dense-dim", type=int, default=None, help="Optional Matryoshka embedding dimension (e.g., 384, 256, 128)")
+    p_run.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 / Tier-1.5 reranker (auto, minilm, bge-base, bge-m3, hawk-colbert-code, hawk-colbert-lean, off)")
     p_run.add_argument("--multi-workspace", action="store_true", help="Use roots-aware multi-workspace UDS multiplexer")
     p_run.add_argument("--profile", default="agent", choices=["agent", "daily", "full"])
     p_run.add_argument("--admin-tools", action="store_true")
@@ -361,9 +367,10 @@ def main(argv: list[str] | None = None):
     p_srch.add_argument("--exclude-tests", action="store_true")
     p_srch.add_argument("--ast-kind", default=None)
     p_srch.add_argument("--max-tokens", type=int, default=None)
-    p_srch.add_argument("--reranker", nargs="?", const="auto", default=None)
+    p_srch.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 / Tier-1.5 reranker (auto, minilm, bge-base, bge-m3, hawk-colbert-code, hawk-colbert-lean, off)")
     p_srch.add_argument("--mode", default="hybrid_cpu", choices=["lexical", "hybrid_cpu"])
-    p_srch.add_argument("--dense-model", default=None)
+    p_srch.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (bge-small, arctic-xs, arctic-s, minilm, code, lean, lean-v2, lean-v1)")
+    p_srch.add_argument("--dense-dim", type=int, default=None, help="Optional Matryoshka embedding dimension (e.g., 384, 256, 128)")
     p_srch.add_argument("--accelerator", default=None, choices=["auto", "cpu", "openvino", "coreml"])
     p_srch.add_argument("--iris-xe", action="store_true")
     p_srch.add_argument("--openvino-device", default=None)
@@ -645,6 +652,7 @@ def main(argv: list[str] | None = None):
                 install_git_hooks=bool(args.git_hooks),
                 remove_git_hooks=bool(args.remove_git_hooks),
                 dense_model=args.dense_model,
+                dense_dim=args.dense_dim,
             )
         )
         return
@@ -663,6 +671,7 @@ def main(argv: list[str] | None = None):
                 mode=args.mode,
                 dense_model=args.dense_model,
                 dense_max_tokens=d_max,
+                dense_dim=args.dense_dim,
                 ast_chunking=not args.no_ast,
                 secret_firewall=not args.no_secret_firewall,
                 secret_policy=args.secret_policy,
@@ -754,6 +763,7 @@ def main(argv: list[str] | None = None):
                     repo_path=args.target if _is_repo_dir(args.target) else None,
                     mode=args.mode,
                     dense_model=args.dense_model,
+                    dense_dim=args.dense_dim,
                     api_token=args.token,
                     persist=True,
                     watch=not args.no_watch,
@@ -780,6 +790,7 @@ def main(argv: list[str] | None = None):
             mode=args.mode,
             dense_model=args.dense_model,
             dense_max_tokens=args.dense_max_tokens,
+            dense_dim=args.dense_dim,
             ast_chunking=not args.no_ast,
             persist=is_dir,
             watch=is_dir and not args.no_watch,
@@ -815,6 +826,7 @@ def main(argv: list[str] | None = None):
                     repo_path=args.target if is_repo_target else None,
                     mode=args.mode,
                     dense_model=args.dense_model,
+                    dense_dim=args.dense_dim,
                     api_token=args.token,
                     read_token=os.environ.get("KVHAWK_READ_TOKEN"),
                     persist=True,
@@ -823,6 +835,7 @@ def main(argv: list[str] | None = None):
                     prewarm=(args.dense_model != "hash_int8_test"),
                     accelerator=acc,
                     openvino_device=ov_dev,
+                    reranker=args.reranker,
                 )
             client = UnixSocketKVHawkClient(sock_p, token=tok)
             inc_tests = False if args.exclude_tests else args.include_tests
@@ -843,6 +856,8 @@ def main(argv: list[str] | None = None):
                 payload["ast_kind"] = args.ast_kind
             if args.max_tokens is not None:
                 payload["max_tokens"] = args.max_tokens
+            if args.reranker is not None:
+                payload["reranker"] = args.reranker
             _print_json(client.request("POST", "/v1/search", payload))
             return
 
@@ -851,6 +866,7 @@ def main(argv: list[str] | None = None):
             args.target,
             mode=args.mode,
             dense_model=args.dense_model,
+            dense_dim=args.dense_dim,
             persist=_is_repo_dir(args.target),
             store_dir=args.store,
             accelerator=acc,

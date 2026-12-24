@@ -251,7 +251,7 @@ def test_omarchy_quickstart_mcp_snippets_match_live_server_schema(tmp_path: Path
     repo_dir.mkdir()
     (repo_dir / "pcie.c").write_text("static int brcmf_pcie_pm_leave_D3(void *dev) { return 0; }\n", encoding="utf-8")
     store = KVImageStore(tmp_path / "store")
-    store.build_image(repo_dir, "omarchy-qs:test")
+    store.build_image(repo_dir, "omarchy-qs:test", mode="lexical")
     img_dir = store.image_dir_for("omarchy-qs:test")
 
     live_args = dict(mount_call["arguments"])

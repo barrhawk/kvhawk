@@ -61,30 +61,83 @@ def _is_explicit_local_path(raw_id: str) -> bool:
     return len(parts) > 2
 
 
+def _local_model_cache_dir(repo_id: str, *, prefer_fp16_gpu: bool = False) -> Path | None:
+    """Resolve a pre-staged local model directory under KVHAWK_MODEL_CACHE / KVHAWK_CACHE / ~/.cache/kvhawk/models / KVHAWK_ONNX_CACHE."""
+    raw = str(repo_id or "").strip().rstrip("/")
+    if not raw or _is_explicit_local_path(raw):
+        return None
+    dirname = raw.rsplit("/", 1)[-1].strip()
+    if not dirname or dirname in (".", ".."):
+        return None
+
+    roots: list[Path] = []
+    env_model_cache = os.environ.get("KVHAWK_MODEL_CACHE", "").strip()
+    if env_model_cache:
+        mc = Path(env_model_cache).expanduser()
+        roots.append(mc / "models" / dirname)
+        roots.append(mc / dirname)
+    else:
+        roots.append(_safe_cache_dir("KVHAWK_MODEL_CACHE", "kvhawk") / "models" / dirname)
+    roots.append(_safe_cache_dir("KVHAWK_CACHE", "kvhawk") / "models" / dirname)
+    try:
+        roots.append(Path.home() / ".cache" / "kvhawk" / "models" / dirname)
+    except RuntimeError:
+        pass
+    onnx_cache = _safe_cache_dir("KVHAWK_ONNX_CACHE", "kvhawk_onnx_int8")
+    roots.append(onnx_cache / "models" / dirname)
+    roots.append(onnx_cache / dirname)
+
+    cands = _select_onnx_candidates(prefer_fp16_gpu=prefer_fp16_gpu, model_id=raw)
+    seen: set[Path] = set()
+    for cand in roots:
+        if cand in seen:
+            continue
+        seen.add(cand)
+        if not cand.is_dir():
+            continue
+        has_tok = (cand / "tokenizer.json").is_file() or (cand / "onnx" / "tokenizer.json").is_file()
+        if has_tok and any((cand / c).is_file() for c in cands):
+            return cand
+    return None
+
+
 def has_local_onnx_model(model_id: str | None) -> bool:
     """Return True if an ONNX embedding model is available locally without network downloads."""
-    resolved_id, _ = resolve_onnx_model_spec(model_id)
-    if resolved_id == "hash_int8_test":
-        return True
-    cands = _select_onnx_candidates(prefer_fp16_gpu=False, model_id=resolved_id)
-    expanded = Path(resolved_id).expanduser()
-    if expanded.is_dir():
-        return (expanded / "tokenizer.json").is_file() and any((expanded / c).is_file() for c in cands)
-    if _is_explicit_local_path(resolved_id):
-        return False
     try:
-        from huggingface_hub import hf_hub_download
-
-        tok_p = Path(hf_hub_download(resolved_id, "tokenizer.json", local_files_only=True))
-        if not tok_p.is_file():
+        resolved_id, _ = resolve_onnx_model_spec(model_id)
+        if resolved_id == "hash_int8_test":
+            return True
+        cands = _select_onnx_candidates(prefer_fp16_gpu=False, model_id=resolved_id)
+        expanded = Path(resolved_id).expanduser()
+        if expanded.is_dir():
+            has_tok = (expanded / "tokenizer.json").is_file() or (expanded / "onnx" / "tokenizer.json").is_file()
+            return has_tok and any((expanded / c).is_file() for c in cands)
+        if _is_explicit_local_path(resolved_id):
             return False
-        for cand in cands:
-            try:
-                onnx_p = Path(hf_hub_download(resolved_id, cand, local_files_only=True))
-                if onnx_p.is_file():
-                    return True
-            except Exception:
-                continue
+        try:
+            from huggingface_hub import hf_hub_download
+
+            tok_p: Path | None = None
+            for tok_cand in ("tokenizer.json", "onnx/tokenizer.json"):
+                try:
+                    p = Path(hf_hub_download(resolved_id, tok_cand, local_files_only=True))
+                    if p.is_file():
+                        tok_p = p
+                        break
+                except Exception:
+                    continue
+            if tok_p is not None:
+                for cand in cands:
+                    try:
+                        onnx_p = Path(hf_hub_download(resolved_id, cand, local_files_only=True))
+                        if onnx_p.is_file():
+                            return True
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+        if _local_model_cache_dir(resolved_id, prefer_fp16_gpu=False) is not None:
+            return True
     except Exception:
         return False
     return False
@@ -111,22 +164,43 @@ ONNX_MODEL_PRESETS: dict[str, tuple[str, int]] = {
     "arctic-s": ("Snowflake/snowflake-arctic-embed-s", 512),
     "minilm": ("sentence-transformers/all-MiniLM-L6-v2", 128),
     "code": ("jinaai/jina-embeddings-v2-base-code", 512),
-    "lean": ("hawktalktech/hawk-embed-lean4-32m", 512),
-    "lean4": ("hawktalktech/hawk-embed-lean4-32m", 512),
-    "mathlib": ("hawktalktech/hawk-embed-lean4-32m", 512),
-    "hawk-lean": ("hawktalktech/hawk-embed-lean4-32m", 512),
+    "lean": ("hawktalktech/hawk-embed-lean4-32m-v2", 512),
+    "lean4": ("hawktalktech/hawk-embed-lean4-32m-v2", 512),
+    "lean-v2": ("hawktalktech/hawk-embed-lean4-32m-v2", 512),
+    "lean4-v2": ("hawktalktech/hawk-embed-lean4-32m-v2", 512),
+    "hawk-lean4-v2": ("hawktalktech/hawk-embed-lean4-32m-v2", 512),
+    "mathlib": ("hawktalktech/hawk-embed-lean4-32m-v2", 512),
+    "hawk-lean": ("hawktalktech/hawk-embed-lean4-32m-v2", 512),
+    "lean-v1": ("hawktalktech/hawk-embed-lean4-32m", 256),
 }
 ONNX_MODELS = ONNX_MODEL_PRESETS
 
-_LEAN_MODEL_META: dict[str, object] = {
+_LEAN_V1_MODEL_META: dict[str, object] = {
     "repo_id": "hawktalktech/hawk-embed-lean4-32m",
     "onnx_file": "onnx/model_dense_fp16.onnx",
-    "max_tokens": 512,
+    "max_tokens": 256,
     "vector_dim": 384,
+    "dim": 384,
     "mrl_dim": 256,
+    "matryoshka_dims": (384, 256, 128),
     "quant_dtype": "fp16",
     "pooling": "mean",
     "domain": "lean4",
+    "unk_rate_lean4_unicode": "0.000%",
+}
+
+_LEAN_V2_MODEL_META: dict[str, object] = {
+    "repo_id": "hawktalktech/hawk-embed-lean4-32m-v2",
+    "onnx_file": "onnx/model_dense_fp16.onnx",
+    "max_tokens": 512,
+    "vector_dim": 384,
+    "dim": 384,
+    "mrl_dim": 256,
+    "matryoshka_dims": (384, 256, 128),
+    "quant_dtype": "fp16",
+    "pooling": "mean",
+    "domain": "lean4",
+    "input_format": "goal_first",
     "unk_rate_lean4_unicode": "0.000%",
 }
 
@@ -171,10 +245,14 @@ ONNX_MODEL_METADATA: dict[str, dict[str, object]] = {
         "pooling": "mean",
         "domain": "code",
     },
-    "lean": dict(_LEAN_MODEL_META),
-    "lean4": dict(_LEAN_MODEL_META),
-    "mathlib": dict(_LEAN_MODEL_META),
-    "hawk-lean": dict(_LEAN_MODEL_META),
+    "lean": dict(_LEAN_V2_MODEL_META),
+    "lean4": dict(_LEAN_V2_MODEL_META),
+    "lean-v2": dict(_LEAN_V2_MODEL_META),
+    "lean4-v2": dict(_LEAN_V2_MODEL_META),
+    "hawk-lean4-v2": dict(_LEAN_V2_MODEL_META),
+    "mathlib": dict(_LEAN_V2_MODEL_META),
+    "hawk-lean": dict(_LEAN_V2_MODEL_META),
+    "lean-v1": dict(_LEAN_V1_MODEL_META),
 }
 
 _ONNX_REPO_DEFAULT_MAX_TOKENS: dict[str, int] = {
@@ -202,6 +280,62 @@ _STRONG_CODE_RERANKER_TAGS = (
 )
 
 
+def _inspect_local_onnx_dir(local_root: Path) -> dict[str, object]:
+    """Read lightweight local ONNX metadata (`onnx/config.json`, `sentence_bert_config.json`) without network calls."""
+    info: dict[str, object] = {}
+    if not local_root.is_dir():
+        return info
+    onnx_cfg_p = local_root / "onnx" / "config.json"
+    if onnx_cfg_p.is_file():
+        try:
+            cfg = json.loads(onnx_cfg_p.read_text(encoding="utf-8"))
+            if isinstance(cfg, dict):
+                schema = str(cfg.get("schema", "")).strip()
+                arch = str(cfg.get("architecture", "")).strip()
+                if schema.startswith("hawktalk.hawk_embed_lean4_v2") or arch == "HawkEmbedLean4V2":
+                    info["domain"] = "lean4"
+                    info["input_format"] = "goal_first"
+                if isinstance(cfg.get("input_format"), str) and cfg["input_format"].strip():
+                    info["input_format"] = cfg["input_format"].strip()
+                if isinstance(cfg.get("dense_onnx_fp16"), str) and cfg["dense_onnx_fp16"].strip():
+                    rel = cfg["dense_onnx_fp16"].strip()
+                    info["onnx_file"] = rel if rel.startswith("onnx/") else f"onnx/{rel}"
+                    info["quant_dtype"] = "fp16"
+                if isinstance(cfg.get("dense_dim"), int) and int(cfg["dense_dim"]) > 0:
+                    info["vector_dim"] = int(cfg["dense_dim"])
+                if isinstance(cfg.get("mrl_dims"), list) and cfg["mrl_dims"]:
+                    dims = tuple(int(d) for d in cfg["mrl_dims"] if isinstance(d, int) and int(d) > 0)
+                    if dims:
+                        info["matryoshka_dims"] = dims
+                for k_len in ("max_length", "max_seq_length"):
+                    if isinstance(cfg.get(k_len), int) and int(cfg[k_len]) > 0:
+                        info["max_tokens"] = int(cfg[k_len])
+                        break
+        except Exception:
+            pass
+    if "max_tokens" not in info:
+        sbert_p = local_root / "sentence_bert_config.json"
+        if sbert_p.is_file():
+            try:
+                scfg = json.loads(sbert_p.read_text(encoding="utf-8"))
+                if isinstance(scfg, dict) and isinstance(scfg.get("max_seq_length"), int) and int(scfg["max_seq_length"]) > 0:
+                    info["max_tokens"] = int(scfg["max_seq_length"])
+            except Exception:
+                pass
+    if "max_tokens" not in info:
+        for tok_cand in (local_root / "onnx" / "tokenizer.json", local_root / "tokenizer.json"):
+            if tok_cand.is_file():
+                try:
+                    tcfg = json.loads(tok_cand.read_text(encoding="utf-8"))
+                    trunc = tcfg.get("truncation") if isinstance(tcfg, dict) else None
+                    if isinstance(trunc, dict) and isinstance(trunc.get("max_length"), int) and int(trunc["max_length"]) > 0:
+                        info["max_tokens"] = int(trunc["max_length"])
+                        break
+                except Exception:
+                    pass
+    return info
+
+
 def resolve_onnx_model_spec(model_id: str | None, max_tokens: int | None = None) -> tuple[str, int]:
     raw = str(model_id or DEFAULT_ONNX_MODEL).strip()
     key = raw.lower()
@@ -214,6 +348,11 @@ def resolve_onnx_model_spec(model_id: str | None, max_tokens: int | None = None)
         return raw, int(max_tokens) if max_tokens is not None else _ONNX_REPO_DEFAULT_MAX_TOKENS[key]
     if max_tokens is not None:
         return raw, int(max_tokens)
+    expanded = Path(raw).expanduser()
+    if expanded.is_dir():
+        local_meta = _inspect_local_onnx_dir(expanded)
+        if isinstance(local_meta.get("max_tokens"), int):
+            return raw, int(local_meta["max_tokens"])
     if any(tag in key for tag in ("bge", "arctic", "e5", "nomic", "gte", "jina", "coderank", "code", "lean", "hawk-embed")):
         return raw, 512
     return raw, 128
@@ -429,6 +568,12 @@ def _preferred_onnx_file(model_id: str | None) -> str | None:
     meta = _resolve_onnx_model_metadata(model_id)
     if meta and isinstance(meta.get("onnx_file"), str):
         return str(meta["onnx_file"])
+    if model_id:
+        expanded = Path(str(model_id)).expanduser()
+        if expanded.is_dir():
+            local_meta = _inspect_local_onnx_dir(expanded)
+            if isinstance(local_meta.get("onnx_file"), str):
+                return str(local_meta["onnx_file"])
     return None
 
 
@@ -443,9 +588,11 @@ def _select_onnx_candidates(prefer_fp16_gpu: bool = False, model_id: str | None 
     if prefer_fp16_gpu:
         cands = ([pref_file] if pref_file else []) + [
             "onnx/model_fp16.onnx",
-            "onnx/model_dense_fp16.onnx",
             "onnx/model.onnx",
             "model.onnx",
+            "onnx/model_dense_fp16.onnx",
+            "model_dense_fp16.onnx",
+            "model_fp16.onnx",
             "onnx/model_quantized.onnx",
             "onnx/model_int8.onnx",
             "onnx/model_quint8_avx2.onnx",
@@ -460,8 +607,12 @@ def _select_onnx_candidates(prefer_fp16_gpu: bool = False, model_id: str | None 
             "onnx/model_qint8_arm64.onnx",
             "onnx/model_quantized.onnx",
             "onnx/model_int8.onnx",
-            "onnx/model_dense_fp16.onnx",
             "onnx/model.onnx",
+            "model.onnx",
+            "onnx/model_dense_fp16.onnx",
+            "model_dense_fp16.onnx",
+            "onnx/model_fp16.onnx",
+            "model_fp16.onnx",
         ]
         seen_arm: set[str] = set()
         return [c for c in cands_arm if not (c in seen_arm or seen_arm.add(c))]
@@ -476,12 +627,345 @@ def _select_onnx_candidates(prefer_fp16_gpu: bool = False, model_id: str | None 
         "onnx/model_quantized.onnx",
         "onnx/model_int8.onnx",
         "onnx/model_quint8_avx2.onnx",
-        "onnx/model_dense_fp16.onnx",
         "onnx/model.onnx",
         "model.onnx",
+        "onnx/model_dense_fp16.onnx",
+        "model_dense_fp16.onnx",
+        "onnx/model_fp16.onnx",
+        "model_fp16.onnx",
     ])
     seen_cpu: set[str] = set()
     return [c for c in cands if not (c in seen_cpu or seen_cpu.add(c))]
+
+
+_LEAN_DECL_CLASS_RE = re.compile(
+    r"^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|unsafe|partial|local|scoped|meta)\s+)*(?:class|structure)\b"
+)
+_LEAN_DECL_HEADER_RE = re.compile(
+    r"^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|unsafe|partial|local|scoped|meta)\s+)*"
+    r"(?:theorem|lemma|def|abbrev|instance|axiom|opaque|inductive|class|structure)\b\s*([^\s:({\[⦃]*)"
+)
+_LEAN_LEGACY_VIEW_RE = re.compile(
+    r"^\[NAME\]\s*(?P<name>.*?)\n\[HYPOTHESES\]\s*(?P<hyps>.*?)\n\[CONCLUSION\]\s*(?P<concl>.*?)\n\[NAMESPACE\]\s*(?P<ns>.*)$",
+    re.DOTALL,
+)
+_KVHAWK_BC_LINE_RE = re.compile(r"^\[FILE:\s*([^|\]]+?)(?:\s*\|\s*SYM:\s*([^|\]]+?))?(?:\s*\|[^\]]*)?\]\s*$")
+_KVHAWK_HDR_LINE_RE = re.compile(
+    r"^/\*\s*===\s*FILE:\s*(.+?):(\d+)-(\d+)(?:\s*\|\s*([^(=]+?)(?:\s*\([^)]*\))?)?\s*===\s*\*/\s*$"
+)
+
+
+def sanitize_embed_text(text: Any) -> str:
+    """Coerce input to valid UTF-8, replacing lone surrogates and stripping NUL bytes."""
+    if text is None:
+        return ""
+    s = text if isinstance(text, str) else str(text)
+    return s.encode("utf-8", errors="replace").decode("utf-8").replace("\x00", "")
+
+
+def _strip_lean_proof_body(code: str) -> str:
+    if not code:
+        return ""
+    stripped = code.strip()
+    if _LEAN_DECL_CLASS_RE.match(stripped):
+        return " ".join(stripped.split())
+    m_by = re.search(r":=\s*by\b", stripped)
+    if m_by:
+        return " ".join(stripped[: m_by.start()].strip().split())
+
+    dp = db = dc = 0
+    in_str = False
+    i = 0
+    n = len(stripped)
+    while i < n:
+        ch = stripped[i]
+        nxt = stripped[i + 1] if i + 1 < n else ""
+        if in_str:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "(":
+            dp += 1
+        elif ch == ")" and dp > 0:
+            dp -= 1
+        elif ch in ("[", "⦃"):
+            db += 1
+        elif ch in ("]", "⦄") and db > 0:
+            db -= 1
+        elif ch == "{":
+            dc += 1
+        elif ch == "}" and dc > 0:
+            dc -= 1
+        elif dp == 0 and db == 0 and dc == 0 and ch == ":" and nxt == "=":
+            stripped = stripped[:i].strip()
+            break
+        i += 1
+    return " ".join(stripped.split())
+
+
+def _split_lean_top_level_colon(sig: str) -> tuple[str, str]:
+    dp = db = dc = 0
+    in_str = False
+    n = len(sig)
+    i = 0
+    while i < n:
+        ch = sig[i]
+        nxt = sig[i + 1] if i + 1 < n else ""
+        if in_str:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "(":
+            dp += 1
+        elif ch == ")" and dp > 0:
+            dp -= 1
+        elif ch in ("[", "⦃"):
+            db += 1
+        elif ch in ("]", "⦄") and db > 0:
+            db -= 1
+        elif ch == "{":
+            dc += 1
+        elif ch == "}" and dc > 0:
+            dc -= 1
+        elif dp == 0 and db == 0 and dc == 0 and ch == ":" and nxt != "=":
+            return sig[:i].strip(), sig[i + 1 :].strip()
+        i += 1
+    return sig.strip(), ""
+
+
+def _infer_lean_namespace(full_name: str, namespace: str, path: str) -> str:
+    ns = sanitize_embed_text(namespace).strip()
+    if not ns and full_name and "." in full_name:
+        ns = full_name.rsplit(".", 1)[0]
+    p = sanitize_embed_text(path).strip()
+    if ns and p:
+        return f"{ns} | {p}"
+    return ns or p or "Mathlib"
+
+
+def format_goal_first_fields(conclusion: str, namespace: str, name: str, hypotheses: str) -> str:
+    """Format canonical newline-separated Goal-First text for `hawk-embed-lean4-32m-v2`."""
+    c = " ".join(sanitize_embed_text(conclusion).split()) or "True"
+    ns = " ".join(sanitize_embed_text(namespace).split()) or "Mathlib"
+    nm = " ".join(sanitize_embed_text(name).split()) or "anonymous"
+    hy = " ".join(sanitize_embed_text(hypotheses).split()) or "none"
+    return (
+        f"[CONCLUSION] {c}\n"
+        f"[NAMESPACE] {ns}\n"
+        f"[NAME] {nm}\n"
+        f"[HYPOTHESES] {hy}"
+    )
+
+
+def format_goal_first_query(
+    state_before: str,
+    theorem_full_name: str = "",
+    file_path: str = "",
+    max_state_chars: int = 1800,
+) -> str:
+    """Format a Lean 4 tactic state or query into the canonical Goal-First envelope."""
+    s = sanitize_embed_text(state_before).strip()
+    if s.startswith("[CONCLUSION]") and "\n[NAMESPACE]" in s:
+        return s
+    m_leg = _LEAN_LEGACY_VIEW_RE.match(s)
+    if m_leg:
+        return format_goal_first_fields(
+            m_leg.group("concl"), m_leg.group("ns"), m_leg.group("name"), m_leg.group("hyps")
+        )
+
+    if len(s) > max_state_chars:
+        s = s[-max_state_chars:]
+
+    if "⊢" in s:
+        hyp_part, goal_part = s.split("⊢", 1)
+        hyps = " ; ".join(line.strip() for line in hyp_part.splitlines() if line.strip())
+        goal = " ".join(goal_part.split())
+    else:
+        hyps = ""
+        goal = " ".join(s.split())
+
+    thm = sanitize_embed_text(theorem_full_name).strip()
+    ns_view = _infer_lean_namespace(thm, "", file_path)
+    name_view = thm if thm else (goal[:64] if goal else "tactic_goal")
+    return format_goal_first_fields(goal or "True", ns_view, name_view, hyps or "none")
+
+
+def _unwrap_kvhawk_chunk_text(s: str) -> tuple[str, str, str, str]:
+    """Strip synthetic KVHawk breadcrumb/chunk headers when formatting workspace chunks as Goal-First premises."""
+    lines = s.splitlines()
+    idx = 0
+    found_hdr = False
+    path = ""
+    sym = ""
+    ns = ""
+
+    if idx < len(lines):
+        m_bc = _KVHAWK_BC_LINE_RE.match(lines[idx].strip())
+        if m_bc:
+            found_hdr = True
+            path = m_bc.group(1).strip()
+            if m_bc.group(2):
+                sym = m_bc.group(2).strip()
+            idx += 1
+
+    if idx < len(lines):
+        m_hd = _KVHAWK_HDR_LINE_RE.match(lines[idx].strip())
+        if m_hd:
+            found_hdr = True
+            if not path:
+                path = m_hd.group(1).strip()
+            if not sym and m_hd.group(4):
+                sym = m_hd.group(4).strip().replace("::", ".")
+            idx += 1
+
+    if not found_hdr:
+        return s, "", "", ""
+
+    in_block_comment = False
+    while idx < len(lines):
+        st = lines[idx].strip()
+        if in_block_comment:
+            if "-/" in st:
+                in_block_comment = False
+            idx += 1
+            continue
+        if not st or st.startswith("--"):
+            if st.startswith("-- source:"):
+                m_src = re.match(r"^--\s*source:\s*([^|]+?)\s*(?:\|\s*sym:\s*(.+))?$", st)
+                if m_src:
+                    path = m_src.group(1).strip()
+                    if m_src.group(2):
+                        sym = m_src.group(2).strip()
+            idx += 1
+            continue
+        if st.startswith("/-"):
+            if "-/" not in st[2:]:
+                in_block_comment = True
+            idx += 1
+            continue
+        if st.startswith("namespace "):
+            ns_cand = st[len("namespace ") :].strip().split()[0]
+            if not ns:
+                ns = ns_cand
+            idx += 1
+            continue
+        break
+
+    body = "\n".join(lines[idx:]).strip()
+    return (body or s), sym, ns, path
+
+
+def format_goal_first_premise(
+    raw: dict[str, Any] | str,
+    *,
+    full_name: str = "",
+    file_path: str = "",
+    max_sig_chars: int = 1200,
+) -> str:
+    """Format a Lean 4 premise (dict, declaration string, or KVHawk chunk) into canonical Goal-First."""
+    if isinstance(raw, str):
+        s = sanitize_embed_text(raw).strip()
+        if s.startswith("[CONCLUSION]") and "\n[NAMESPACE]" in s:
+            return s
+        m_leg = _LEAN_LEGACY_VIEW_RE.match(s)
+        if m_leg:
+            return format_goal_first_fields(
+                m_leg.group("concl"), m_leg.group("ns"), m_leg.group("name"), m_leg.group("hyps")
+            )
+        s_clean, hdr_sym, hdr_ns, hdr_path = _unwrap_kvhawk_chunk_text(s)
+        sig = _strip_lean_proof_body(s_clean)[:max_sig_chars]
+        hdr = _LEAN_DECL_HEADER_RE.match(sig)
+        decl_nm = hdr.group(1).strip() if (hdr and hdr.group(1)) else ""
+        fn = sanitize_embed_text(full_name).strip() or hdr_sym or (
+            f"{hdr_ns}.{decl_nm}" if (hdr_ns and decl_nm and "." not in decl_nm) else decl_nm
+        )
+        binders, concl = _split_lean_top_level_colon(sig)
+        hyps = binders[hdr.end() :].strip() if hdr else binders
+        if not hyps and "→" in concl:
+            parts = [p.strip() for p in concl.split("→") if p.strip()]
+            if len(parts) > 1:
+                hyps = " -> ".join(parts[:-1])
+                concl = parts[-1]
+        concl_view = concl or sig or fn or "True"
+        ns = _infer_lean_namespace(fn, hdr_ns, file_path or hdr_path)
+        return format_goal_first_fields(concl_view, ns, fn or "anonymous", hyps or "none")
+
+    fmt_existing = raw.get("formatted_text")
+    if isinstance(fmt_existing, str) and fmt_existing.strip().startswith("[CONCLUSION]"):
+        return sanitize_embed_text(fmt_existing).strip()
+
+    fn = sanitize_embed_text(
+        raw.get("full_name") or raw.get("name") or raw.get("symbol") or full_name
+    ).strip()
+    code_raw = sanitize_embed_text(raw.get("code") or raw.get("signature") or raw.get("text") or "").strip()
+    if code_raw.startswith("[CONCLUSION]") and "\n[NAMESPACE]" in code_raw:
+        return code_raw
+    path = sanitize_embed_text(raw.get("path") or raw.get("file_path") or raw.get("file") or file_path).strip()
+    concl_head = sanitize_embed_text(raw.get("conclusion_head") or raw.get("conclusion") or "").strip()
+    ns_raw = sanitize_embed_text(raw.get("namespace") or "").strip()
+    raw_attrs = raw.get("attributes") or raw.get("attrs")
+    if raw_attrs is None:
+        attrs = ""
+    elif isinstance(raw_attrs, str):
+        attrs = " ".join(raw_attrs.split())
+    elif isinstance(raw_attrs, (list, tuple)):
+        attrs = " ".join(str(x).strip() for x in raw_attrs if str(x).strip())
+    else:
+        attrs = str(raw_attrs).strip()
+
+    sig = _strip_lean_proof_body(code_raw)[:max_sig_chars]
+    hdr_match = _LEAN_DECL_HEADER_RE.match(sig)
+    if not fn and hdr_match and hdr_match.group(1):
+        fn = hdr_match.group(1).strip()
+
+    binders_raw, concl_body = _split_lean_top_level_colon(sig)
+    hyps = binders_raw[hdr_match.end() :].strip() if hdr_match else binders_raw
+    if not hyps and "→" in concl_body:
+        parts = [p.strip() for p in concl_body.split("→") if p.strip()]
+        if len(parts) > 1:
+            hyps = " -> ".join(parts[:-1])
+            concl_body = parts[-1]
+
+    if concl_head and concl_body and concl_head not in concl_body:
+        concl_view = f"{concl_head} | {concl_body}"
+    else:
+        concl_view = concl_body or concl_head or sig or fn or "True"
+
+    name_view = f"{fn} @[{attrs}]" if attrs else (fn or "anonymous")
+    ns_view = _infer_lean_namespace(fn, ns_raw, path)
+    return format_goal_first_fields(concl_view, ns_view, name_view, hyps or "none")
+
+
+def slice_mrl(
+    embeddings: np.ndarray,
+    dim: int,
+    allowed_dims: tuple[int, ...] = (),
+) -> np.ndarray:
+    """Truncate embeddings to Matryoshka dimension ``dim`` and L2 re-normalize to float32."""
+    target_dim = int(dim)
+    if target_dim <= 0:
+        raise ValueError(f"Unsupported Matryoshka dim={target_dim}; expected positive integer")
+    if allowed_dims and target_dim not in allowed_dims:
+        raise ValueError(f"Unsupported Matryoshka dim={target_dim}; expected one of {allowed_dims}")
+    arr = np.asarray(embeddings, dtype=np.float32)
+    if target_dim > arr.shape[-1]:
+        raise ValueError(f"Requested dim={target_dim} exceeds model output dim={arr.shape[-1]}")
+    if target_dim < arr.shape[-1]:
+        arr = arr[..., :target_dim]
+    norms = np.linalg.norm(arr, axis=-1, keepdims=True)
+    return (arr / np.maximum(norms, 1e-12)).astype(np.float32, copy=False)
 
 
 class OnnxInt8Embedder:
@@ -497,6 +981,7 @@ class OnnxInt8Embedder:
         openvino_device: str | None = None,
         openvino_cache_dir: str | Path | None = None,
         batch_size: int | None = None,
+        dim: int | None = None,
     ):
         resolved_id, resolved_max = resolve_onnx_model_spec(model_id, max_tokens)
         self.model_id = resolved_id
@@ -523,25 +1008,70 @@ class OnnxInt8Embedder:
         self._explicit_batch_size = int(batch_size) if batch_size is not None and int(batch_size) > 0 else None
         low_id = self.model_id.lower()
         meta = _resolve_onnx_model_metadata(model_id, self.model_id)
-        if meta and meta.get("domain") is not None:
-            self.domain: str | None = str(meta["domain"])
+        if not meta:
+            local_dir_probe = Path(self.model_id).expanduser()
+            if not local_dir_probe.is_dir():
+                cached_dir_probe = _local_model_cache_dir(self.model_id, prefer_fp16_gpu=False)
+                if cached_dir_probe is not None:
+                    local_dir_probe = cached_dir_probe
+            local_meta = _inspect_local_onnx_dir(local_dir_probe)
+        else:
+            local_meta = {}
+        eff_meta: dict[str, object] = dict(local_meta)
+        if meta:
+            eff_meta.update(meta)
+
+        if eff_meta.get("domain") is not None:
+            self.domain: str | None = str(eff_meta["domain"])
         elif "lean4" in low_id or "hawk-embed-lean" in low_id:
             self.domain = "lean4"
         else:
             self.domain = None
-        if meta and isinstance(meta.get("quant_dtype"), str):
-            self.quant_dtype = str(meta["quant_dtype"])
+
+        if isinstance(eff_meta.get("input_format"), str) and str(eff_meta["input_format"]).strip():
+            self.input_format: str | None = str(eff_meta["input_format"]).strip()
+        elif "lean4-32m-v2" in low_id or "lean-v2" in low_id:
+            self.input_format = "goal_first"
+        else:
+            self.input_format = None
+
+        if isinstance(eff_meta.get("quant_dtype"), str):
+            self.quant_dtype = str(eff_meta["quant_dtype"])
         else:
             self.quant_dtype = QUANT_DTYPE_INT8
-        if self.is_hash_test:
-            self.vector_dim = 128
-        elif meta and isinstance(meta.get("vector_dim"), int):
-            self.vector_dim = int(meta["vector_dim"])
+
+        raw_mrl = eff_meta.get("matryoshka_dims")
+        if isinstance(raw_mrl, (tuple, list)) and raw_mrl:
+            self.matryoshka_dims: tuple[int, ...] = tuple(int(d) for d in raw_mrl)
         else:
-            self.vector_dim = 768 if "jina-embeddings-v2-base" in low_id else 384
+            self.matryoshka_dims = ()
+
+        if self.is_hash_test:
+            self.base_vector_dim = 128
+        elif isinstance(eff_meta.get("vector_dim"), int):
+            self.base_vector_dim = int(eff_meta["vector_dim"])
+        else:
+            self.base_vector_dim = 768 if "jina-embeddings-v2-base" in low_id else 384
+
+        self._requested_dim: int | None = int(dim) if dim is not None else None
+        if self._requested_dim is not None:
+            if self._requested_dim <= 0:
+                raise ValueError(f"Unsupported embedding dim={self._requested_dim}; expected positive integer")
+            if self.matryoshka_dims and self._requested_dim not in self.matryoshka_dims:
+                raise ValueError(
+                    f"Unsupported Matryoshka dim={self._requested_dim} for {self.model_id!r}; expected one of {self.matryoshka_dims}"
+                )
+            if self._requested_dim > self.base_vector_dim:
+                raise ValueError(
+                    f"Requested dim={self._requested_dim} exceeds model base dim={self.base_vector_dim}"
+                )
+            self.vector_dim = self._requested_dim
+        else:
+            self.vector_dim = self.base_vector_dim
+
         self.onnx_variant = "hash_int8_test" if self.is_hash_test else "unloaded"
-        if meta and isinstance(meta.get("pooling"), str):
-            self.pooling_mode = str(meta["pooling"])
+        if isinstance(eff_meta.get("pooling"), str):
+            self.pooling_mode = str(eff_meta["pooling"])
         else:
             self.pooling_mode = "cls" if ("bge" in low_id or "arctic" in low_id) else "mean"
         self._lock = threading.Lock()
@@ -611,6 +1141,29 @@ class OnnxInt8Embedder:
             opts["enable_opencl_throttling"] = "True" if raw_thr in ("1", "true", "yes", "on") else "False"
         return opts
 
+    @staticmethod
+    def _resolve_from_local_dir(
+        local_root: Path, cands: list[str]
+    ) -> tuple[Path | None, Path | None, Path | None, str]:
+        tok_path: Path | None = None
+        onnx_path: Path | None = None
+        cfg_path: Path | None = None
+        selected_name = "local"
+        for cand in cands:
+            if (local_root / cand).is_file():
+                onnx_path = local_root / cand
+                selected_name = cand
+                break
+        if (local_root / "tokenizer.json").is_file():
+            tok_path = local_root / "tokenizer.json"
+        elif (local_root / "onnx" / "tokenizer.json").is_file():
+            tok_path = local_root / "onnx" / "tokenizer.json"
+        if (local_root / "config.json").is_file():
+            cfg_path = local_root / "config.json"
+        elif (local_root / "onnx" / "config.json").is_file():
+            cfg_path = local_root / "onnx" / "config.json"
+        return tok_path, onnx_path, cfg_path, selected_name
+
     def _resolve_model_files(self, prefer_fp16_gpu: bool) -> tuple[Path, Path, Path | None, str]:
         local_root = Path(self.model_id).expanduser()
         tok_path: Path | None = None
@@ -620,33 +1173,40 @@ class OnnxInt8Embedder:
         cands = _select_onnx_candidates(prefer_fp16_gpu=prefer_fp16_gpu, model_id=self.model_id)
 
         if local_root.is_dir():
-            for cand in cands:
-                if (local_root / cand).is_file():
-                    onnx_path = local_root / cand
-                    selected_name = cand
-                    break
-            if (local_root / "tokenizer.json").is_file():
-                tok_path = local_root / "tokenizer.json"
-            if (local_root / "config.json").is_file():
-                cfg_path = local_root / "config.json"
+            tok_path, onnx_path, cfg_path, selected_name = self._resolve_from_local_dir(local_root, cands)
         elif _is_explicit_local_path(self.model_id):
             raise FileNotFoundError(f"Local ONNX model directory not found: {local_root}")
         else:
-            from huggingface_hub import hf_hub_download
+            cached_dir = _local_model_cache_dir(self.model_id, prefer_fp16_gpu=prefer_fp16_gpu)
+            if cached_dir is not None:
+                tok_path, onnx_path, cfg_path, selected_name = self._resolve_from_local_dir(cached_dir, cands)
+            else:
+                from huggingface_hub import hf_hub_download
 
-            local_only = _is_offline_env()
-            tok_path = Path(hf_hub_download(self.model_id, "tokenizer.json", local_files_only=local_only))
-            try:
-                cfg_path = Path(hf_hub_download(self.model_id, "config.json", local_files_only=local_only))
-            except Exception:
-                cfg_path = None
-            for cand in cands:
-                try:
-                    onnx_path = Path(hf_hub_download(self.model_id, cand, local_files_only=local_only))
-                    selected_name = cand
-                    break
-                except Exception:
-                    continue
+                local_only = _is_offline_env()
+                for tok_cand in ("tokenizer.json", "onnx/tokenizer.json"):
+                    try:
+                        p = Path(hf_hub_download(self.model_id, tok_cand, local_files_only=local_only))
+                        if p.is_file():
+                            tok_path = p
+                            break
+                    except Exception:
+                        continue
+                for cfg_cand in ("config.json", "onnx/config.json"):
+                    try:
+                        p = Path(hf_hub_download(self.model_id, cfg_cand, local_files_only=local_only))
+                        if p.is_file():
+                            cfg_path = p
+                            break
+                    except Exception:
+                        continue
+                for cand in cands:
+                    try:
+                        onnx_path = Path(hf_hub_download(self.model_id, cand, local_files_only=local_only))
+                        selected_name = cand
+                        break
+                    except Exception:
+                        continue
 
         if tok_path is None or not tok_path.is_file():
             raise FileNotFoundError(f"Could not resolve tokenizer.json for ONNX model {self.model_id!r}")
@@ -692,7 +1252,9 @@ class OnnxInt8Embedder:
                 try:
                     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
                     if isinstance(cfg.get("hidden_size"), int):
-                        self.vector_dim = int(cfg["hidden_size"])
+                        self.base_vector_dim = int(cfg["hidden_size"])
+                        if self._requested_dim is None:
+                            self.vector_dim = self.base_vector_dim
                 except Exception:
                     pass
 
@@ -793,21 +1355,34 @@ class OnnxInt8Embedder:
             self._input_names = {inp.name for inp in sess.get_inputs()}
             outs = sess.get_outputs()
             if outs and len(outs[0].shape) >= 2 and isinstance(outs[0].shape[-1], int):
-                self.vector_dim = int(outs[0].shape[-1])
+                self.base_vector_dim = int(outs[0].shape[-1])
+                if self._requested_dim is not None:
+                    if self._requested_dim > self.base_vector_dim:
+                        raise ValueError(
+                            f"Requested dim={self._requested_dim} exceeds ONNX output dim={self.base_vector_dim}"
+                        )
+                    self.vector_dim = self._requested_dim
+                else:
+                    self.vector_dim = self.base_vector_dim
             self.onnx_variant = selected_name
             sel_low = selected_name.lower()
+            onnx_fname_low = onnx_path.name.lower()
             if "quint8" in sel_low or "qint8" in sel_low or "int8" in sel_low:
                 self.quant_dtype = QUANT_DTYPE_INT8
-            elif "fp16" in sel_low:
+            elif "fp16" in onnx_fname_low or "fp16" in sel_low:
                 self.quant_dtype = "fp16"
 
     def try_ensure_loaded(self, timeout_s: float = 4.0) -> bool:
         """Attempt `ensure_loaded()` within `timeout_s`; return False on offline/timeout/load failure."""
         if self.is_hash_test or self._sess is not None:
             return True
-        if _is_offline_env() and not has_local_onnx_model(self.model_id):
+        try:
+            local_ready = has_local_onnx_model(self.model_id)
+        except Exception:
+            local_ready = False
+        if _is_offline_env() and not local_ready:
             return False
-        if has_local_onnx_model(self.model_id):
+        if local_ready:
             try:
                 self.ensure_loaded()
                 return self._sess is not None
@@ -847,25 +1422,55 @@ class OnnxInt8Embedder:
                 mat[ri] /= norm
         return mat
 
-    def encode_texts(self, texts: list[str], is_query: bool = False, batch_size: int | None = None) -> np.ndarray:
+    def encode_texts(
+        self,
+        texts: list[str],
+        is_query: bool = False,
+        batch_size: int | None = None,
+        dim: int | None = None,
+    ) -> np.ndarray:
+        if dim is not None:
+            req_dim = int(dim)
+            if req_dim <= 0:
+                raise ValueError(f"Unsupported embedding dim={req_dim}; expected positive integer")
+            if self.matryoshka_dims and req_dim not in self.matryoshka_dims:
+                raise ValueError(
+                    f"Unsupported Matryoshka dim={req_dim} for {self.model_id!r}; expected one of {self.matryoshka_dims}"
+                )
         if not texts:
-            return np.zeros((0, self.vector_dim), dtype=np.float32)
+            return np.zeros((0, int(dim) if dim is not None else self.vector_dim), dtype=np.float32)
         if self.is_hash_test:
-            return self._hash_encode(texts)
+            raw_hash = self._hash_encode(texts)
+            target_dim = int(dim) if dim is not None else self.vector_dim
+            if target_dim < raw_hash.shape[1]:
+                return slice_mrl(raw_hash, dim=target_dim)
+            return raw_hash
 
         self.ensure_loaded()
         assert self._tok is not None and self._sess is not None
+        target_dim = int(dim) if dim is not None else self.vector_dim
+        if target_dim <= 0:
+            raise ValueError(f"Unsupported embedding dim={target_dim}; expected positive integer")
+        if target_dim > self.base_vector_dim:
+            raise ValueError(f"Requested dim={target_dim} exceeds model base dim={self.base_vector_dim}")
 
         eff_bs = int(batch_size) if (batch_size is not None and int(batch_size) > 0) else self.default_batch_size()
 
         low_id = self.model_id.lower()
-        if is_query and ("bge" in low_id or "arctic" in low_id):
-            texts = [f"Represent this sentence for searching relevant passages: {t}" for t in texts]
+        if self.input_format == "goal_first":
+            if is_query:
+                texts = [format_goal_first_query(t) for t in texts]
+            else:
+                texts = [format_goal_first_premise(t) for t in texts]
+        elif is_query and ("bge" in low_id or "arctic" in low_id):
+            texts = [f"Represent this sentence for searching relevant passages: {sanitize_embed_text(t)}" for t in texts]
+        else:
+            texts = [sanitize_embed_text(t) for t in texts]
 
         # Stream Rust tokenization + length-sorting in bounded outer windows (`2048` texts) so large
         # 50k-150k chunk builds never hold 100k+ Rust Encoding objects in RAM simultaneously.
         n = len(texts)
-        out_mat = np.empty((n, self.vector_dim), dtype=np.float32)
+        out_mat = np.empty((n, target_dim), dtype=np.float32)
         if hasattr(self._tok, "no_padding"):
             self._tok.no_padding()
         pad_id = self._tok.token_to_id("[PAD]")
@@ -924,8 +1529,10 @@ class OnnxInt8Embedder:
                     denom = np.maximum(m_f.sum(axis=1), 1e-6)
                     pooled = (hidden.astype(np.float32, copy=False) * m_f).sum(axis=1) / denom
 
+                if target_dim < pooled.shape[1]:
+                    pooled = pooled[:, :target_dim]
                 norms = np.maximum(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-12)
-                pooled = pooled / norms
+                pooled = (pooled / norms).astype(np.float32, copy=False)
                 for r_i, local_i in enumerate(b_idx):
                     out_mat[w0 + local_i] = pooled[r_i]
 
@@ -940,9 +1547,18 @@ class OnnxInt8Embedder:
         i8 = np.clip(np.round(vecs / sc.astype(np.float32)[:, None]), -127, 127).astype(np.int8)
         return i8, sc
 
-    def encode_int8(self, texts: list[str], is_query: bool = False, batch_size: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-        vecs = self.encode_texts(texts, is_query=is_query, batch_size=batch_size)
+    def encode_int8(
+        self,
+        texts: list[str],
+        is_query: bool = False,
+        batch_size: int | None = None,
+        dim: int | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        vecs = self.encode_texts(texts, is_query=is_query, batch_size=batch_size, dim=dim)
         return self.quantize_int8(vecs)
+
+
+OnnxDenseEmbedder = OnnxInt8Embedder
 
 
 class CpuDenseInt8Store:

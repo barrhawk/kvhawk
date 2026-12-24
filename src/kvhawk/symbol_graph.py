@@ -2459,8 +2459,10 @@ class SymbolGraphIndex:
         blocks: Any = None,
         max_stubs: int = 8,
         mount_names: set[str] | None = None,
+        cochange_graph: Any = None,
+        max_cochange_stubs: int = 3,
     ) -> list[dict[str, Any]]:
-        """Return compact zero-body signature stubs for 1-hop imported types, callees, and top callers."""
+        """Return compact zero-body signature stubs for 1-hop imported types, callees, callers, and co-changed files."""
         self._ensure_loaded(mount_names=mount_names)
         self._ensure_in_edges()
 
@@ -2573,19 +2575,51 @@ class SymbolGraphIndex:
                 _collect_from_sources(file_fallback_seeds)
 
         cands.sort(key=lambda item: (item[0], item[1]))
+
+        # Collect Stratum git co-change companion files that share NO direct AST edge with seeds
+        seed_namespaces: set[str] = {ns_i for ns_i, _rel in seed_files if ns_i}
+        cochange_cands: list[tuple[str, str, int, float]] = []
+        if cochange_graph is not None and seed_files and int(max_cochange_stubs) > 0:
+            ast_linked_files: set[tuple[str, str]] = {(ns_i, rel_i) for ns_i, rel_i in seed_files if rel_i}
+            for _p, nb, _rel in cands:
+                m_nb = self.get_bid_meta(nb)
+                if m_nb and m_nb[0]:
+                    ast_linked_files.add((m_nb[1], m_nb[0]))
+            best_co: dict[tuple[str, str], tuple[int, float]] = {}
+            for ns_i, rel_i in sorted(seed_files):
+                if not rel_i:
+                    continue
+                for n_item in cochange_graph.neighbors(rel_i, top_k=max(1, int(max_cochange_stubs))):
+                    nb_rel = str(getattr(n_item, "rel_path", "") or "")
+                    if not nb_rel or (ns_i, nb_rel) in ast_linked_files:
+                        continue
+                    co_key = (ns_i, nb_rel)
+                    c_cnt = int(getattr(n_item, "cochange_count", 0) or 0)
+                    c_sc = float(getattr(n_item, "score", 0.0) or 0.0)
+                    prev = best_co.get(co_key)
+                    if prev is None or (c_cnt, c_sc) > prev:
+                        best_co[co_key] = (c_cnt, c_sc)
+            cochange_cands = sorted(
+                ((ns_k, rp, cnt, sc) for (ns_k, rp), (cnt, sc) in best_co.items()),
+                key=lambda item: (-item[2], -item[3], item[0], item[1]),
+            )[: max(1, int(max_cochange_stubs))]
+
+        reserved_co = min(len(cochange_cands), max(1, cap // 3)) if (cochange_cands and cap >= 3) else 0
+        ast_cap = max(1, cap - reserved_co) if cands else 0
+
         stubs: list[dict[str, Any]] = []
-        seen_keys: set[tuple[str, str]] = set()
+        seen_keys: set[tuple[str, str, str]] = set()
 
         for _prio, nb, rel in cands:
-            if len(stubs) >= cap:
+            if len(stubs) >= ast_cap:
                 break
             meta = self.get_bid_meta(nb)
             if meta is None:
                 continue
-            rel_path, _ns, sym_name, scope_name, kind_v = meta
+            rel_path, ns_v, sym_name, scope_name, kind_v = meta
             if not rel_path or kind_v in self._NON_CODE_AST_KINDS:
                 continue
-            dedup_k = (rel_path, sym_name or str(nb))
+            dedup_k = (ns_v, rel_path, sym_name or str(nb))
             if dedup_k in seen_keys:
                 continue
 
@@ -2621,6 +2655,76 @@ class SymbolGraphIndex:
             if scope_name:
                 stub_entry["enclosing_scope"] = scope_name
             stubs.append(stub_entry)
+
+        # Attach co-change companion stubs alongside AST stubs (never duplicating AST-linked files)
+        if cochange_cands and len(stubs) < cap:
+            for co_ns, nb_rel, cc_count, cc_score in cochange_cands:
+                if len(stubs) >= cap:
+                    break
+                co_namespaces = {co_ns} if co_ns else (seed_namespaces if seed_namespaces else None)
+                fbids = [
+                    fb
+                    for fb in self.get_file_bids(nb_rel, namespaces=co_namespaces)
+                    if fb not in tombstones and (allowed_bids is None or fb in allowed_bids)
+                ]
+                if not fbids:
+                    continue
+                chosen_bid: int | None = None
+                for fb in fbids:
+                    fm = self.get_bid_meta(fb)
+                    if fm is not None and self._is_named_code_block(fb) and fm[4] not in self._NON_CODE_AST_KINDS:
+                        chosen_bid = fb
+                        break
+                if chosen_bid is None:
+                    chosen_bid = fbids[0]
+                meta = self.get_bid_meta(chosen_bid)
+                if meta is None:
+                    continue
+                rel_path, ns_v, sym_name, scope_name, kind_v = meta
+                raw_text = ""
+                start_line = 1
+                end_line = 1
+                if blocks is not None and chosen_bid in blocks:
+                    bm = blocks[chosen_bid]
+                    raw_text = str(getattr(bm, "text", "") or "")
+                    start_line = int(getattr(bm, "line_start", 1) or 1)
+                    end_line = int(getattr(bm, "line_end", start_line) or start_line)
+                sig = extract_signature_stub(
+                    raw_text,
+                    symbol_name=sym_name,
+                    ast_kind=kind_v,
+                    rel_path=rel_path,
+                )
+                if not sig and sym_name:
+                    sig = f"{kind_v or 'symbol'} {sym_name}".strip()
+                if not sig and raw_text:
+                    for raw_ln in raw_text.splitlines():
+                        clean_ln = raw_ln.strip()
+                        if clean_ln and not clean_ln.startswith("/* === FILE:"):
+                            sig = clean_ln[:120]
+                            break
+                if not sig:
+                    sig = rel_path
+                eff_sym = sym_name or Path(rel_path).name
+                dedup_k = (ns_v, rel_path, eff_sym)
+                if dedup_k in seen_keys:
+                    continue
+                seen_keys.add(dedup_k)
+                stub_entry = {
+                    "rel_path": rel_path,
+                    "location": f"{rel_path}:{start_line}",
+                    "symbol": eff_sym,
+                    "kind": kind_v or "file",
+                    "relation": "co_change",
+                    "line_start": start_line,
+                    "line_end": end_line,
+                    "signature": sig,
+                    "co_change_count": cc_count,
+                    "co_change_score": cc_score,
+                }
+                if scope_name:
+                    stub_entry["enclosing_scope"] = scope_name
+                stubs.append(stub_entry)
         return stubs
 
 

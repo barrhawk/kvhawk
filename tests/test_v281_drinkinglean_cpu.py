@@ -338,8 +338,9 @@ def test_lean_onnx_preset_metadata_and_offline_local_resolution(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    expected_repo = "hawktalktech/hawk-embed-lean4-32m"
-    for alias in ("lean", "lean4", "mathlib", "hawk-lean"):
+    expected_repo = "hawktalktech/hawk-embed-lean4-32m-v2"
+    expected_v1_repo = "hawktalktech/hawk-embed-lean4-32m"
+    for alias in ("lean", "lean4", "lean-v2", "lean4-v2", "hawk-lean4-v2", "mathlib", "hawk-lean"):
         assert alias in ONNX_MODEL_PRESETS
         assert alias in ONNX_MODELS
         assert ONNX_MODEL_PRESETS[alias] == (expected_repo, 512)
@@ -349,7 +350,15 @@ def test_lean_onnx_preset_metadata_and_offline_local_resolution(
         assert meta["onnx_file"] == "onnx/model_dense_fp16.onnx"
         assert meta["vector_dim"] == 384
         assert meta["mrl_dim"] == 256
+        assert meta["matryoshka_dims"] == (384, 256, 128)
+        assert meta["input_format"] == "goal_first"
         assert meta["unk_rate_lean4_unicode"] == "0.000%"
+
+    assert ONNX_MODEL_PRESETS["lean-v1"] == (expected_v1_repo, 256)
+    assert resolve_onnx_model_spec("lean-v1") == (expected_v1_repo, 256)
+    assert resolve_onnx_model_spec(expected_v1_repo) == (expected_v1_repo, 256)
+    assert ONNX_MODEL_METADATA["lean-v1"]["repo_id"] == expected_v1_repo
+    assert ONNX_MODEL_METADATA["lean-v1"]["max_tokens"] == 256
 
     cands = _select_onnx_candidates(prefer_fp16_gpu=False, model_id=expected_repo)
     assert cands[0] == "onnx/model_dense_fp16.onnx"
@@ -391,7 +400,7 @@ def test_lean_onnx_preset_metadata_and_offline_local_resolution(
     _assert_zero_torch()
 
 
-def test_windows_crlf_secret_scrubber_regression() -> None:
+def test_windows_crlf_secret_scrubber_regression(tmp_path: Path) -> None:
     gh_tok = "gh" + "p_1234567890abcdefGHIJ"
     aws_key = "AK" + "IAIOSFODNN7EXAMPLE"
     api_key = "sk" + "-proj-AbCdEf1234567890XyZ"
@@ -423,6 +432,13 @@ def test_windows_crlf_secret_scrubber_regression() -> None:
         "ENV_SECRET",
     }
 
+    # Also verify double-CR (`\r\r\n`) produced by naive Windows text-mode CRLF re-encoding is scrubbed cleanly
+    double_cr_doc = f'TOKEN = "{gh_tok}"\r\r\nPASSWORD = "{env_sec}"\r\r\n'
+    scrubbed_dcr, findings_dcr = scrub_secrets(double_cr_doc)
+    assert gh_tok not in scrubbed_dcr
+    assert env_sec not in scrubbed_dcr
+    assert {f["kind"] for f in findings_dcr} == {"GITHUB_TOKEN", "ENV_SECRET"}
+
     ws = KVHawkWorkspace(repo_path=None, mode="lexical", secret_firewall=False)
     try:
         ws.index_files({"cfg.py": f'TOKEN = "{gh_tok}"\r\nPASSWORD = "{env_sec}"\r\n'})
@@ -432,6 +448,19 @@ def test_windows_crlf_secret_scrubber_regression() -> None:
         assert env_sec not in res["spans"][0]["text"]
     finally:
         ws.close()
+
+    # Exact CRLF fixture written via write_bytes on disk
+    crlf_repo = tmp_path / "crlf_repo"
+    crlf_repo.mkdir()
+    (crlf_repo / "cfg.py").write_bytes(f'TOKEN = "{gh_tok}"\r\nPASSWORD = "{env_sec}"\r\n'.encode("utf-8"))
+    ws_disk = KVHawkWorkspace(repo_path=crlf_repo, mode="lexical", secret_firewall=False)
+    try:
+        res_disk = ws_disk.read_many([{"rel_path": "cfg.py"}], detail="full")
+        assert res_disk["secrets_redacted"] >= 2
+        assert gh_tok not in res_disk["spans"][0]["text"]
+        assert env_sec not in res_disk["spans"][0]["text"]
+    finally:
+        ws_disk.close()
     _assert_zero_torch()
 
 
@@ -446,10 +475,18 @@ def test_has_local_onnx_model_hf_repo_id_and_embedder_attrs(
     emb_lean = OnnxInt8Embedder(model_id="lean")
     assert emb_lean.domain == "lean4"
     assert emb_lean.quant_dtype == "fp16"
+    assert emb_lean.input_format == "goal_first"
 
-    emb_lean_repo = OnnxInt8Embedder(model_id="hawktalktech/hawk-embed-lean4-32m")
+    emb_lean_repo = OnnxInt8Embedder(model_id="hawktalktech/hawk-embed-lean4-32m-v2")
     assert emb_lean_repo.domain == "lean4"
     assert emb_lean_repo.quant_dtype == "fp16"
+    assert emb_lean_repo.max_tokens == 512
+
+    emb_lean_v1 = OnnxInt8Embedder(model_id="lean-v1")
+    assert emb_lean_v1.domain == "lean4"
+    assert emb_lean_v1.quant_dtype == "fp16"
+    assert emb_lean_v1.max_tokens == 256
+    assert emb_lean_v1.input_format is None
 
     emb_code = OnnxInt8Embedder(model_id="code")
     assert emb_code.domain == "code"
@@ -474,7 +511,7 @@ def test_has_local_onnx_model_hf_repo_id_and_embedder_attrs(
     def _fake_hf_hub_download(repo_id: str, filename: str, *, local_files_only: bool = False, **_kw) -> str:
         seen_calls.append((repo_id, filename, local_files_only))
         assert local_files_only is True
-        if repo_id == "hawktalktech/hawk-embed-lean4-32m":
+        if repo_id in ("hawktalktech/hawk-embed-lean4-32m", "hawktalktech/hawk-embed-lean4-32m-v2"):
             if filename == "tokenizer.json":
                 return str(tok_f)
             if filename == "onnx/model_dense_fp16.onnx":
@@ -492,8 +529,11 @@ def test_has_local_onnx_model_hf_repo_id_and_embedder_attrs(
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
 
     assert has_local_onnx_model("lean") is True
+    assert has_local_onnx_model("lean-v1") is True
+    assert has_local_onnx_model("hawktalktech/hawk-embed-lean4-32m-v2") is True
     assert has_local_onnx_model("hawktalktech/hawk-embed-lean4-32m") is True
     assert has_local_onnx_model("BAAI/bge-small-en-v1.5") is True
+    assert ("hawktalktech/hawk-embed-lean4-32m-v2", "tokenizer.json", True) in seen_calls
     assert ("hawktalktech/hawk-embed-lean4-32m", "tokenizer.json", True) in seen_calls
     assert ("BAAI/bge-small-en-v1.5", "onnx/model_quantized.onnx", True) in seen_calls
 
@@ -514,7 +554,7 @@ def test_has_local_onnx_model_hf_repo_id_and_embedder_attrs(
     ws_auto = KVHawkWorkspace(repo_path=None, mode="auto", dense_model="lean")
     try:
         assert ws_auto.mode == "hybrid_cpu"
-        assert ws_auto.dense_model == "hawktalktech/hawk-embed-lean4-32m"
+        assert ws_auto.dense_model == "hawktalktech/hawk-embed-lean4-32m-v2"
         assert ws_auto._embedder is not None
         assert ws_auto._embedder.domain == "lean4"
         assert ws_auto._embedder.quant_dtype == "fp16"

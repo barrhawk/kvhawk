@@ -1562,6 +1562,8 @@ def _build_handler_class(
                             loc_kw["include_graph_stubs"] = bool(req.get("include_graph_stubs", False))
                         if "git_recency_boost" in req:
                             loc_kw["git_recency_boost"] = bool(req.get("git_recency_boost", True))
+                        if req.get("reranker") is not None:
+                            loc_kw["reranker"] = req.get("reranker")
                         out = ws_cur.locate(req["query"], **loc_kw)
                         out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/brief":
@@ -1652,6 +1654,8 @@ def _build_handler_class(
                             "max_tokens": req.get("max_tokens"),
                             "rerank": req.get("rerank"),
                         }
+                        if req.get("reranker") is not None:
+                            search_kw["reranker"] = req.get("reranker")
                         if not want_text:
                             try:
                                 out = ws_cur.search(req["query"], include_text=False, **search_kw)
@@ -1929,9 +1933,10 @@ def main():
     ap.add_argument("--unix-socket", default=None, help="Bind local Unix domain socket path instead of TCP host:port")
     ap.add_argument("--repo", default=None, help="Initial repository directory to index")
     ap.add_argument("--mode", default="auto", choices=["auto", "lexical", "hybrid_cpu", "gpu", "mock_triton"])
-    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (bge-small, arctic-xs, arctic-s, minilm, code, lean)")
+    ap.add_argument("--dense-model", default=None, help="Optional CPU dense encoder model ID or preset (bge-small, arctic-xs, arctic-s, minilm, code, lean, lean-v2, lean-v1)")
     ap.add_argument("--dense-max-tokens", type=int, default=None, help="Max token length for CPU ONNX dense encoder")
-    ap.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 / Tier-1.5 cross-encoder reranker (auto, bge-m3, bge-reranker-v2-m3, ms-marco-minilm, off, or model path)")
+    ap.add_argument("--dense-dim", type=int, default=None, help="Optional Matryoshka embedding dimension for CPU ONNX dense encoder (e.g., 384, 256, 128)")
+    ap.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 / Tier-1.5 reranker (auto, minilm, bge-base, bge-m3, bge-reranker-v2-m3, ms-marco-minilm, hawk-colbert-code, hawk-colbert-lean, off, or model path)")
     ap.add_argument("--reranker-top-n", type=int, default=24, help="Candidate pool size sent to Stage-2 cross-encoder reranker")
     ap.add_argument("--selector-adapter", default=None, help="Optional BF16 L15..L34 PEFT safetensors adapter path for Tier-2 GPU selector")
     ap.add_argument("--multi-workspace", action="store_true", help="Enable roots-aware LRU multi-workspace UDS/HTTP multiplexer (~/.kvhawk/workspaces/<repo_hash>/)")
@@ -1980,6 +1985,7 @@ def main():
         secret_firewall=not args.no_secret_firewall,
         secret_policy=args.secret_policy,
         dense_max_tokens=args.dense_max_tokens,
+        dense_dim=args.dense_dim,
         namespace=args.namespace,
         ast_chunking=not args.no_ast,
         use_coreml=args.use_coreml,

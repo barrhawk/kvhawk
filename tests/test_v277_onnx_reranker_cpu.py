@@ -138,8 +138,10 @@ def test_presets_formatting_blending_and_unavailable_fallback(tmp_path: Path) ->
 
     assert ONNX_RERANKER_PRESETS["minilm"][0] == "cross-encoder/ms-marco-MiniLM-L-6-v2"
     assert ONNX_RERANKER_PRESETS["bge-base"][0] == "BAAI/bge-reranker-base"
-    assert ONNX_RERANKER_PRESETS["hawk-code"][0] == "barrhawk/hawk-rerank-code-v1"
-    for key in ("minilm", "bge-base", "hawk-code"):
+    assert ONNX_RERANKER_PRESETS["hawk-code"][0] == "hawktalktech/hawk-colbert-code-lite-v4"
+    assert ONNX_RERANKER_PRESETS["hawk-colbert-code"][0] == "hawktalktech/hawk-colbert-code-lite-v4"
+    assert ONNX_RERANKER_PRESETS["colbert-lite"][0] == "hawktalktech/hawk-colbert-code-lite-v4"
+    for key in ("minilm", "bge-base", "hawk-code", "hawk-colbert-code", "colbert-lite"):
         assert key in ONNX_RERANKER_METADATA
         assert ONNX_RERANKER_METADATA[key]["repo_id"] == ONNX_RERANKER_PRESETS[key][0]
 

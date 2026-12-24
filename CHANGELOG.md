@@ -4,6 +4,21 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.9.0] - 2026-12-23
+
+**CPU-Native Retrieval Trio + Stratum / Contexture / CtrlB-Recall** — Native zero-PyTorch ColBERT & Lean 4 retrieval trio ([`hawktalktech/cpu-native-retrieval`](https://huggingface.co/collections/hawktalktech/cpu-native-retrieval-6b25759d78c9aad0a97a063a)), git co-change graph edges, deterministic proxy tool-supersession pruning, and offline cache / security hardening.
+
+- **CPU-Native Retrieval Trio (`hawktalktech/cpu-native-retrieval`):**
+  - **[`hawk-colbert-code-lite-v4`](https://huggingface.co/hawktalktech/hawk-colbert-code-lite-v4) (`--reranker hawk-colbert-code`, `colbert_reranker.py`):** `43.6 MiB` FP16 ONNX late-interaction code reranker with 4-view (`[SIG]`/`[DOC]`/`[IMP]`/`[BODY]`) chunk representations, `1 KB/chunk` lazy LRU `.npz` cache, and Platt-calibrated adaptive fusion: **`80.0%` R@1 / `0.8524` MRR@10** at **`9.80 ms`** CPU rerank (`+24.0 pp` vs BM25, `+8.0 pp` & `64.5×` faster vs `ms-marco-MiniLM-L-6-v2`).
+  - **[`hawk-embed-lean4-32m-v2`](https://huggingface.co/hawktalktech/hawk-embed-lean4-32m-v2) (`--dense-model lean` / `lean-v2`, `onnx_embedder.py`):** `512`-token Lean 4 / Mathlib4 embedder with `0% [UNK]`, Matryoshka `--dense-dim 384|256|128` support, and `lean-v1` fallback: **`90.0%` R@1 / `97.5%` R@10 / `0.9292` MRR@10**, **`1.94×`** faster indexing vs `v1`, **`+71%`** on LeanExplore & **`+121%`** on MathlibQR.
+  - **[`hawk-colbert-lean4-32m-v2`](https://huggingface.co/hawktalktech/hawk-colbert-lean4-32m-v2) (`--reranker hawk-colbert-lean`, `lean_colbert_reranker.py`):** Token-level weighted ColBERT reranker for Lean 4 / Mathlib4 with lossless SQ8 (`1.97×` smaller) token cache and `z50` fusion: **`92.5%` R@1 / `97.5%` R@5 / `0.9458` MRR@10**, ranking **`#1` overall** on LeanExplore (`0.7138`) & MathlibQR (`0.3340`).
+- **Context Engine & Proxy (`cochange_graph.py`, `context_pruner.py`, `agent_kits/`):**
+  - **Git Co-Change Graph Edges (`Stratum`):** Temporal git co-change edges (`relation="co_change"`) wired into 1-hop AST symbol stubs with `.kvhawkignore`, `.env`, lockfile, and git-worktree safety guards.
+  - **Tool-Supersession Context Pruner (`Contexture`):** Deterministic tool-output supersession pruner in `kvhawk proxy` emitting `X-KVHawk-Superseded-Pruned` telemetry headers.
+  - **Post-Compaction Recall Rule (`CtrlB-Recall`):** Standing post-compaction memory recall instructions (`kvhawk_recall`) wired into MCP `initialize` and local agent system prompts.
+- **CLI, Offline Cache, Security & CI Hardening:**
+  - Wired `--dense-dim` across `cli`, `mcp`, `server`, `local_daemon`, and `images`; added `kvhawk model pull` support for all embedder and reranker presets; forwarded `search --use-daemon --reranker`; unified offline model cache (`KVHAWK_MODEL_CACHE` / `KVHAWK_ONNX_CACHE`); hardened read-only `.kvhawk/` & `NaN`/`Inf` numeric safety, outbound `secret_scrubber` edge cases, and Linux/macOS/Windows CI stability.
+
 ## [2.8.1] - 2026-12-22
 
 **DrinkingLean** — Native Lean 4 / Mathlib4 MCP support + custom 32M zero-torch CPU ONNX embedder (`hawktalktech/hawk-embed-lean4-32m`).

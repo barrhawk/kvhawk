@@ -81,6 +81,7 @@ def test_integrations(tmp_path):
     mod = _load(ROOT / "integrations" / "open-webui-kvhawk.py", "owui_kvhawk")
     t = mod.Tools()
     t.valves.repo_path = str(tmp_path)
+    t.valves.mode = "lexical"
     assert isinstance(t.kvhawk_brief("foo"), str)
     y = (ROOT / "integrations/hermes-plugin-kvhawk/plugin.yaml").read_text(encoding="utf-8")
     kv = dict(ln.split(": ", 1) for ln in y.splitlines() if ": " in ln)

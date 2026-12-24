@@ -91,12 +91,27 @@ from .onnx_embedder import (
     resolve_onnx_model_spec,
     resolve_reranker_model_spec,
 )
+from .colbert_reranker import (
+    DEFAULT_CACHE_FILENAME,
+    ColBertCodeReranker,
+    default_colbert_cache_path,
+)
+from .lean_colbert_reranker import (
+    DEFAULT_LEAN_CACHE_FILENAME,
+    DEFAULT_LEAN_FP16_CACHE_FILENAME,
+    ColBertLeanReranker,
+    default_lean_colbert_cache_path,
+)
 from .onnx_reranker import (
     ONNX_RERANKER_PRESETS,
     OnnxCrossEncoderReranker as Step1OnnxReranker,
+    _PRESET_ALIASES,
     blend_rerank_scores,
+    create_onnx_reranker,
     env_reranker_spec,
     format_rerank_candidate,
+    is_colbert_reranker_spec,
+    is_lean_colbert_reranker_spec,
     is_reranker_available,
     reranker_model_label,
     resolve_onnx_reranker_spec,
@@ -590,7 +605,7 @@ def _materialize_inline_files(dest_dir: Path, files: dict[str, str]) -> Path:
         rel = _sanitize_rel_path(rel_raw)
         dst = dest_dir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(str(content), encoding="utf-8")
+        dst.write_bytes(str(content).encode("utf-8"))
     return dest_dir
 
 
@@ -1404,6 +1419,7 @@ class KVHawkWorkspace:
         secret_firewall: bool = True,
         secret_policy: str = "block",
         dense_max_tokens: int | None = None,
+        dense_dim: int | None = None,
         compact_tombstone_ratio: float = 0.25,
         compact_diff_ratio: float = 0.25,
         compact_min_delta_files: int = 32,
@@ -1450,6 +1466,12 @@ class KVHawkWorkspace:
         eff_dense = dense_model if dense_model is not None else env_dense
         self._explicit_dense_model = eff_dense is not None
         self._explicit_dense_max_tokens = dense_max_tokens is not None
+        raw_dense_dim = dense_dim
+        if raw_dense_dim is None:
+            env_ddim = os.environ.get("KVHAWK_DENSE_DIM", "").strip()
+            if env_ddim:
+                raw_dense_dim = int(env_ddim)
+        self.dense_dim: int | None = int(raw_dense_dim) if raw_dense_dim is not None else None
         raw_dense = eff_dense or (DEFAULT_ONNX_MODEL if self.mode == "hybrid_cpu" else None)
         if raw_dense:
             resolved_dense, resolved_max_tok = resolve_onnx_model_spec(raw_dense, dense_max_tokens)
@@ -1546,6 +1568,8 @@ class KVHawkWorkspace:
         self._session_delta = SessionDeltaCursor()
         self._git_recency_cache: tuple[float, dict[str, float]] | None = None
         self._git_recency_lock = threading.Lock()
+        self._cochange_graph: Any = None
+        self._cochange_lock = threading.Lock()
 
         self._embedder: OnnxInt8Embedder | None = (
             OnnxInt8Embedder(
@@ -1554,6 +1578,7 @@ class KVHawkWorkspace:
                 use_coreml=self.use_coreml,
                 accelerator=self.accelerator,
                 openvino_device=self.openvino_device,
+                dim=self.dense_dim,
             )
             if self.mode == "hybrid_cpu"
             else None
@@ -1572,19 +1597,28 @@ class KVHawkWorkspace:
         self._reranker_top_n = max(4, int(reranker_top_n))
         self._reranker_cache: dict[tuple[str, int | None], Any] = {}
         self._reranker_cache_lock = threading.Lock()
+        self._reranker_uses_ws_cache: bool = True
         if reranker is None:
             reranker = env_reranker_spec()
         if reranker is not None and not isinstance(reranker, (str, bool, Path)) and is_reranker_available(reranker):
             self._reranker: Any = reranker
+            if isinstance(self._reranker, (ColBertLeanReranker, ColBertCodeReranker)):
+                if self._reranker.cache_path is not None:
+                    self._reranker_uses_ws_cache = False
+                elif self.persist_enabled and self._persist_dir is not None:
+                    self._reranker.rebind_cache(self._colbert_cache_path_for_reranker(self._reranker))
         else:
             raw_rr_str = str(reranker).strip() if isinstance(reranker, (str, Path)) else ""
             raw_rr_low = raw_rr_str.lower()
             is_step1_reranker = bool(
                 isinstance(reranker, Path)
+                or is_lean_colbert_reranker_spec(reranker)
+                or is_colbert_reranker_spec(reranker)
                 or (
                     isinstance(reranker, str)
                     and (
                         raw_rr_low in ONNX_RERANKER_PRESETS
+                        or raw_rr_low in _PRESET_ALIASES
                         or raw_rr_low.endswith(".onnx")
                         or (raw_rr_str and Path(raw_rr_str).expanduser().is_file())
                     )
@@ -2220,6 +2254,7 @@ class KVHawkWorkspace:
                             use_coreml=self.use_coreml,
                             accelerator=self.accelerator,
                             openvino_device=self.openvino_device,
+                            dim=self.dense_dim,
                         )
                         self._cpu_dense = _CpuDenseIndex(self._embedder, default_namespace=self.default_namespace)
                 except Exception:
@@ -2331,6 +2366,8 @@ class KVHawkWorkspace:
             self._reset_store(stop_watcher_flag=not keep_existing_watcher)
             self.repo_path = root
             self._warm_git_recency_map()
+            with self._cochange_lock:
+                self._cochange_graph = None
 
             if self.persist_enabled:
                 self._persist_dir = self._explicit_cache_dir or (root / ".kvhawk")
@@ -2339,6 +2376,7 @@ class KVHawkWorkspace:
             else:
                 self._persist_dir = None
                 self._blob_cache = ContentBlobCache(self._shard_root / "blobs")
+            self._rebind_workspace_reranker_caches()
 
             self._firewall = IgnoreFirewall(root if root.is_dir() else root.parent, block_secrets=self.secret_firewall_enabled)
 
@@ -3155,19 +3193,65 @@ class KVHawkWorkspace:
         tail_scaled = [(min_head - 1e-4 - i * 1e-6, bid) for i, (_sc, bid) in enumerate(tail)]
         return blended + tail_scaled, rr_ms, True
 
+    def _colbert_cache_base_dir(self) -> Path | None:
+        if not self.persist_enabled:
+            return None
+        if self._persist_dir is not None:
+            return self._persist_dir
+        if self.repo_path is not None:
+            return self.repo_path / ".kvhawk"
+        return None
+
+    def _colbert_cache_path_for_reranker(self, rr: Any) -> Path | None:
+        base_dir = self._colbert_cache_base_dir()
+        if base_dir is None:
+            return None
+        if isinstance(rr, ColBertLeanReranker):
+            q = str(getattr(rr, "quant", "sq8") or "sq8").strip().lower()
+            fname = DEFAULT_LEAN_CACHE_FILENAME if q == "sq8" else DEFAULT_LEAN_FP16_CACHE_FILENAME
+            return base_dir / fname
+        if isinstance(rr, ColBertCodeReranker):
+            d = int(getattr(rr, "dim", 128) or 128)
+            fname = DEFAULT_CACHE_FILENAME if d == 128 else f"colbert_code_v4_d{d}_cache.npz"
+            return base_dir / fname
+        return None
+
+    def _rebind_workspace_reranker_caches(self) -> None:
+        if self._reranker_uses_ws_cache and isinstance(
+            self._reranker, (ColBertLeanReranker, ColBertCodeReranker)
+        ):
+            self._reranker.rebind_cache(self._colbert_cache_path_for_reranker(self._reranker))
+        with self._reranker_cache_lock:
+            for rr in self._reranker_cache.values():
+                if isinstance(rr, (ColBertLeanReranker, ColBertCodeReranker)):
+                    rr.rebind_cache(self._colbert_cache_path_for_reranker(rr))
+
     def _get_or_create_step1_reranker(
         self,
         spec: str | Path,
         max_tokens: int | None = None,
-    ) -> Step1OnnxReranker:
-        """Return a cached `Step1OnnxReranker` instance so repeated `locate()` calls reuse the ONNX session."""
+    ) -> Any:
+        """Return a cached ONNX reranker (`ColBertLeanReranker`, `ColBertCodeReranker`, or `Step1OnnxReranker`)."""
         norm_spec = str(spec).strip()
         resolved = resolve_onnx_reranker_spec(norm_spec, max_tokens=max_tokens)
         cache_key: tuple[str, int | None] = resolved if resolved is not None else (norm_spec, max_tokens)
         with self._reranker_cache_lock:
             cached = self._reranker_cache.get(cache_key)
             if cached is None:
-                cached = Step1OnnxReranker(norm_spec, max_tokens=max_tokens)
+                colbert_cache: Path | None = None
+                is_lean_cb = is_lean_colbert_reranker_spec(norm_spec)
+                is_code_cb = is_colbert_reranker_spec(norm_spec)
+                if (is_lean_cb or is_code_cb) and self.persist_enabled:
+                    base_dir = self._colbert_cache_base_dir()
+                    if base_dir is not None:
+                        colbert_cache = base_dir / (
+                            DEFAULT_LEAN_CACHE_FILENAME if is_lean_cb else DEFAULT_CACHE_FILENAME
+                        )
+                cached = create_onnx_reranker(
+                    norm_spec,
+                    max_tokens=max_tokens,
+                    cache_path=colbert_cache,
+                )
                 self._reranker_cache[cache_key] = cached
             return cached
 
@@ -3180,14 +3264,13 @@ class KVHawkWorkspace:
         top_k: int = 16,
         alpha: float = 0.75,
     ) -> tuple[list[tuple[float, int]], float, bool, str, dict[int, dict[str, Any]]]:
-        """Run zero-torch cross-encoder reranking over top-K candidates using compact AST+sig snippets."""
+        """Run zero-torch reranking over top-K candidates (ColBERT-Lite 4-view or cross-encoder)."""
         if not scored_bids or active_rr is None or not is_reranker_available(active_rr):
             return scored_bids, 0.0, False, "unavailable", {}
         k = max(1, min(len(scored_bids), int(top_k)))
         head = scored_bids[:k]
         tail = scored_bids[k:]
         head_cands: list[dict[str, Any]] = []
-        passages: list[str] = []
         for sc_i, bid in head:
             if bid in self.blocks:
                 bm = self.blocks[bid]
@@ -3211,8 +3294,32 @@ class KVHawkWorkspace:
                     "score": float(sc_i),
                 }
             head_cands.append(cand)
-            passages.append(format_rerank_candidate(cand, max_chars=960))
 
+        if (
+            isinstance(active_rr, (ColBertCodeReranker, ColBertLeanReranker))
+            or getattr(active_rr, "kind", None) in ("colbert_4view", "colbert_lean_tok")
+        ):
+            tr0 = time.perf_counter()
+            blended_head = active_rr.rerank(query, head_cands, top_k=len(head_cands))
+            rr_ms = round((time.perf_counter() - tr0) * 1000.0, 3)
+            if getattr(active_rr, "last_status", "") != "applied" or len(blended_head) != len(head_cands):
+                return scored_bids, rr_ms, False, "unavailable", {}
+            reranked_head = [(float(c["score"]), int(c["block_id"])) for c in blended_head]
+            min_head = reranked_head[-1][0] if reranked_head else 0.0
+            tail_scaled = [(min_head - 1e-4 - i * 1e-6, bid) for i, (_sc, bid) in enumerate(tail)]
+            meta_by_bid = {
+                int(c["block_id"]): {
+                    "stage1_score": c["stage1_score"],
+                    "colbert_maxsim": c.get("colbert_maxsim"),
+                    "rerank_logit": c["rerank_logit"],
+                    "rerank_score": c["rerank_score"],
+                    "fusion_mode": c.get("fusion_mode"),
+                }
+                for c in blended_head
+            }
+            return reranked_head + tail_scaled, rr_ms, True, "applied", meta_by_bid
+
+        passages = [format_rerank_candidate(cand, max_chars=960) for cand in head_cands]
         tr0 = time.perf_counter()
         logits = score_reranker_pairs(active_rr, query, passages)
         rr_ms = round((time.perf_counter() - tr0) * 1000.0, 3)
@@ -4088,6 +4195,7 @@ class KVHawkWorkspace:
                 skip_exact_fastpath = bool(
                     active_rr is not None
                     and not is_hash_rr
+                    and not is_lean_tactic
                     and rerank is not True
                     and (
                         (skip_rerank_on_exact_hit and (unambiguous_stack or unambiguous_sym or unambiguous_l1_ident))
@@ -4168,6 +4276,7 @@ class KVHawkWorkspace:
                         blocks=self.blocks,
                         max_stubs=8,
                         mount_names=routed_mounts,
+                        cochange_graph=self._get_cochange_graph(),
                     )
                 srv_ms = round((time.perf_counter() - t_req0) * 1000.0, 2)
                 out_loc = {
@@ -5412,6 +5521,7 @@ class KVHawkWorkspace:
                         allowed_bids=allowed_bids,
                         blocks=self.blocks,
                         max_stubs=8,
+                        cochange_graph=self._get_cochange_graph(),
                     )
                     if seed_bids
                     else []
@@ -5537,6 +5647,7 @@ class KVHawkWorkspace:
         ast_kind: str | list[str] | None = None,
         max_tokens: int | None = None,
         rerank: bool | None = None,
+        reranker: Any = None,
         include_text: bool = True,
         compact: bool = False,
     ) -> dict:
@@ -5591,6 +5702,7 @@ class KVHawkWorkspace:
                 include_tests=include_tests,
                 ast_kind=ast_kind,
                 rerank=rerank,
+                reranker=reranker,
             )
             if want_text:
                 loc["context_packet"] = _format_context_packet(query, loc["hits"], max_tokens=max_tokens)
@@ -7148,6 +7260,16 @@ class KVHawkWorkspace:
             self._watcher.stop()
             self._watcher = None
 
+    def _get_cochange_graph(self) -> Any:
+        if self.repo_path is None:
+            return None
+        from .cochange_graph import GitCoChangeGraph
+
+        with self._cochange_lock:
+            if self._cochange_graph is None or self._cochange_graph.is_expired():
+                self._cochange_graph = GitCoChangeGraph.from_repo(self.repo_path)
+            return self._cochange_graph
+
     def stats(self, *, verbose: bool = False) -> dict:
         with self._rlock:
             carts = sorted(
@@ -7157,6 +7279,7 @@ class KVHawkWorkspace:
             )
             n_total = len(self.blocks)
             n_tomb_active = sum(1 for tb in self.tombstones if tb in self.blocks)
+            co_graph = self._get_cochange_graph()
             return {
                 "mode": self.mode,
                 "device": self.device_str,
@@ -7170,9 +7293,15 @@ class KVHawkWorkspace:
                 "layers": self.list_layers(verbose=verbose),
                 "dense_model": self.dense_model,
                 "dense_max_tokens": int(self.dense_max_tokens),
+                "dense_dim": int(self._embedder.vector_dim) if self._embedder is not None else 0,
                 "dense_backend": ("onnx_int8" if (self._embedder and not self._embedder.is_hash_test) else (self.dense_model or "none")),
                 "reranker_model": reranker_model_label(self._reranker) if is_reranker_available(self._reranker) else None,
                 "reranker_active": is_reranker_available(self._reranker),
+                "reranker_loaded": (
+                    bool(getattr(self._reranker, "is_loaded", getattr(self._reranker, "_sess", None) is not None))
+                    if self._reranker is not None
+                    else False
+                ),
                 "selector_adapter": self.selector_adapter,
                 "selector_adapter_loaded": bool(self._selector_adapter_loaded),
                 "persist_dir": str(self._persist_dir) if self._persist_dir else None,
@@ -7190,6 +7319,7 @@ class KVHawkWorkspace:
                 "ast_parsed_files": self.ast_parsed_files,
                 "n_symbols": self._sym_graph.symbol_count,
                 "n_graph_edges": self._sym_graph.n_edges,
+                "co_change_edges": int(co_graph.n_edges) if co_graph is not None else 0,
                 "watcher_active": bool(self._watcher and self._watcher.active),
                 "watcher_stats": self._watcher.stats() if self._watcher is not None else None,
                 "store_stats": self._store.stats() if self._store is not None else None,

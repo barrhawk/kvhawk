@@ -3,7 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/kvhawk?color=0ea5e9&label=PyPI)](https://pypi.org/project/kvhawk/)
 [![PyPI Downloads](https://img.shields.io/pypi/dm/kvhawk?color=10b981&label=downloads)](https://pypi.org/project/kvhawk/)
 [![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v2.8.1%20DrinkingLean%20%2B%20Gen--2%20Context%20Engine%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.9.0%20CPU--Native%20Retrieval%20Trio%20%2B%20Context%20Engine%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
@@ -14,7 +14,7 @@ Mount, patch, fork, inhibit, and hand off live AI working memory, from zero-GPU 
 
 ---
 
-**v2.8.1 — DrinkingLean (Native Lean 4 / Mathlib4 MCP + `hawktalktech/hawk-embed-lean4-32m`) · Gen-2 Context Engine (`edit_symbol` + Secret Scrubbing + `kvhawk pack` + Git Hooks) · Zero-GPU AST Symbol-Graph + Merkle Delta (`98–99.5%` Token Savings) · Gemma-4 GBNF + `kvhawk proxy` · AES-256-GCM Sticky-Taint + `kvhawk top` Live SSE**
+**v2.9.0 — CPU-Native Retrieval Trio (`hawk-colbert-code`, `lean` v2, `hawk-colbert-lean`) + Stratum / Contexture / CtrlB-Recall · DrinkingLean (Lean 4 / Mathlib4 MCP) · Gen-2 Context Engine (`edit_symbol` + Secret Scrubbing + `kvhawk pack` + Git Hooks) · Zero-GPU AST Symbol-Graph + Merkle Delta (`98–99.5%` Token Savings) · Gemma-4 GBNF + `kvhawk proxy` · AES-256-GCM Sticky-Taint + `kvhawk top` Live SSE**
 
 ## 30-Second Daily Driver (0 GPU — Cloud CLIs & Local AIs)
 
@@ -74,6 +74,9 @@ kvhawk pack --max-tokens 16000 --copy             # pack .kvhawkignore-filtered 
 kvhawk top                                        # live SSE telemetry + multi-agent Tab switcher (--demo1/2/3, --popthehood)
 kvhawk statusline --format plain                  # 1-line token-savings ticker (Claude Code / tmux / Starship / JSON)
 kvhawk scope add src/                             # pin monorepo hot subdir (1.35x boost); `kvhawk scope . --out brain.html`
+KVHAWK_RERANKER=hawk-colbert-code kvhawk brief "fix login timeout"  # 9.8 ms CPU ColBERT-Code-Lite v4 reranking
+kvhawk model pull hawk-colbert-code                       # pre-fetch offline CPU ONNX weights
+kvhawk init --dense-model lean --dense-dim 128 --write    # Lean 4 / Mathlib4 512t Matryoshka v2 preset
 KVHAWK_RERANKER=minilm kvhawk brief "fix login timeout"  # optional zero-torch ONNX cross-encoder reranking
 kvhawk handoff "auth half done" --to codex   # signed handoff (`kvhawk pickup --agent codex`)
 kvhawk test --base main --run          # run only AST-impacted tests (`kvhawk check --base main`)
@@ -110,9 +113,16 @@ Every time you switch models, restart a coding session, or hand off a task betwe
 - **Fork and roll back in microseconds:** Spawn isolated copy-on-write agent branches in `25–44 µs` without duplicating VRAM.
 - **Zero-GPU local runtime + skeptic auditor included:** `pip install kvhawk` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`) and MCP server with zero PyTorch dependency; cloning the repo also includes the zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
 
-### What is new in `v2.8.1` & Plato's Light (`v2.4.5`–`v2.8.1`)
+### What is new in `v2.9.0` & Plato's Light (`v2.4.5`–`v2.9.0`)
 
-`v2.8.1` (**DrinkingLean**) adds zero-dependency **Lean 4 / Mathlib4** AST symbol-graph MCP support and the **`hawktalktech/hawk-embed-lean4-32m`** CPU ONNX preset (`60.0%` R@1 / `88.0%` R@5 / `91.0%` R@10 / `0.7124` MRR@10, `0.00% [UNK]`, `56.1 ms` p50 on 100 LeanDojo `novel_premises` queries), universal offline HF cache resolution (`HF_HUB_OFFLINE=1`), and Windows CRLF secret-scrubbing hardening on top of the `v2.8.0` **Gen-2 Context Engine**, Gemma-4 native GBNF tooling, AES-256-GCM sticky-taint security, 1-hop AST symbol-graph & Merkle delta context packing, transparent local-LLM proxying, and live SSE multi-agent telemetry:
+`v2.9.0` ships the **[`hawktalktech/cpu-native-retrieval`](https://huggingface.co/collections/hawktalktech/cpu-native-retrieval-6b25759d78c9aad0a97a063a)** zero-PyTorch ONNX trio alongside **Stratum** git co-change graph edges (`relation="co_change"`), **Contexture** deterministic tool-supersession pruning in `kvhawk proxy` (`X-KVHawk-Superseded-Pruned`), **CtrlB-Recall** standing post-compaction memory recall, unified offline caching (`KVHAWK_MODEL_CACHE` / `KVHAWK_ONNX_CACHE`), `--dense-dim` Matryoshka support across CLI/MCP/daemon, and `kvhawk model pull` for all embedders and rerankers:
+
+- **CPU-Native Retrieval Trio (`hawktalktech/cpu-native-retrieval`):**
+  - **[`hawk-colbert-code-lite-v4`](https://huggingface.co/hawktalktech/hawk-colbert-code-lite-v4) (`--reranker hawk-colbert-code`):** `43.6 MiB` FP16 ONNX 4-view (`[SIG]`/`[DOC]`/`[IMP]`/`[BODY]`) late-interaction code reranker with `1 KB/chunk` lazy LRU `.npz` cache and Platt-calibrated fusion (**`80.0%` R@1 / `0.8524` MRR@10** at **`9.80 ms`** CPU rerank; `+24.0 pp` vs BM25, `+8.0 pp` & **`64.5×` faster** vs `ms-marco-MiniLM-L-6-v2`).
+  - **[`hawk-embed-lean4-32m-v2`](https://huggingface.co/hawktalktech/hawk-embed-lean4-32m-v2) (`--dense-model lean` / `lean-v2`):** `512`-token Lean 4 / Mathlib4 embedder with `0% [UNK]`, Matryoshka `--dense-dim 384|256|128`, and `lean-v1` fallback (**`90.0%` R@1 / `97.5%` R@10 / `0.9292` MRR@10**, **`1.94×` faster** indexing vs `v1`, **`+71%`** LeanExplore / **`+121%`** MathlibQR).
+  - **[`hawk-colbert-lean4-32m-v2`](https://huggingface.co/hawktalktech/hawk-colbert-lean4-32m-v2) (`--reranker hawk-colbert-lean`):** Token-level weighted ColBERT reranker with lossless SQ8 (`1.97×` smaller) cache and `z50` fusion (**`92.5%` R@1 / `97.5%` R@5 / `0.9458` MRR@10**, **`#1` overall** on LeanExplore `0.7138` & MathlibQR `0.3340`).
+
+`v2.8.1` (**DrinkingLean**) added zero-dependency **Lean 4 / Mathlib4** AST symbol-graph MCP support and the **`hawktalktech/hawk-embed-lean4-32m`** CPU ONNX preset (`60.0%` R@1 / `88.0%` R@5 / `91.0%` R@10 / `0.7124` MRR@10, `0.00% [UNK]`, `56.1 ms` p50 on 100 LeanDojo `novel_premises` queries), universal offline HF cache resolution (`HF_HUB_OFFLINE=1`), and Windows CRLF secret-scrubbing hardening on top of the `v2.8.0` **Gen-2 Context Engine**, Gemma-4 native GBNF tooling, AES-256-GCM sticky-taint security, 1-hop AST symbol-graph & Merkle delta context packing, transparent local-LLM proxying, and live SSE multi-agent telemetry:
 
 - **Gen-2 Context Engine — Surgical Edit-by-Symbol, Find-References, Outbound Secret Scrubbing, `kvhawk pack`, Silent Git Hooks & `2.92×` Faster Boot (`v2.8.0`, `src/kvhawk/{symbol_edit,secret_scrubber,pack_cmd,git_hooks}.py`):** `kvhawk_edit_symbol` edits `func` / `Class` / `Class.method` spans atomically with Python AST syntax rollback guard and `kvhawk_find_references` finds definitions + cross-file call sites; outbound secret scrubbing (`[REDACTED:GITHUB_TOKEN]`, `[REDACTED:AWS_KEY]`, `[REDACTED:API_KEY]`, `[REDACTED:PRIVATE_KEY]`, `[REDACTED:JWT]`, `[REDACTED:ENV_SECRET]`, opt-out `KVHAWK_SCRUB_SECRETS=0`) protects `read_many` and `kvhawk proxy` (`X-KVHawk-Secrets-Redacted`); `kvhawk pack [--max-tokens 16000] [--detail skeleton|focused|full] [--copy]` exports `.kvhawkignore`-filtered, secret-scrubbed repo packs; `kvhawk init --git-hooks` / `kvhawk up --auto --git-hooks` installs idempotent, non-destructive `post-commit` / `post-checkout` refresh hooks; plus `2.92×` faster cold boot (vectorized `NumpyTokenTLB._build()`, `>256 KB` non-code blob skip, offline-safe `mode="auto"`), cached `Step1OnnxReranker` (`platt_T`/`platt_b` + `rank_rrf`), and `tokenizers>=1.0.0` compatibility.
 - **Lean 4 / Mathlib4 ("DrinkingLean") Native MCP & ONNX Preset ([`hawktalktech/hawk-embed-lean4-32m`](https://huggingface.co/hawktalktech/hawk-embed-lean4-32m)):** First-class `.lean` declaration chunking, `namespace ... end` qualified symbol resolution (`Foo.Bar.my_theorem`), proof-body collapsing after `:= by` / `:=` (`detail="skeleton"|"focused"` with **`91.6–94.8%` `.lean` prompt token savings**), 1-hop `import` & theorem stubs, `kvhawk_find_references`, and `kvhawk_edit_symbol`, paired with the `--dense-model lean` / `KVHAWK_DENSE_MODEL=lean` ONNX preset (`dim=384`, `mrl_dim=256`, **`0.000% [UNK]`** on Lean 4 Unicode, `eval_sub1000` beating `BM25`/`bge-small`/`MiniLM`, and **`13.5×` smaller / `23.2×` faster CPU** vs `ReProver`).
@@ -401,10 +411,10 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 
 ```bibtex
 @software{kvhawk2026,
-  title   = {KVHawk v2.8.1: Latent Memory as Programmatic State — DrinkingLean (Lean 4 / Mathlib4 MCP), Gen-2 Context Engine, Zero-GPU Daily Driver, Gemma-4 GBNF, Sticky-Taint Guard & Plato's Light},
+  title   = {KVHawk v2.9.0: Latent Memory as Programmatic State — CPU-Native Retrieval Trio (ColBERT-Code-Lite v4, Lean4 v2 Duo), Stratum/Contexture/CtrlB, DrinkingLean, Gen-2 Context Engine & Plato's Light},
   author  = {KVHawk Contributors (barrhawk)},
   year    = {2026},
-  version = {2.8.1},
+  version = {2.9.0},
   url     = {https://github.com/barrhawk/kvhawk},
   license = {Apache-2.0}
 }

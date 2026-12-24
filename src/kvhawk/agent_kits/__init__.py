@@ -24,6 +24,8 @@ MCP_INSTRUCTIONS = (
     "or kvhawk_preflight for both in one call; run only those tests first.\n"
     "4. Memory: kvhawk_remember(fact, key) for durable repo invariants, kvhawk_recall(query) at session start.\n"
     "5. Switching agent/session: kvhawk_handoff(from_agent, to_agent, task, note) then kvhawk_pickup(agent_id).\n"
+    "6. Post-compaction recall: after any context compaction/summary, NEVER guess exact commands, file paths, "
+    "error strings, or numbers from summary prose—call kvhawk_locate / kvhawk_read_many first to ground exact details.\n"
     "Prefer small top_k/max_tokens, re-search instead of re-reading, and cite file:line from results."
 )
 
@@ -253,6 +255,7 @@ def render_local_system_prompt() -> str:
         "and report which tests to run.\n"
         "5. Save durable facts with kvhawk_remember(fact, key); recall them with kvhawk_recall(query).\n"
         "6. To pass work to another agent use kvhawk_handoff, then kvhawk_pickup.\n"
+        "7. After context compaction/summary, never guess commands, paths, errors, or numbers—call kvhawk_locate / kvhawk_read_many first.\n"
         "Keep every retrieval small: top_k 4, max_tokens 500. Re-search rather than re-reading."
     )
 

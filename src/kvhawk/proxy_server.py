@@ -31,7 +31,9 @@ def estimate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4)
 
 
-def _extract_message_text(msg: Mapping[str, Any]) -> str:
+def _extract_message_text(msg: Any) -> str:
+    if not isinstance(msg, Mapping):
+        return "" if msg is None else str(msg)
     content = msg.get("content")
     if isinstance(content, str):
         return content
@@ -40,7 +42,7 @@ def _extract_message_text(msg: Mapping[str, Any]) -> str:
         for item in content:
             if isinstance(item, str):
                 parts.append(item)
-            elif isinstance(item, dict):
+            elif isinstance(item, Mapping):
                 txt = item.get("text")
                 if isinstance(txt, str):
                     parts.append(txt)
@@ -50,13 +52,42 @@ def _extract_message_text(msg: Mapping[str, Any]) -> str:
     return str(content)
 
 
-def _set_message_text(msg: dict[str, Any], new_text: str) -> dict[str, Any]:
-    out = copy.deepcopy(msg)
+def _set_message_text(msg: Any, new_text: str) -> Any:
+    if not isinstance(msg, Mapping):
+        return copy.deepcopy(msg)
+    out = copy.deepcopy(dict(msg))
+    content = out.get("content")
+    if isinstance(content, list):
+        def _is_text_blk(blk: Any) -> bool:
+            if isinstance(blk, str):
+                return True
+            if isinstance(blk, Mapping):
+                btype = str(blk.get("type") or "").lower()
+                return btype == "text" or (not btype and isinstance(blk.get("text"), str))
+            return False
+
+        has_non_text = any(not _is_text_blk(blk) for blk in content)
+        if has_non_text:
+            new_blocks: list[Any] = []
+            inserted = False
+            for blk in content:
+                if _is_text_blk(blk):
+                    if not inserted:
+                        new_blocks.append({"type": "text", "text": new_text})
+                        inserted = True
+                else:
+                    new_blocks.append(blk)
+            if not inserted and new_text:
+                new_blocks.insert(0, {"type": "text", "text": new_text})
+            out["content"] = new_blocks
+            return out
     out["content"] = new_text
     return out
 
 
-def _estimate_message_tokens(msg: Mapping[str, Any]) -> int:
+def _estimate_message_tokens(msg: Any) -> int:
+    if not isinstance(msg, Mapping):
+        return 0 if msg is None else estimate_tokens(str(msg))
     # Include a small per-message framing overhead (~4 tokens)
     return 4 + estimate_tokens(_extract_message_text(msg))
 
@@ -104,10 +135,13 @@ def compact_prompt_to_budget(prompt: str, max_ctx: int) -> tuple[str, dict[str, 
 def compact_messages_to_budget(
     messages: Sequence[Mapping[str, Any]],
     max_ctx: int,
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
+) -> tuple[list[Any], dict[str, int]]:
     """Compact/page oversized middle messages while preserving system prompt + latest user turn."""
     budget = max(32, int(max_ctx))
-    msgs = [copy.deepcopy(dict(m)) for m in messages]
+    msgs: list[Any] = [
+        copy.deepcopy(dict(m)) if isinstance(m, Mapping) else copy.deepcopy(m)
+        for m in messages
+    ]
     raw_tokens = sum(_estimate_message_tokens(m) for m in msgs)
     if raw_tokens <= budget or not msgs:
         return msgs, {
@@ -121,12 +155,17 @@ def compact_messages_to_budget(
 
     # Partition into: leading system/developer prompts, middle history, and latest user turn (+ trailing msgs if any)
     sys_end = 0
-    while sys_end < len(msgs) and str(msgs[sys_end].get("role") or "").lower() in ("system", "developer"):
+    while (
+        sys_end < len(msgs)
+        and isinstance(msgs[sys_end], Mapping)
+        and str(msgs[sys_end].get("role") or "").lower() in ("system", "developer")
+    ):
         sys_end += 1
 
     last_user_idx: int | None = None
     for idx in range(len(msgs) - 1, sys_end - 1, -1):
-        if str(msgs[idx].get("role") or "").lower() == "user":
+        m_idx = msgs[idx]
+        if isinstance(m_idx, Mapping) and str(m_idx.get("role") or "").lower() == "user":
             last_user_idx = idx
             break
     if last_user_idx is None:
@@ -139,7 +178,7 @@ def compact_messages_to_budget(
     compacted_turns = 0
     dropped_turns = 0
 
-    def _total(s: list[dict[str, Any]], m: list[dict[str, Any]], t: list[dict[str, Any]]) -> int:
+    def _total(s: list[Any], m: list[Any], t: list[Any]) -> int:
         return sum(_estimate_message_tokens(x) for x in s) + sum(_estimate_message_tokens(x) for x in m) + sum(
             _estimate_message_tokens(x) for x in t
         )
@@ -149,8 +188,11 @@ def compact_messages_to_budget(
         pinned_toks = sum(_estimate_message_tokens(x) for x in system_msgs) + sum(_estimate_message_tokens(x) for x in tail_msgs)
         mid_budget = max(0, budget - pinned_toks)
         per_msg_cap = max(48, mid_budget // max(1, len(middle_msgs))) if mid_budget > 0 else 48
-        new_mid: list[dict[str, Any]] = []
+        new_mid: list[Any] = []
         for m in middle_msgs:
+            if not isinstance(m, Mapping):
+                new_mid.append(m)
+                continue
             mt = _estimate_message_tokens(m)
             if mt > per_msg_cap:
                 txt = _extract_message_text(m)
@@ -182,8 +224,11 @@ def compact_messages_to_budget(
         sys_toks = sum(_estimate_message_tokens(x) for x in system_msgs)
         avail_tail = max(32, budget - sys_toks)
         per_tail = max(24, avail_tail // len(tail_msgs))
-        new_tail: list[dict[str, Any]] = []
+        new_tail: list[Any] = []
         for m in tail_msgs:
+            if not isinstance(m, Mapping):
+                new_tail.append(m)
+                continue
             if _estimate_message_tokens(m) > per_tail:
                 txt = _extract_message_text(m)
                 new_tail.append(_set_message_text(m, compact_text_middle(txt, max(20, per_tail - 4))))
@@ -197,8 +242,11 @@ def compact_messages_to_budget(
         tail_toks = sum(_estimate_message_tokens(x) for x in tail_msgs)
         avail_sys = max(24, budget - tail_toks)
         per_sys = max(20, avail_sys // len(system_msgs))
-        new_sys: list[dict[str, Any]] = []
+        new_sys: list[Any] = []
         for m in system_msgs:
+            if not isinstance(m, Mapping):
+                new_sys.append(m)
+                continue
             if _estimate_message_tokens(m) > per_sys:
                 txt = _extract_message_text(m)
                 new_sys.append(_set_message_text(m, compact_text_middle(txt, max(16, per_sys - 4))))
@@ -442,6 +490,7 @@ class KVHawkProxyServer:
         max_ctx: int = DEFAULT_MAX_CTX,
         timeout_s: float = 120.0,
         scrub_secrets: bool | None = None,
+        prune_superseded: bool | None = None,
     ) -> None:
         self.upstream_url = str(upstream_url).rstrip("/")
         self.host = str(host)
@@ -449,6 +498,7 @@ class KVHawkProxyServer:
         self.max_ctx = max(32, int(max_ctx))
         self.timeout_s = float(timeout_s)
         self.scrub_secrets = scrub_secrets
+        self.prune_superseded = prune_superseded
         self.bridge = _ProxyTelemetryBridge(model_name="kvhawk-proxy")
         self._stats_lock = threading.Lock()
         self.requests_total = 0
@@ -457,6 +507,8 @@ class KVHawkProxyServer:
         self.raw_tokens_total = 0
         self.compacted_tokens_total = 0
         self.secrets_redacted_total = 0
+        self.superseded_pruned_total = 0
+        self.superseded_tokens_saved_total = 0
         self._httpd: _ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -484,6 +536,8 @@ class KVHawkProxyServer:
                 "compacted_tokens_total": self.compacted_tokens_total,
                 "tokens_saved_total": self.tokens_saved_total,
                 "secrets_redacted_total": self.secrets_redacted_total,
+                "superseded_pruned_total": self.superseded_pruned_total,
+                "superseded_tokens_saved_total": self.superseded_tokens_saved_total,
                 "kv_emitter": self.bridge.stats(),
             }
 
@@ -494,15 +548,21 @@ class KVHawkProxyServer:
         compacted_tokens: int,
         tokens_saved: int,
         secrets_redacted: int = 0,
+        superseded_pruned: int = 0,
+        superseded_tokens_saved: int = 0,
+        did_compact: bool | None = None,
     ) -> None:
         with self._stats_lock:
             self.requests_total += 1
-            if tokens_saved > 0:
+            compacted_flag = (tokens_saved > 0) if did_compact is None else bool(did_compact)
+            if compacted_flag:
                 self.compacted_requests += 1
             self.raw_tokens_total += max(0, int(raw_tokens))
             self.compacted_tokens_total += max(0, int(compacted_tokens))
             self.tokens_saved_total += max(0, int(tokens_saved))
             self.secrets_redacted_total += max(0, int(secrets_redacted))
+            self.superseded_pruned_total += max(0, int(superseded_pruned))
+            self.superseded_tokens_saved_total += max(0, int(superseded_tokens_saved))
 
     def start(self) -> dict[str, Any]:
         proxy_ref = self
@@ -589,10 +649,14 @@ class KVHawkProxyServer:
                 compacted_tokens = 0
                 tokens_saved = 0
                 secrets_redacted = 0
+                superseded_pruned = 0
+                superseded_tokens_saved = 0
+                did_compact = False
                 model_name = "unknown"
 
                 out_payload = payload
                 if payload is not None:
+                    from .context_pruner import prune_superseded_enabled, prune_superseded_tool_outputs
                     from .secret_scrubber import scrub_secrets as _scrub_text, scrub_secrets_in_obj
 
                     out_payload = copy.deepcopy(payload)
@@ -603,12 +667,24 @@ class KVHawkProxyServer:
                             enabled=proxy_ref.scrub_secrets,
                         )
                         secrets_redacted = len(s_findings)
-                        out_payload["messages"] = scrubbed_msgs
+                        pre_prune_tokens = sum(_estimate_message_tokens(m) for m in scrubbed_msgs if isinstance(m, Mapping))
+                        work_msgs = scrubbed_msgs
+                        if prune_superseded_enabled(proxy_ref.prune_superseded):
+                            prune_res = prune_superseded_tool_outputs(work_msgs)
+                            work_msgs = prune_res["messages"]
+                            superseded_pruned = int(prune_res["pruned_count"])
+                            superseded_tokens_saved = int(prune_res["tokens_pruned"])
+                        out_payload["messages"] = work_msgs
                         comp_msgs, cstats = compact_messages_to_budget(out_payload["messages"], proxy_ref.max_ctx)
                         out_payload["messages"] = comp_msgs
-                        raw_tokens = cstats["raw_tokens"]
-                        compacted_tokens = cstats["compacted_tokens"]
-                        tokens_saved = cstats["tokens_saved"]
+                        raw_tokens = max(pre_prune_tokens, int(cstats["raw_tokens"]))
+                        compacted_tokens = int(cstats["compacted_tokens"])
+                        tokens_saved = max(0, raw_tokens - compacted_tokens)
+                        did_compact = bool(
+                            int(cstats.get("tokens_saved", 0)) > 0
+                            or int(cstats.get("compacted_turns", 0)) > 0
+                            or int(cstats.get("dropped_turns", 0)) > 0
+                        )
                     elif path in ("/v1/completions", "/api/generate") and isinstance(out_payload.get("prompt"), str):
                         scrubbed_prompt, s_findings = _scrub_text(
                             out_payload["prompt"],
@@ -621,6 +697,7 @@ class KVHawkProxyServer:
                         raw_tokens = cstats["raw_tokens"]
                         compacted_tokens = cstats["compacted_tokens"]
                         tokens_saved = cstats["tokens_saved"]
+                        did_compact = bool(int(cstats.get("compacted", 0)) > 0 or int(tokens_saved) > 0)
 
                 target_url = f"{proxy_ref.upstream_url}{path}"
                 req_headers: dict[str, str] = {"Accept": self.headers.get("Accept") or "application/json"}
@@ -640,6 +717,7 @@ class KVHawkProxyServer:
                     "X-KVHawk-Raw-Tokens": str(raw_tokens),
                     "X-KVHawk-Compacted-Tokens": str(compacted_tokens),
                     "X-KVHawk-Secrets-Redacted": str(secrets_redacted),
+                    "X-KVHawk-Superseded-Pruned": str(superseded_pruned),
                 }
 
                 def _emit_post_metrics() -> None:
@@ -650,6 +728,9 @@ class KVHawkProxyServer:
                             compacted_tokens=compacted_tokens,
                             tokens_saved=tokens_saved,
                             secrets_redacted=secrets_redacted,
+                            superseded_pruned=superseded_pruned,
+                            superseded_tokens_saved=superseded_tokens_saved,
+                            did_compact=did_compact,
                         )
                         proxy_ref.bridge.emit_proxy_event(
                             route=path,
