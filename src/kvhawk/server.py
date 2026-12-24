@@ -1562,9 +1562,15 @@ def _build_handler_class(
                             loc_kw["include_graph_stubs"] = bool(req.get("include_graph_stubs", False))
                         if "git_recency_boost" in req:
                             loc_kw["git_recency_boost"] = bool(req.get("git_recency_boost", True))
+                        if "compact" in req:
+                            loc_kw["compact"] = bool(req.get("compact", False))
                         if req.get("reranker") is not None:
                             loc_kw["reranker"] = req.get("reranker")
-                        out = ws_cur.locate(req["query"], **loc_kw)
+                        try:
+                            out = ws_cur.locate(req["query"], **loc_kw)
+                        except TypeError:
+                            loc_kw.pop("compact", None)
+                            out = ws_cur.locate(req["query"], **loc_kw)
                         out = _attach_http_baseline_tokens(ws_cur, path, out, req)
                     elif path == "/v1/brief":
                         out = ws_cur.brief(
@@ -1657,9 +1663,12 @@ def _build_handler_class(
                         if req.get("reranker") is not None:
                             search_kw["reranker"] = req.get("reranker")
                         if not want_text:
+                            if bool(req.get("compact", False)):
+                                search_kw["compact"] = True
                             try:
                                 out = ws_cur.search(req["query"], include_text=False, **search_kw)
                             except TypeError:
+                                search_kw.pop("compact", None)
                                 out = ws_cur.search(req["query"], **search_kw)
                         else:
                             out = ws_cur.search(req["query"], **search_kw)

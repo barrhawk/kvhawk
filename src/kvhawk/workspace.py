@@ -6,6 +6,7 @@ import importlib.util
 import json
 import math
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -351,6 +352,96 @@ def _code_body_coverage(query_words: list[str], rel_path: str, sym_name: str, bo
                     matched_w += 0.75
                     break
     return min(1.0, matched_w / max(3.0, float(len(q_terms))))
+
+
+_EXACT_ANCHOR_CAPS_RE = re.compile(r"\b[A-Z][A-Z0-9_]{5,}\b")
+_EXACT_ANCHOR_SNAKE_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+){2,}\b")
+
+_C_CPP_SOURCE_EXTS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".hxx")
+_C_CPP_IMPL_EXTS = (".c", ".cc", ".cpp", ".cxx")
+_C_INCLUDE_LINE_RE = re.compile(r'^\s*#\s*include\s*(?:"([^"]+)"|<([^>]+)>)', re.M)
+_KERNEL_INCLUDE_PREFIXES = ("linux/", "drm/", "uapi/", "acpi/", "asm/", "scsi/", "net/", "sound/", "video/")
+_C_BOILERPLATE_HEADERS = frozenset({
+    "types.h", "kernel.h", "errno.h", "stddef.h", "stdint.h", "stdlib.h",
+    "stdio.h", "string.h", "module.h", "init.h", "slab.h", "compiler.h",
+    "bug.h", "export.h", "printk.h", "bitops.h", "atomic.h", "spinlock.h",
+    "mutex.h", "rcupdate.h", "err.h", "list.h",
+})
+
+
+def _compact_one_line_snippet(text: str, symbol_name: str = "", max_chars: int = 140) -> str:
+    """Return a crisp single-line code signature/preview capped to `max_chars`."""
+    raw = str(text or "")
+    if not raw:
+        return ""
+    lines = raw.splitlines()
+    if lines and lines[0].lstrip().startswith("/* === FILE:"):
+        lines = lines[1:]
+    sym = str(symbol_name or "").strip()
+    chosen = ""
+    first_nonempty = ""
+    first_code = ""
+    for ln in lines:
+        s = " ".join(ln.split())
+        if not s:
+            continue
+        if not first_nonempty:
+            first_nonempty = s
+        is_comment_or_inc = (
+            s.startswith(("/*", "*/", "*", "//", "#include", "#pragma"))
+            or (s.startswith("#") and not s.startswith("#define"))
+        )
+        if not is_comment_or_inc:
+            if not first_code:
+                first_code = s
+            if sym and sym in s:
+                chosen = s
+                break
+    if not chosen:
+        chosen = first_code or first_nonempty
+    if not chosen:
+        return ""
+    cap = max(16, int(max_chars))
+    if len(chosen) > cap:
+        chosen = chosen[: cap - 3].rstrip() + "..."
+    return chosen
+
+
+def _extract_exact_code_anchors(query: str) -> list[str]:
+    """Extract rare exact-code anchors (`ALL_CAPS_MACRO` with `_` or `multi_underscore_ident`)."""
+    q = str(query or "")
+    anchors: list[str] = []
+    seen: set[str] = set()
+    for m in _EXACT_ANCHOR_CAPS_RE.finditer(q):
+        tok = m.group(0)
+        if "_" in tok and tok not in seen:
+            seen.add(tok)
+            anchors.append(tok)
+    for m in _EXACT_ANCHOR_SNAKE_RE.finditer(q):
+        tok = m.group(0)
+        if tok not in seen:
+            seen.add(tok)
+            anchors.append(tok)
+    return anchors
+
+
+def _parse_c_include_directives(header_text: str) -> list[tuple[str, str]]:
+    """Extract ordered `(kind, include_path)` directives from C/C++ source header text."""
+    out: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for m in _C_INCLUDE_LINE_RE.finditer(header_text):
+        q_inc = m.group(1)
+        a_inc = m.group(2)
+        if q_inc:
+            key = ("local", q_inc.strip())
+        elif a_inc:
+            key = ("system", a_inc.strip())
+        else:
+            continue
+        if key[1] and key not in seen:
+            seen.add(key)
+            out.append(key)
+    return out
 
 
 def _classify_search_query(
@@ -774,6 +865,7 @@ def _format_context_packet(
     hits: list[dict],
     brief_text: str | None = None,
     max_tokens: int | None = None,
+    related_headers: list[dict[str, Any]] | None = None,
 ) -> str:
     budget = int(max_tokens) if (max_tokens is not None and int(max_tokens) > 0) else None
     header = f"<kvhawk_context query={query!r} n_hits={len(hits)}>"
@@ -785,6 +877,13 @@ def _format_context_packet(
         if budget is None or used + _approx_token_count(synth) <= budget:
             parts.append(synth)
             used += _approx_token_count(synth)
+    if related_headers:
+        hdr_paths = [str(rh.get("rel_path", "")).strip() for rh in related_headers if rh.get("rel_path")]
+        if hdr_paths:
+            rh_line = f"<related_headers>{', '.join(hdr_paths)}</related_headers>"
+            if budget is None or used + _approx_token_count(rh_line) <= budget:
+                parts.append(rh_line)
+                used += _approx_token_count(rh_line)
     included = 0
     for h in hits:
         open_tag = (
@@ -1570,6 +1669,7 @@ class KVHawkWorkspace:
         self._git_recency_lock = threading.Lock()
         self._cochange_graph: Any = None
         self._cochange_lock = threading.Lock()
+        self._c_include_cache: dict[str, list[tuple[str, str]]] = {}
 
         self._embedder: OnnxInt8Embedder | None = (
             OnnxInt8Embedder(
@@ -1846,6 +1946,7 @@ class KVHawkWorkspace:
             shutil.rmtree(td, ignore_errors=True)
         self._temp_dirs.clear()
         self.file_to_bids.clear()
+        self._c_include_cache.clear()
         self.tombstones.clear()
         self._erratum_records.clear()
         self._lex_overlay.clear()
@@ -2342,6 +2443,7 @@ class KVHawkWorkspace:
                 if old_bids:
                     self._sym_graph.remove_bids(old_bids)
                 self.file_to_bids.pop(drel, None)
+                self._c_include_cache.pop(drel, None)
                 self._file_stats.pop(drel, None)
             for mrel in dirty_rels:
                 self.patch_file(mrel)
@@ -2785,6 +2887,194 @@ class KVHawkWorkspace:
                     if len(out) >= tk:
                         break
         return out[:tk], dep_ptrs
+
+    def _get_c_file_includes(self, src_rel: str) -> list[tuple[str, str]]:
+        """Read and cache `#include` directives from top of a C/C++ file (<0.1ms)."""
+        cached = self._c_include_cache.get(src_rel)
+        if cached is not None:
+            return cached
+        hdr_text = ""
+        if self.repo_path is not None:
+            target = self.repo_path / src_rel
+            try:
+                if target.is_file():
+                    with open(target, "rb") as fh:
+                        hdr_text = fh.read(16384).decode("utf-8", errors="replace")
+            except OSError:
+                hdr_text = ""
+        if not hdr_text:
+            parts: list[str] = []
+            for bid in self.file_to_bids.get(src_rel, ())[:2]:
+                if bid in self.blocks:
+                    parts.append(self.blocks[bid].text)
+            hdr_text = "\n".join(parts)
+        parsed = _parse_c_include_directives(hdr_text) if "#include" in hdr_text or "#" in hdr_text else []
+        if len(self._c_include_cache) >= 4096:
+            self._c_include_cache.clear()
+        self._c_include_cache[src_rel] = parsed
+        return parsed
+
+    def _resolve_c_include_path(
+        self,
+        src_rel: str,
+        inc_kind: str,
+        inc_raw: str,
+        *,
+        namespaces: set[str] | None = None,
+        allowed_bids: set[int] | None = None,
+    ) -> str | None:
+        """Resolve a single C/C++ `#include` directive to an existing repo-relative header path."""
+        inc_clean = inc_raw.replace("\\", "/").strip().lstrip("/")
+        if not inc_clean:
+            return None
+        src_dir = posixpath.dirname(src_rel)
+        raw_cands: list[str] = []
+        if inc_kind == "local":
+            if src_dir:
+                raw_cands.append(posixpath.join(src_dir, inc_clean))
+            raw_cands.append(inc_clean)
+            raw_cands.append(posixpath.join("include", inc_clean))
+            if src_dir:
+                raw_cands.append(posixpath.join(src_dir, "..", "include", inc_clean))
+        else:
+            raw_cands.append(posixpath.join("include", inc_clean))
+            raw_cands.append(inc_clean)
+            if src_dir:
+                raw_cands.append(posixpath.join(src_dir, inc_clean))
+
+        seen_cand: set[str] = set()
+        allow_fs_probe = (
+            self.repo_path is not None
+            and (namespaces is None or self.default_namespace in namespaces)
+        )
+        for raw_c in raw_cands:
+            norm = posixpath.normpath(raw_c).lstrip("./")
+            if not norm or norm == src_rel or norm.startswith(("../", "/")) or ".." in norm.split("/"):
+                continue
+            if norm in seen_cand:
+                continue
+            seen_cand.add(norm)
+            fbids = self.file_to_bids.get(norm)
+            if fbids:
+                if allowed_bids is None or any(b in allowed_bids for b in fbids):
+                    return norm
+            if self._sym_graph.get_file_bids(norm, namespaces=namespaces):
+                return norm
+            if allow_fs_probe and self.repo_path is not None:
+                try:
+                    if (self.repo_path / norm).is_file():
+                        return norm
+                except OSError:
+                    pass
+        return None
+
+    def _discover_c_related_headers(
+        self,
+        hits: Sequence[dict[str, Any]],
+        *,
+        query: str = "",
+        max_headers: int = 5,
+        namespaces: set[str] | None = None,
+        allowed_bids: set[int] | None = None,
+    ) -> list[dict[str, str]]:
+        """Surface relevance-ranked 1-hop `#include` header hints for top C/C++ hits without full-file dumps."""
+        cap = max(1, int(max_headers))
+        src_files: list[tuple[int, str]] = []
+        seen_src: set[str] = set()
+        hit_dirs: set[str] = set()
+        for idx, h in enumerate(hits):
+            rp = str(h.get("rel_path") or "").replace("\\", "/").lstrip("./")
+            if not rp:
+                continue
+            hdir = posixpath.dirname(rp).lower()
+            if hdir:
+                hit_dirs.add(hdir)
+            if rp not in seen_src and rp.lower().endswith(_C_CPP_SOURCE_EXTS):
+                seen_src.add(rp)
+                src_files.append((idx, rp))
+
+        if not src_files:
+            return []
+
+        # Prioritize .c/.cpp implementation hits over header hits when scanning includes
+        src_files.sort(key=lambda item: (0 if item[1].lower().endswith(_C_CPP_IMPL_EXTS) else 1, item[0]))
+        src_files = src_files[:8]
+
+        # Tokenize query (lowercased alphanumeric + underscore splits, ignoring stopwords and < 3 chars)
+        q_tokens: list[str] = []
+        seen_qt: set[str] = set()
+        for raw_tok in re.findall(r"[a-z0-9]+", str(query or "").lower()):
+            if len(raw_tok) < 3 or raw_tok in _NL_STOPWORDS or raw_tok in ("include", "header", "headers"):
+                continue
+            if raw_tok not in seen_qt:
+                seen_qt.add(raw_tok)
+                q_tokens.append(raw_tok)
+
+        best_by_hdr: dict[str, tuple[float, int, dict[str, str]]] = {}
+        app_order = 0
+        for _hit_rank, src_rel in src_files:
+            directives = self._get_c_file_includes(src_rel)
+            if not directives:
+                continue
+            for inc_kind, inc_raw in directives:
+                hdr_rel = self._resolve_c_include_path(
+                    src_rel,
+                    inc_kind,
+                    inc_raw,
+                    namespaces=namespaces,
+                    allowed_bids=allowed_bids,
+                )
+                if not hdr_rel:
+                    continue
+                hdr_low = hdr_rel.lower()
+                hdr_base = posixpath.basename(hdr_low)
+                hdr_stem = posixpath.splitext(hdr_base)[0]
+                hdr_dir = posixpath.dirname(hdr_low)
+                stem_parts = set(re.findall(r"[a-z0-9]+", hdr_stem))
+                generic_dirs = {"include", "src", "uapi"}
+                if hdr_dir.startswith("include/"):
+                    generic_dirs.add("linux")
+                dir_parts = {
+                    p for p in re.findall(r"[a-z0-9]+", hdr_dir)
+                    if p not in generic_dirs
+                }
+                if hdr_dir:
+                    for seg in hdr_dir.split("/"):
+                        if seg and seg not in generic_dirs:
+                            dir_parts.add(seg)
+
+                score = 0.0
+                if q_tokens:
+                    for qt in q_tokens:
+                        if (
+                            qt == hdr_stem
+                            or qt in stem_parts
+                            or qt in dir_parts
+                            or (
+                                len(qt) >= 4
+                                and (hdr_stem.startswith(qt) or any(sp.startswith(qt) for sp in stem_parts))
+                            )
+                        ):
+                            score += 5.0
+                if inc_kind == "local" or (hdr_dir and hdr_dir in hit_dirs):
+                    score += 3.0
+                if hdr_base in _C_BOILERPLATE_HEADERS:
+                    score -= 4.0
+
+                label_kind = "local" if inc_kind == "local" else "kernel"
+                entry = {
+                    "rel_path": hdr_rel,
+                    "from_file": src_rel,
+                    "include": inc_raw,
+                    "kind": label_kind,
+                }
+                prev = best_by_hdr.get(hdr_rel)
+                if prev is None or score > prev[0]:
+                    best_by_hdr[hdr_rel] = (score, prev[1] if prev is not None else app_order, entry)
+                app_order += 1
+
+        ranked_cands = sorted(best_by_hdr.values(), key=lambda item: (-item[0], item[1]))
+        return [item[2] for item in ranked_cands[:cap]]
 
     def _bid_passes_query_filters(
         self,
@@ -3567,6 +3857,7 @@ class KVHawkWorkspace:
         rerank_top_k: int = 16,
         rerank_alpha: float = 0.75,
         skip_rerank_on_exact_hit: bool = True,
+        compact: bool = False,
     ) -> dict:
         with self._rlock:
             t_req0 = time.perf_counter()
@@ -4192,6 +4483,45 @@ class KVHawkWorkspace:
                     )
                 )
                 is_hash_rr = bool(getattr(active_rr, "is_hash_test", False))
+                is_colbert_rr = bool(
+                    active_rr is not None
+                    and (
+                        isinstance(active_rr, (ColBertCodeReranker, ColBertLeanReranker))
+                        or getattr(active_rr, "kind", None) in ("colbert_4view", "colbert_lean_tok")
+                    )
+                )
+                exact_anchors = (
+                    _extract_exact_code_anchors(query)
+                    if (is_colbert_rr and not is_hash_rr and not is_lean_tactic and rerank is not True)
+                    else []
+                )
+                exact_anchor_fastpath = False
+                if exact_anchors and skip_rerank_on_exact_hit and top_seeds:
+                    top3_texts = [
+                        self.blocks[bid].text
+                        for _, bid in top_seeds[:3]
+                        if bid in self.blocks and self.blocks[bid].text
+                    ]
+                    if top3_texts and all(any(anc in txt for txt in top3_texts) for anc in exact_anchors):
+                        k_rr = max(1, min(len(top_seeds), int(rerank_top_k)))
+                        head_cands = [
+                            {
+                                "block_id": int(bid),
+                                "rel_path": self.blocks[bid].rel_path if bid in self.blocks else "",
+                                "symbol_name": self.blocks[bid].symbol_name if bid in self.blocks else "",
+                                "enclosing_scope": self.blocks[bid].enclosing_scope if bid in self.blocks else "",
+                                "ast_kind": self.blocks[bid].ast_kind if bid in self.blocks else "",
+                                "text": self.blocks[bid].text if bid in self.blocks else "",
+                                "score": float(sc_i),
+                            }
+                            for sc_i, bid in top_seeds[:k_rr]
+                        ]
+                        is_cold_rr = not getattr(active_rr, "is_loaded", True)
+                        uncached_fn = getattr(active_rr, "count_uncached_candidates", None)
+                        n_misses = int(uncached_fn(head_cands)) if callable(uncached_fn) else (1 if is_cold_rr else 0)
+                        if is_cold_rr or n_misses > 0:
+                            exact_anchor_fastpath = True
+
                 skip_exact_fastpath = bool(
                     active_rr is not None
                     and not is_hash_rr
@@ -4205,7 +4535,13 @@ class KVHawkWorkspace:
 
                 if active_rr is not None and not is_reranker_available(active_rr):
                     reranker_status = "unavailable"
-                elif skip_exact_fastpath:
+                elif unambiguous_stack and skip_exact_fastpath:
+                    reranker_status = "skipped"
+                    reranker_skipped = "lane1_exact"
+                elif exact_anchor_fastpath:
+                    reranker_status = "exact_anchor_fastpath"
+                    reranker_skipped = "exact_anchor"
+                elif skip_exact_fastpath and not (exact_anchors and is_colbert_rr):
                     reranker_status = "skipped"
                     reranker_skipped = "lane1_exact"
                 elif active_rr is not None and is_reranker_available(active_rr) and top_seeds:
@@ -4267,6 +4603,22 @@ class KVHawkWorkspace:
                         rm = rerank_meta_by_bid.get(int(h["block_id"]))
                         if rm is not None:
                             h.update(rm)
+                related_headers: list[dict[str, str]] = []
+                if expand_graph and hits:
+                    related_headers = self._discover_c_related_headers(
+                        hits,
+                        query=query,
+                        max_headers=5,
+                        namespaces=req_ns,
+                        allowed_bids=allowed_bids,
+                    )
+                    if related_headers:
+                        seen_dep_ptrs = set(dep_ptrs)
+                        for rh in related_headers:
+                            ptr = f"{rh['from_file']} -> {rh['rel_path']}"
+                            if ptr not in seen_dep_ptrs:
+                                seen_dep_ptrs.add(ptr)
+                                dep_ptrs.append(ptr)
                 graph_stubs: list[dict[str, Any]] = []
                 if include_graph_stubs and top:
                     graph_stubs = self._sym_graph.pack_1hop_stubs(
@@ -4279,6 +4631,39 @@ class KVHawkWorkspace:
                         cochange_graph=self._get_cochange_graph(),
                     )
                 srv_ms = round((time.perf_counter() - t_req0) * 1000.0, 2)
+                if compact:
+                    compact_hits = [
+                        {
+                            "rel_path": h["rel_path"],
+                            "line_start": h["line_start"],
+                            "line_end": h["line_end"],
+                            "score": round(float(h.get("score", 0.0)), 3),
+                            "symbol_name": h.get("symbol_name", ""),
+                            "text": _compact_one_line_snippet(
+                                h.get("text", ""),
+                                symbol_name=str(h.get("symbol_name") or ""),
+                                max_chars=56,
+                            ),
+                        }
+                        for h in hits
+                    ]
+                    out_loc = {
+                        "query": query,
+                        "compact": True,
+                        "search_ms": round(search_ms, 2),
+                        "reranker_status": reranker_status,
+                        "hits": compact_hits,
+                    }
+                    if did_rerank:
+                        out_loc["reranker_applied"] = True
+                        out_loc["reranker_ms"] = round(rerank_ms, 2)
+                    if reranker_skipped is not None:
+                        out_loc["reranker_skipped"] = reranker_skipped
+                    if include_graph_stubs:
+                        out_loc["graph_stubs"] = graph_stubs
+                    if expand_graph:
+                        out_loc["related_headers"] = related_headers
+                    return out_loc
                 out_loc = {
                     "query": query,
                     "mode": self.mode,
@@ -4310,6 +4695,8 @@ class KVHawkWorkspace:
                 }
                 if include_graph_stubs:
                     out_loc["graph_stubs"] = graph_stubs
+                if expand_graph:
+                    out_loc["related_headers"] = related_headers
                 return out_loc
 
             import torch
@@ -5703,9 +6090,15 @@ class KVHawkWorkspace:
                 ast_kind=ast_kind,
                 rerank=rerank,
                 reranker=reranker,
+                compact=bool(compact),
             )
             if want_text:
-                loc["context_packet"] = _format_context_packet(query, loc["hits"], max_tokens=max_tokens)
+                loc["context_packet"] = _format_context_packet(
+                    query,
+                    loc["hits"],
+                    max_tokens=max_tokens,
+                    related_headers=loc.get("related_headers"),
+                )
             loc["git_head_sha"] = head_sha
             return loc
 
@@ -6064,6 +6457,7 @@ class KVHawkWorkspace:
                     self._record_tombstone_erratum(old_bids, default_summary=f"SKIPPED ({reason})", layer_name=f"patch:{rel}")
                 if self._cpu_dense is not None and old_bids:
                     self._cpu_dense.remove_bids(old_bids)
+                self._c_include_cache.pop(rel, None)
                 self._file_stats.pop(rel, None)
                 return {
                     "rel_path": rel,
@@ -6079,6 +6473,7 @@ class KVHawkWorkspace:
             tomb_ms = self._tombstone_bids(old_bids)
             if self._cpu_dense is not None and old_bids:
                 self._cpu_dense.remove_bids(old_bids)
+            self._c_include_cache.pop(rel, None)
 
             new_bids: list[int] = []
             encode_ms = 0.0

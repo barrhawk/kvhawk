@@ -369,7 +369,7 @@ from .taint_guard import (
 from .tlb import MultiMmapTLB, NumpyTokenTLB
 from .workspace import KVHawkWorkspace
 
-__version__ = "2.9.0"
+__version__ = "2.9.1"
 
 from .facade import DailyWorkspace, open_workspace  # noqa: E402
 

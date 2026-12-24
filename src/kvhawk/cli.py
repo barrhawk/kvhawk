@@ -367,6 +367,7 @@ def main(argv: list[str] | None = None):
     p_srch.add_argument("--exclude-tests", action="store_true")
     p_srch.add_argument("--ast-kind", default=None)
     p_srch.add_argument("--max-tokens", type=int, default=None)
+    p_srch.add_argument("--compact", action="store_true", help="Return compact 1-line hit previews without context_packet dumps")
     p_srch.add_argument("--reranker", nargs="?", const="auto", default=None, help="Optional Stage-2 / Tier-1.5 reranker (auto, minilm, bge-base, bge-m3, hawk-colbert-code, hawk-colbert-lean, off)")
     p_srch.add_argument("--mode", default="hybrid_cpu", choices=["lexical", "hybrid_cpu"])
     p_srch.add_argument("--dense-model", default=None, help="ONNX encoder ID or preset (bge-small, arctic-xs, arctic-s, minilm, code, lean, lean-v2, lean-v1)")
@@ -856,6 +857,8 @@ def main(argv: list[str] | None = None):
                 payload["ast_kind"] = args.ast_kind
             if args.max_tokens is not None:
                 payload["max_tokens"] = args.max_tokens
+            if args.compact:
+                payload["compact"] = True
             if args.reranker is not None:
                 payload["reranker"] = args.reranker
             _print_json(client.request("POST", "/v1/search", payload))
@@ -895,6 +898,7 @@ def main(argv: list[str] | None = None):
                     include_tests=inc_tests,
                     ast_kind=args.ast_kind,
                     max_tokens=args.max_tokens,
+                    compact=bool(args.compact),
                 )
             _hits = sres.get("hits") or [] if isinstance(sres, dict) else []
             _exts = sorted({Path(str(h.get("file") or h.get("rel_path"))).suffix.lower() for h in _hits if isinstance(h, dict) and (h.get("file") or h.get("rel_path"))})

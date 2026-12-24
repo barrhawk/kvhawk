@@ -262,6 +262,11 @@ TOOLS_SPEC = [
                 "include_tests": {"type": "boolean"},
                 "ast_kind": {"type": "string"},
                 "rerank": {"type": "boolean"},
+                "compact": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Return compact 1-line <=140-char hit previews (default true; pass false for full chunk text).",
+                },
             },
             "required": ["query"],
         },
@@ -1061,6 +1066,7 @@ class _RemoteKVHawkClient:
         rerank: bool | None = None,
         include_graph_stubs: bool = False,
         git_recency_boost: bool = True,
+        compact: bool | None = None,
     ) -> dict:
         payload: dict = {"query": query, "top_k": int(top_k)}
         if namespace is not None:
@@ -1083,6 +1089,8 @@ class _RemoteKVHawkClient:
             payload["ast_kind"] = ast_kind
         if rerank is not None:
             payload["rerank"] = rerank
+        if compact is not None:
+            payload["compact"] = bool(compact)
         return self._req("POST", "/v1/locate", payload)
 
     def brief(
@@ -2046,6 +2054,8 @@ class MCPServer:
                     "graph_dependencies": list(res.get("graph_dependencies") or res.get("dependencies") or []),
                     "git_head_sha": res.get("git_head_sha"),
                 }
+                if res.get("related_headers"):
+                    out_compact["related_headers"] = list(res["related_headers"])
                 if "baseline_tokens_est" in res:
                     out_compact["_srv_baseline_tokens_est"] = res["baseline_tokens_est"]
                 if "file_baseline_tokens_est" in res:
@@ -2186,6 +2196,7 @@ class MCPServer:
                     return self.backend.index_files(files, repo_label=str(local_root), max_blocks=max_b)
             return self.backend.index_repo(args["repo_path"], max_blocks=max_b)
         if name == "kvhawk_locate":
+            compact_mode = bool(args.get("compact", True))
             loc_kw: dict[str, Any] = {
                 "top_k": int(args.get("top_k", 8)),
                 "namespace": args.get("namespace"),
@@ -2196,6 +2207,7 @@ class MCPServer:
                 "include_tests": args.get("include_tests"),
                 "ast_kind": args.get("ast_kind"),
                 "rerank": args.get("rerank"),
+                "compact": compact_mode,
             }
             if args.get("include_graph_stubs"):
                 loc_kw["include_graph_stubs"] = True
@@ -2204,6 +2216,7 @@ class MCPServer:
             try:
                 return self.backend.locate(args["query"], **loc_kw)
             except TypeError:
+                loc_kw.pop("compact", None)
                 loc_kw.pop("include_graph_stubs", None)
                 loc_kw.pop("git_recency_boost", None)
                 return self.backend.locate(args["query"], **loc_kw)
@@ -2852,10 +2865,12 @@ class MCPServer:
                     search_compact = tname == "kvhawk_search" and (
                         bool(targs.get("compact", False)) or not bool(targs.get("include_text", True))
                     )
+                    locate_compact = tname == "kvhawk_locate" and bool(targs.get("compact", True))
                     use_compact = (
                         (tname in ("kvhawk_graph", "kvhawk_impact") and not bool(targs.get("include_text", False)))
                         or tname == "kvhawk_preflight"
                         or search_compact
+                        or locate_compact
                     )
                     serialized = (
                         json.dumps(out, separators=(",", ":"))

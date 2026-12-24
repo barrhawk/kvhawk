@@ -1142,6 +1142,32 @@ class ColBertLeanReranker:
         self.cache_misses += misses
         return out, hits, misses
 
+    def count_uncached_candidates(
+        self,
+        candidates: Sequence[Any],
+        *,
+        format_input: bool = True,
+    ) -> int:
+        """Return how many candidates in `candidates` would miss the in-memory/disk Lean ColBERT cache."""
+        cand_list = list(candidates)
+        if not cand_list:
+            return 0
+        self._ensure_cache_loaded()
+        formatted = [
+            format_lean_colbert_candidate(c)
+            if format_input
+            else (sanitize_embed_text(c if isinstance(c, str) else str(c)).strip() or "empty")
+            for c in cand_list
+        ]
+        keys = [lean_chunk_cache_key(self.model_id, self.quant, self.max_tokens, t) for t in formatted]
+        misses = 0
+        with self._cache_lock:
+            for key in keys:
+                cached = self._mem_cache.get(key)
+                if cached is None or not self._is_valid_cache_entry(cached):
+                    misses += 1
+        return misses
+
     def warm_chunks(
         self,
         candidates: Sequence[Any],

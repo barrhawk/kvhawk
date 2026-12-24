@@ -561,6 +561,377 @@ _INHERIT_CLAUSE_TYPES = frozenset({
     "base_class_clause",   # C++: class Child : public Base
 })
 
+_OOP_INHERITANCE_LANGS = frozenset({
+    "python",
+    "cpp",
+    "java",
+    "typescript",
+    "tsx",
+    "javascript",
+    "jsx",
+    "csharp",
+    "kotlin",
+    "swift",
+    "ruby",
+    "php",
+    "scala",
+    "dart",
+})
+
+
+class _AstFileSpanIndex:
+    """Single-pass per-file AST token/call/inheritance index queried by byte span via bisect."""
+
+    __slots__ = (
+        "raw_bytes",
+        "is_ascii",
+        "call_starts",
+        "call_ends",
+        "call_names",
+        "call_prefix_max_end",
+        "ident_starts",
+        "ident_ends",
+        "ident_names",
+        "inh_starts",
+        "inh_bases",
+    )
+
+    def __init__(
+        self,
+        raw_bytes: bytes,
+        call_starts: list[int],
+        call_ends: list[int],
+        call_names: list[str],
+        call_prefix_max_end: list[int],
+        ident_starts: list[int],
+        ident_ends: list[int],
+        ident_names: list[str],
+        inh_starts: list[int],
+        inh_bases: list[tuple[str, ...]],
+    ) -> None:
+        self.raw_bytes = raw_bytes
+        self.is_ascii = raw_bytes.isascii()
+        self.call_starts = call_starts
+        self.call_ends = call_ends
+        self.call_names = call_names
+        self.call_prefix_max_end = call_prefix_max_end
+        self.ident_starts = ident_starts
+        self.ident_ends = ident_ends
+        self.ident_names = ident_names
+        self.inh_starts = inh_starts
+        self.inh_bases = inh_bases
+
+    def refs_for_span(
+        self,
+        start_byte: int,
+        end_byte: int,
+        defined_syms: set[str],
+        cap: int = 48,
+    ) -> tuple[str, ...]:
+        if cap <= 0 or end_byte <= start_byte:
+            return ()
+        call_refs: list[str] = []
+        seen_calls: set[str] = set()
+
+        c_starts = self.call_starts
+        if c_starts:
+            c_ends = self.call_ends
+            c_names = self.call_names
+            c_pmax = self.call_prefix_max_end
+            c_mid = bisect.bisect_left(c_starts, start_byte)
+            c_hi = bisect.bisect_left(c_starts, end_byte)
+            spanning: list[int] = []
+            for j in range(c_mid - 1, -1, -1):
+                if c_pmax[j] <= start_byte:
+                    break
+                if c_ends[j] > start_byte:
+                    spanning.append(j)
+            for j in reversed(spanning):
+                callee = c_names[j]
+                if callee not in defined_syms and callee not in seen_calls:
+                    seen_calls.add(callee)
+                    call_refs.append(callee)
+                    if len(call_refs) >= cap:
+                        return tuple(call_refs)
+            for j in range(c_mid, c_hi):
+                callee = c_names[j]
+                if callee not in defined_syms and callee not in seen_calls:
+                    seen_calls.add(callee)
+                    call_refs.append(callee)
+                    if len(call_refs) >= cap:
+                        return tuple(call_refs)
+
+        i_starts = self.ident_starts
+        if i_starts and len(call_refs) < cap:
+            i_ends = self.ident_ends
+            i_lo = bisect.bisect_right(i_ends, start_byte)
+            i_hi = bisect.bisect_left(i_starts, end_byte)
+            i_names = self.ident_names
+            if i_names:
+                for i in range(i_lo, i_hi):
+                    ident = i_names[i]
+                    if ident not in defined_syms and ident not in seen_calls:
+                        seen_calls.add(ident)
+                        call_refs.append(ident)
+                        if len(call_refs) >= cap:
+                            break
+            else:
+                raw_b = self.raw_bytes
+                skip_idents = _SKIP_IDENTS
+                is_ascii = self.is_ascii
+                for i in range(i_lo, i_hi):
+                    sb = i_starts[i]
+                    eb = i_ends[i]
+                    if eb - sb < 3:
+                        continue
+                    ident = raw_b[sb:eb].decode("ascii") if is_ascii else raw_b[sb:eb].decode("utf-8", errors="replace").strip()
+                    if (
+                        len(ident) >= 3
+                        and (ident[0].isalpha() or ident[0] == "_")
+                        and ident.lower() not in skip_idents
+                        and ident not in defined_syms
+                        and ident not in seen_calls
+                    ):
+                        seen_calls.add(ident)
+                        call_refs.append(ident)
+                        if len(call_refs) >= cap:
+                            break
+        return tuple(call_refs)
+
+    def inherits_for_span(
+        self,
+        start_byte: int,
+        end_byte: int,
+        defined_syms: set[str],
+        cap: int = 12,
+    ) -> tuple[str, ...]:
+        i_starts = self.inh_starts
+        if not i_starts or cap <= 0 or end_byte <= start_byte:
+            return ()
+        lo = bisect.bisect_left(i_starts, start_byte)
+        hi = bisect.bisect_left(i_starts, end_byte)
+        if lo >= hi:
+            return ()
+        bases: list[str] = []
+        seen: set[str] = set()
+        i_bases = self.inh_bases
+        for idx in range(lo, hi):
+            for ident in i_bases[idx]:
+                if ident not in defined_syms and ident not in seen:
+                    seen.add(ident)
+                    bases.append(ident)
+                    if len(bases) >= cap:
+                        return tuple(bases)
+        return tuple(bases)
+
+
+def _get_span_query(lang: str, ts_language: Any, collect_inherits: bool) -> Any | None:
+    """Build and thread-locally cache a C-level Tree-sitter Query for call/ref/inherit nodes."""
+    if ts_language is None:
+        return None
+    cache = getattr(_TLS, "span_queries", None)
+    if cache is None:
+        cache = {}
+        _TLS.span_queries = cache
+    key = (lang, bool(collect_inherits))
+    if key in cache:
+        return cache[key]
+    query_obj = None
+    try:
+        import tree_sitter as _ts
+
+        id_fn = getattr(ts_language, "id_for_node_kind", None)
+        query_cls = getattr(_ts, "Query", None)
+        cursor_cls = getattr(_ts, "QueryCursor", None)
+        if callable(id_fn) and query_cls is not None and cursor_cls is not None:
+            parts: list[str] = []
+            for nt in _CALL_NODE_TYPES:
+                if id_fn(nt, True) is not None:
+                    parts.append(f"({nt}) @call")
+            for nt in _REF_IDENT_TYPES:
+                if nt != "scoped_identifier" and id_fn(nt, True) is not None:
+                    parts.append(f"({nt}) @ref")
+            if collect_inherits:
+                for nt in _CONTAINER_TYPES:
+                    if id_fn(nt, True) is not None:
+                        parts.append(f"({nt}) @inh")
+            if parts:
+                query_obj = (query_cls(ts_language, " ".join(parts)), cursor_cls)
+    except Exception:
+        query_obj = None
+    cache[key] = query_obj
+    return query_obj
+
+
+def _build_ast_span_index(
+    raw_bytes: bytes,
+    root_node: Any,
+    *,
+    lang: str | None = None,
+    ts_language: Any = None,
+    collect_inherits: bool = True,
+) -> _AstFileSpanIndex:
+    """Extract call, reference identifier, and (optional) inheritance events in a single pass."""
+    call_starts: list[int] = []
+    call_ends: list[int] = []
+    call_names: list[str] = []
+    call_prefix_max_end: list[int] = []
+    max_call_end = 0
+
+    ident_starts: list[int] = []
+    ident_ends: list[int] = []
+    ident_names: list[str] = []
+
+    inh_starts: list[int] = []
+    inh_bases: list[tuple[str, ...]] = []
+
+    inherit_clauses = _INHERIT_CLAUSE_TYPES
+    skip_idents = _SKIP_IDENTS
+    inh_ident_types = ("identifier", "type_identifier", "scoped_identifier")
+
+    def _extract_container_bases(nd: Any) -> list[str]:
+        bases_c: list[str] = []
+        seen_c: set[str] = set()
+        clauses: list[Any] = []
+        if nd.type == "impl_item":
+            tr = nd.child_by_field_name("trait")
+            if tr is not None:
+                clauses.append(tr)
+        else:
+            for ch in nd.named_children:
+                if ch.type in inherit_clauses or ch.type == "superclasses":
+                    clauses.append(ch)
+        if clauses:
+            st = list(reversed(clauses))
+            while st and len(bases_c) < 24:
+                cn = st.pop()
+                if cn.child_count == 0:
+                    if cn.type in inh_ident_types:
+                        b_id = raw_bytes[cn.start_byte : cn.end_byte].decode("utf-8", errors="replace").strip()
+                        if (
+                            len(b_id) >= 2
+                            and (b_id[0].isalpha() or b_id[0] == "_")
+                            and b_id.lower() not in skip_idents
+                            and b_id not in seen_c
+                        ):
+                            seen_c.add(b_id)
+                            bases_c.append(b_id)
+                else:
+                    st.extend(reversed(cn.children))
+        return bases_c
+
+    span_q = _get_span_query(lang or "", ts_language, collect_inherits) if lang else None
+    if span_q is not None:
+        query_obj, cursor_cls = span_q
+        caps = cursor_cls(query_obj).captures(root_node)
+        for nd in caps.get("call", ()):
+            callee = _extract_callee_ident(raw_bytes, nd)
+            if (
+                len(callee) >= 3
+                and (callee[0].isalpha() or callee[0] == "_")
+                and callee.lower() not in skip_idents
+            ):
+                sb = nd.start_byte
+                eb = nd.end_byte
+                call_starts.append(sb)
+                call_ends.append(eb)
+                call_names.append(callee)
+                if eb > max_call_end:
+                    max_call_end = eb
+                call_prefix_max_end.append(max_call_end)
+        ref_nodes = caps.get("ref", ())
+        ident_starts = [nd.start_byte for nd in ref_nodes]
+        ident_ends = [nd.end_byte for nd in ref_nodes]
+        if collect_inherits:
+            for nd in caps.get("inh", ()):
+                bases_c = _extract_container_bases(nd)
+                if bases_c:
+                    inh_starts.append(nd.start_byte)
+                    inh_bases.append(tuple(bases_c))
+        return _AstFileSpanIndex(
+            raw_bytes=raw_bytes,
+            call_starts=call_starts,
+            call_ends=call_ends,
+            call_names=call_names,
+            call_prefix_max_end=call_prefix_max_end,
+            ident_starts=ident_starts,
+            ident_ends=ident_ends,
+            ident_names=ident_names,
+            inh_starts=inh_starts,
+            inh_bases=inh_bases,
+        )
+
+    call_types = _CALL_NODE_TYPES
+    ref_types = _REF_IDENT_TYPES
+    container_types = _CONTAINER_TYPES
+
+    cursor = root_node.walk()
+    while True:
+        nd = cursor.node
+        ntype = nd.type
+        n_children = nd.child_count
+
+        if ntype in ref_types and n_children == 0:
+            sb = nd.start_byte
+            eb = nd.end_byte
+            if eb - sb >= 3:
+                ident = raw_bytes[sb:eb].decode("utf-8", errors="replace").strip()
+                if (
+                    len(ident) >= 3
+                    and (ident[0].isalpha() or ident[0] == "_")
+                    and ident.lower() not in skip_idents
+                ):
+                    ident_starts.append(sb)
+                    ident_ends.append(eb)
+                    ident_names.append(ident)
+        else:
+            if ntype in call_types:
+                callee = _extract_callee_ident(raw_bytes, nd)
+                if (
+                    len(callee) >= 3
+                    and (callee[0].isalpha() or callee[0] == "_")
+                    and callee.lower() not in skip_idents
+                ):
+                    sb = nd.start_byte
+                    eb = nd.end_byte
+                    call_starts.append(sb)
+                    call_ends.append(eb)
+                    call_names.append(callee)
+                    if eb > max_call_end:
+                        max_call_end = eb
+                    call_prefix_max_end.append(max_call_end)
+            elif collect_inherits and ntype in container_types:
+                bases_c = _extract_container_bases(nd)
+                if bases_c:
+                    inh_starts.append(nd.start_byte)
+                    inh_bases.append(tuple(bases_c))
+
+            if n_children > 0 and cursor.goto_first_child():
+                continue
+
+        if cursor.goto_next_sibling():
+            continue
+        went_next = False
+        while cursor.goto_parent():
+            if cursor.goto_next_sibling():
+                went_next = True
+                break
+        if not went_next:
+            break
+
+    return _AstFileSpanIndex(
+        raw_bytes=raw_bytes,
+        call_starts=call_starts,
+        call_ends=call_ends,
+        call_names=call_names,
+        call_prefix_max_end=call_prefix_max_end,
+        ident_starts=ident_starts,
+        ident_ends=ident_ends,
+        ident_names=ident_names,
+        inh_starts=inh_starts,
+        inh_bases=inh_bases,
+    )
+
 
 def _extract_inherits_for_span(
     raw_bytes: bytes,
@@ -1343,12 +1714,27 @@ def chunk_file_ast(
     line_toks: list[list[int]] = []
     pref_toks: list[int] = [0]
     cur_b = 0
+    encode_fn = tok.encode
+    space_toks = encode_fn(" ", add_special_tokens=False)
+    line_tok_cache: dict[str, list[int]] = {}
     for ln in lines:
-        cur_b += len(ln.encode("utf-8", errors="replace"))
+        cur_b += len(ln) if ln.isascii() else len(ln.encode("utf-8", errors="replace"))
         line_byte_starts.append(cur_b)
-        lt = tok.encode(ln, add_special_tokens=False)
-        if not lt:
-            lt = tok.encode(ln.strip() or " ", add_special_tokens=False)
+        if ln.isspace():
+            lt = space_toks
+        elif len(ln) <= 64:
+            lt = line_tok_cache.get(ln)  # type: ignore[assignment]
+            if lt is None:
+                lt = encode_fn(ln, add_special_tokens=False)
+                if not lt:
+                    stripped = ln.strip()
+                    lt = encode_fn(stripped, add_special_tokens=False) if stripped else space_toks
+                line_tok_cache[ln] = lt
+        else:
+            lt = encode_fn(ln, add_special_tokens=False)
+            if not lt:
+                stripped = ln.strip()
+                lt = encode_fn(stripped, add_special_tokens=False) if stripped else space_toks
         line_toks.append(lt)
         pref_toks.append(pref_toks[-1] + len(lt))
 
@@ -1445,7 +1831,7 @@ def chunk_file_ast(
             eff_scope = scope
             if not eff_scope and kind == "method_declaration":
                 eff_scope = _extract_go_receiver_scope(raw_bytes, ch)
-            elif kind == "function_definition":
+            elif kind == "function_definition" and not norm_low.endswith(".c"):
                 q_sc = _extract_cpp_qualified_scope(raw_bytes, ch)
                 if q_sc:
                     eff_scope = f"{scope}::{q_sc}" if scope else q_sc
@@ -1554,6 +1940,14 @@ def chunk_file_ast(
 
     # Split any oversized individual node cleanly at line boundaries while keeping AST metadata intact.
     chunks_out: list[AstChunk] = []
+    collect_inherits = lang in _OOP_INHERITANCE_LANGS
+    span_index = _build_ast_span_index(
+        raw_bytes,
+        root,
+        lang=lang,
+        ts_language=getattr(parser, "language", None),
+        collect_inherits=collect_inherits,
+    )
 
     def _emit_chunk(l_start: int, l_end: int, body_toks: list[int], sym: str, sc: str, kd: str, def_syms: tuple[str, ...]):
         raw_body = "".join(lines[l_start - 1 : l_end])
@@ -1564,8 +1958,8 @@ def chunk_file_ast(
         b_start = line_byte_starts[l_start - 1]
         b_end = line_byte_starts[l_end]
         def_set = set(def_syms)
-        refs = _extract_references_for_span(raw_bytes, root, b_start, b_end, def_set)
-        inherits = _extract_inherits_for_span(raw_bytes, root, b_start, b_end, def_set)
+        refs = span_index.refs_for_span(b_start, b_end, def_set)
+        inherits = span_index.inherits_for_span(b_start, b_end, def_set) if collect_inherits else ()
         chunks_out.append(
             AstChunk(
                 line_start=int(l_start),

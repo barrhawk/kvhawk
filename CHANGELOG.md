@@ -4,6 +4,15 @@ All notable verified releases of **KVHawk** are documented in this file. Every b
 
 ---
 
+## [2.9.1] - 2026-12-24
+
+**Kernel-Scale AST (5.49×), Exact-Anchor Fastpath (29×), Relevance-Ranked C Headers & Compact Locate** — Zero-PyTorch performance and retrieval upgrade tuned on the 486M-token Linux 7.4 kernel while preserving conceptual and Lean 4 tactic accuracy.
+
+- **`5.49×` Faster C/Non-OOP AST Reference & Inheritance Extraction (`ast_chunker.py`):** Skips class-inheritance walks on non-OOP languages (C, Rust, Go, Lean) and replaces repeated per-chunk subtree traversals with a single-pass `QueryCursor`/`bisect` span index (`_AstFileSpanIndex`) with automatic `tree-sitter 0.23/0.24` fallback (`2.00×` end-to-end wall speedup and `3.53×` fewer calls on large C trees).
+- **`29×` Faster Exact-Anchor `/locate` Fastpath (`colbert_reranker.py`, `lean_colbert_reranker.py`, `workspace.py`):** Skips redundant ColBERT chunk encoding when rare `ALL_CAPS_MACRO` / `multi_underscore_ident` anchors already match Stage-1 top-3 (`2,012 ms → 68.9 ms` on the 486M-token Linux 7.4 kernel), while keeping warm ColBERT MaxSim (`~10 ms`) and full ColBERT reranking on conceptual/blind and Lean 4 tactic queries.
+- **Relevance-Ranked 1-Hop C/C++ `#include` Header Discovery (`workspace.py`):** `expand_graph=True` parses `#include` edges and ranks domain headers (`swapops.h`, `blk_types.h`, etc.) above generic boilerplate with path-traversal and Windows-path safety.
+- **Compact-First `kvhawk_locate` & `kvhawk search --compact` (`mcp_server.py`, `server.py`, `cli.py`, `workspace.py`):** Defaults `kvhawk_locate` to compact payloads (`4.0×` smaller search payloads, opt-out via `compact=False`) and adds `--compact` to `kvhawk search`.
+
 ## [2.9.0] - 2026-12-23
 
 **CPU-Native Retrieval Trio + Stratum / Contexture / CtrlB-Recall** — Native zero-PyTorch ColBERT & Lean 4 retrieval trio ([`hawktalktech/cpu-native-retrieval`](https://huggingface.co/collections/hawktalktech/cpu-native-retrieval-6b25759d78c9aad0a97a063a)), git co-change graph edges, deterministic proxy tool-supersession pruning, and offline cache / security hardening.

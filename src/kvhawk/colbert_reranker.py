@@ -976,6 +976,34 @@ class ColBertCodeReranker:
         self.cache_misses += misses
         return out, hits, misses
 
+    def count_uncached_candidates(
+        self,
+        candidates: Sequence[Any],
+        *,
+        max_chars: int | None = None,
+    ) -> int:
+        """Return how many candidates in `candidates` would miss the in-memory/disk ColBERT cache."""
+        cand_list = list(candidates)
+        if not cand_list:
+            return 0
+        self._ensure_cache_loaded()
+        cap = int(max_chars) if max_chars is not None else self.max_chars
+        formatted = [
+            c if isinstance(c, str) else format_colbert_candidate(c, max_chars=cap)
+            for c in cand_list
+        ]
+        keys = [
+            chunk_cache_key(self.model_id, self.dim, t, max_chunk_tokens=self.max_chunk_tokens)
+            for t in formatted
+        ]
+        misses = 0
+        with self._cache_lock:
+            for key in keys:
+                cached = self._mem_cache.get(key)
+                if cached is None or cached.shape != (self.num_views, self.dim):
+                    misses += 1
+        return misses
+
     def warm_chunks(
         self,
         candidates: Sequence[Any],

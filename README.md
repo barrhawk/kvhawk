@@ -3,7 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/kvhawk?color=0ea5e9&label=PyPI)](https://pypi.org/project/kvhawk/)
 [![PyPI Downloads](https://img.shields.io/pypi/dm/kvhawk?color=10b981&label=downloads)](https://pypi.org/project/kvhawk/)
 [![CI](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml/badge.svg)](https://github.com/barrhawk/kvhawk/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v2.9.0%20CPU--Native%20Retrieval%20Trio%20%2B%20Context%20Engine%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v2.9.1%20Kernel--Scale%20AST%20%2B%20CPU--Native%20Retrieval%20Trio%20%2B%20Plato's%20Light-0ea5e9)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-22c55e)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3b82f6)](pyproject.toml)
 [![CPU Install](https://img.shields.io/badge/CPU%20install-Zero--PyTorch-a855f7)](#quickstart)
@@ -14,7 +14,7 @@ Mount, patch, fork, inhibit, and hand off live AI working memory, from zero-GPU 
 
 ---
 
-**v2.9.0 — CPU-Native Retrieval Trio (`hawk-colbert-code`, `lean` v2, `hawk-colbert-lean`) + Stratum / Contexture / CtrlB-Recall · DrinkingLean (Lean 4 / Mathlib4 MCP) · Gen-2 Context Engine (`edit_symbol` + Secret Scrubbing + `kvhawk pack` + Git Hooks) · Zero-GPU AST Symbol-Graph + Merkle Delta (`98–99.5%` Token Savings) · Gemma-4 GBNF + `kvhawk proxy` · AES-256-GCM Sticky-Taint + `kvhawk top` Live SSE**
+**v2.9.1 — Kernel-Scale AST (`5.49×`) & Exact-Anchor `/locate` (`29×`) + Relevance-Ranked C Headers + Compact Locate · CPU-Native Retrieval Trio (`hawk-colbert-code`, `lean` v2, `hawk-colbert-lean`) + Stratum / Contexture / CtrlB-Recall · DrinkingLean (Lean 4 / Mathlib4 MCP) · Gen-2 Context Engine (`edit_symbol` + Secret Scrubbing + `kvhawk pack` + Git Hooks) · Zero-GPU AST Symbol-Graph + Merkle Delta (`98–99.5%` Token Savings) · Gemma-4 GBNF + `kvhawk proxy` · AES-256-GCM Sticky-Taint + `kvhawk top` Live SSE**
 
 ## 30-Second Daily Driver (0 GPU — Cloud CLIs & Local AIs)
 
@@ -113,9 +113,14 @@ Every time you switch models, restart a coding session, or hand off a task betwe
 - **Fork and roll back in microseconds:** Spawn isolated copy-on-write agent branches in `25–44 µs` without duplicating VRAM.
 - **Zero-GPU local runtime + skeptic auditor included:** `pip install kvhawk` installs a pure-CPU ONNX INT8 + Tree-sitter AST symbol-graph gateway (`kvhawk up`) and MCP server with zero PyTorch dependency; cloning the repo also includes the zero-dependency skeptic verifier ([`scripts/audit_platos_light_receipts.py`](scripts/audit_platos_light_receipts.py)) that cryptographically re-grades all `9,100` checked-in JSONL records with no PyTorch or SciPy dependency.
 
-### What is new in `v2.9.0` & Plato's Light (`v2.4.5`–`v2.9.0`)
+### What is new in `v2.9.1` & Plato's Light (`v2.4.5`–`v2.9.1`)
 
-`v2.9.0` ships the **[`hawktalktech/cpu-native-retrieval`](https://huggingface.co/collections/hawktalktech/cpu-native-retrieval-6b25759d78c9aad0a97a063a)** zero-PyTorch ONNX trio alongside **Stratum** git co-change graph edges (`relation="co_change"`), **Contexture** deterministic tool-supersession pruning in `kvhawk proxy` (`X-KVHawk-Superseded-Pruned`), **CtrlB-Recall** standing post-compaction memory recall, unified offline caching (`KVHAWK_MODEL_CACHE` / `KVHAWK_ONNX_CACHE`), `--dense-dim` Matryoshka support across CLI/MCP/daemon, and `kvhawk model pull` for all embedders and rerankers:
+`v2.9.1` delivers kernel-scale AST and retrieval optimizations verified on the 486M-token Linux 7.4 kernel while keeping full ColBERT precision on conceptual and Lean 4 queries:
+- **`5.49×` faster C/non-OOP AST reference & inheritance extraction:** Skips class-inheritance walks on C/Rust/Go/Lean and builds a single-pass `QueryCursor`/`bisect` span index with automatic `tree-sitter 0.23/0.24` fallback (`2.00×` wall speedup, `3.53×` fewer calls on large C trees).
+- **`29×` faster exact-anchor `/locate` fastpath (`2,012 ms → 68.9 ms`):** Bypasses redundant ColBERT encoding for rare `ALL_CAPS_MACRO` / `multi_underscore_ident` hits matching Stage-1 top-3 while preserving warm ColBERT MaxSim (`~10 ms`) and full ColBERT on conceptual/blind & Lean 4 tactic queries.
+- **Relevance-ranked 1-hop C/C++ `#include` header discovery & compact-first locate:** `expand_graph=True` surfaces domain headers (`swapops.h`, `blk_types.h`, etc.) above generic boilerplate, while `kvhawk_locate` defaults to compact payloads (`4.0×` smaller, opt-out `compact=False`) alongside `kvhawk search --compact`.
+
+`v2.9.0` shipped the **[`hawktalktech/cpu-native-retrieval`](https://huggingface.co/collections/hawktalktech/cpu-native-retrieval-6b25759d78c9aad0a97a063a)** zero-PyTorch ONNX trio alongside **Stratum** git co-change graph edges (`relation="co_change"`), **Contexture** deterministic tool-supersession pruning in `kvhawk proxy` (`X-KVHawk-Superseded-Pruned`), **CtrlB-Recall** standing post-compaction memory recall, unified offline caching (`KVHAWK_MODEL_CACHE` / `KVHAWK_ONNX_CACHE`), `--dense-dim` Matryoshka support across CLI/MCP/daemon, and `kvhawk model pull` for all embedders and rerankers:
 
 - **CPU-Native Retrieval Trio (`hawktalktech/cpu-native-retrieval`):**
   - **[`hawk-colbert-code-lite-v4`](https://huggingface.co/hawktalktech/hawk-colbert-code-lite-v4) (`--reranker hawk-colbert-code`):** `43.6 MiB` FP16 ONNX 4-view (`[SIG]`/`[DOC]`/`[IMP]`/`[BODY]`) late-interaction code reranker with `1 KB/chunk` lazy LRU `.npz` cache and Platt-calibrated fusion (**`80.0%` R@1 / `0.8524` MRR@10** at **`9.80 ms`** CPU rerank; `+24.0 pp` vs BM25, `+8.0 pp` & **`64.5×` faster** vs `ms-marco-MiniLM-L-6-v2`).
@@ -411,10 +416,10 @@ Beyond Plato's Light, KVHawk provides a copy-on-write virtual memory engine over
 
 ```bibtex
 @software{kvhawk2026,
-  title   = {KVHawk v2.9.0: Latent Memory as Programmatic State — CPU-Native Retrieval Trio (ColBERT-Code-Lite v4, Lean4 v2 Duo), Stratum/Contexture/CtrlB, DrinkingLean, Gen-2 Context Engine & Plato's Light},
+  title   = {KVHawk v2.9.1: Latent Memory as Programmatic State — Kernel-Scale AST & Exact-Anchor Locate, CPU-Native Retrieval Trio, DrinkingLean, Gen-2 Context Engine & Plato's Light},
   author  = {KVHawk Contributors (barrhawk)},
   year    = {2026},
-  version = {2.9.0},
+  version = {2.9.1},
   url     = {https://github.com/barrhawk/kvhawk},
   license = {Apache-2.0}
 }
