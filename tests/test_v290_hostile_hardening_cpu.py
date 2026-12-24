@@ -1,9 +1,11 @@
 """Regression tests for all 10 hostile adversarial audit findings on v2.9.0 (zero PyTorch)."""
 from __future__ import annotations
 
+import builtins
 import importlib.abc
 import json
 import math
+import os
 import subprocess
 import sys
 import warnings
@@ -98,10 +100,12 @@ def test_fix1_offline_model_cache_discovery_and_onnx_subdir_fallbacks(
 
     monkeypatch.setenv("KVHAWK_OFFLINE", "1")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    # Isolate HOME and cache env vars so we strictly test KVHAWK_MODEL_CACHE and ~/.cache/kvhawk/models
+    # Isolate HOME / USERPROFILE and cache env vars so we strictly test KVHAWK_MODEL_CACHE and ~/.cache/kvhawk/models
     fake_home = tmp_path / "fake_home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
     monkeypatch.delenv("KVHAWK_CACHE", raising=False)
     monkeypatch.delenv("KVHAWK_ONNX_CACHE", raising=False)
 
@@ -158,17 +162,39 @@ def test_fix1_offline_model_cache_discovery_and_onnx_subdir_fallbacks(
 # ---------------------------------------------------------------------------
 # Finding #2 (HIGH): Read-only (0o555) cache dir preserves availability & vectors
 # ---------------------------------------------------------------------------
-def test_fix2_readonly_cache_dir_does_not_fail_or_disable_colbert(tmp_path: Path) -> None:
+def test_fix2_readonly_cache_dir_does_not_fail_or_disable_colbert(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from kvhawk.colbert_reranker import ColBertCodeReranker
     from kvhawk.lean_colbert_reranker import ColBertLeanReranker
 
     ro_dir_code = tmp_path / "ro_code_cache"
     ro_dir_code.mkdir()
-    ro_dir_code.chmod(0o555)
 
     ro_dir_lean = tmp_path / "ro_lean_cache"
     ro_dir_lean.mkdir()
-    ro_dir_lean.chmod(0o555)
+
+    if os.name != "nt":
+        ro_dir_code.chmod(0o555)
+        ro_dir_lean.chmod(0o555)
+    else:
+        # Windows NTFS ignores POSIX 0o555 for owner writes; simulate the exact PermissionError on cache write.
+        real_open = builtins.open
+        ro_roots = (ro_dir_code.resolve(), ro_dir_lean.resolve())
+
+        def _deny_ro_write(file: Any, mode: str = "r", *args: Any, **kwargs: Any):
+            if isinstance(file, (str, os.PathLike)) and any(m in mode for m in ("w", "a", "x", "+")):
+                try:
+                    resolved = Path(file).resolve()
+                    if any(resolved == r or r in resolved.parents for r in ro_roots):
+                        raise PermissionError(f"Simulated read-only cache dir write blocked: {file}")
+                except PermissionError:
+                    raise
+                except OSError:
+                    pass
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "open", _deny_ro_write)
 
     try:
         rr_code = ColBertCodeReranker(
@@ -203,8 +229,9 @@ def test_fix2_readonly_cache_dir_does_not_fail_or_disable_colbert(tmp_path: Path
         assert len(res_lean) == 2
         assert rr_lean.cache_stats()["cached_chunks"] == 2
     finally:
-        ro_dir_code.chmod(0o755)
-        ro_dir_lean.chmod(0o755)
+        if os.name != "nt":
+            ro_dir_code.chmod(0o755)
+            ro_dir_lean.chmod(0o755)
 
 
 # ---------------------------------------------------------------------------
@@ -636,6 +663,8 @@ def test_fix10_stale_alias_removed_and_is_loaded_offline_availability(
     fake_home = tmp_path / "empty_home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
     monkeypatch.setenv("KVHAWK_OFFLINE", "1")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     monkeypatch.setenv("KVHAWK_MODEL_CACHE", str(tmp_path / "no_models_here"))
